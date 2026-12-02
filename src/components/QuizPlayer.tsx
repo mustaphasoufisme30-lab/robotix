@@ -1,8 +1,8 @@
 import { useEffect, useState, useMemo } from 'react';
-import { CheckCircle2, XCircle, Download, Trophy } from 'lucide-react';
+import { CheckCircle2, XCircle, Download, Trophy, FileText, Image as ImageIcon } from 'lucide-react';
 import type { Exercise, Lesson, Result, School, Student } from '../types';
 import { evaluateQuiz, formatShortDate, isAnswerCorrect } from '../utils/robotixLogic';
-import { downloadEvaluationPdf } from '../utils/mediaAndPdf';
+import { downloadEvaluationPdf, downloadExercisePdf } from '../utils/mediaAndPdf';
 
 interface QuizPlayerProps {
   lesson: Lesson;
@@ -45,8 +45,13 @@ export function QuizPlayer({
     setSavedOnce(false);
   }, [lesson.id, type]);
 
-  const isPublished =
-    exercise && exercise.statut === 'publie' && exercise.questions.length > 0;
+  const hasQuestions = Boolean(
+    exercise && exercise.statut === 'publie' && exercise.questions.length > 0
+  );
+  const hasAttachedFile = Boolean(
+    exercise && exercise.statut === 'publie' && exercise.fichier_URL
+  );
+  const isPublished = hasQuestions || hasAttachedFile;
 
   const questions = exercise?.questions ?? [];
 
@@ -75,10 +80,58 @@ export function QuizPlayer({
             : "Le Prof prépare encore l'exercice"}
         </h3>
         <p className="text-sm text-slate-500 mt-2 max-w-md mx-auto">
-          Dès que ton Professeur cliquera sur <strong>Publier</strong>, les questions apparaîtront ici automatiquement !
+          Dès que ton Professeur cliquera sur <strong>Publier</strong>, le contenu apparaîtra ici automatiquement !
         </p>
       </div>
     );
+  }
+
+  const attachedFileCard =
+    hasAttachedFile && exercise?.fichier_URL ? (
+      <section className="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-sm font-bold text-slate-900">
+            {exercise.fichier_type === 'image' ||
+            exercise.fichier_URL.startsWith('data:image/') ? (
+              <ImageIcon className="w-5 h-5 text-blue-600" aria-hidden="true" />
+            ) : (
+              <FileText className="w-5 h-5 text-rose-600" aria-hidden="true" />
+            )}
+            <span>{exercise.fichier_nom || "Fiche d'exercice du Professeur"}</span>
+          </div>
+          <a
+            href={exercise.fichier_URL}
+            download={exercise.fichier_nom || 'exercice_robotix'}
+            target="_blank"
+            rel="noreferrer"
+            className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-sm"
+          >
+            <Download className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Ouvrir / Télécharger le fichier</span>
+          </a>
+        </div>
+
+        {exercise.fichier_type === 'image' ||
+        exercise.fichier_URL.startsWith('data:image/') ? (
+          <img
+            src={exercise.fichier_URL}
+            alt={`Fiche d'exercice pour ${lesson.titre}`}
+            referrerPolicy="no-referrer"
+            className="w-full max-h-[540px] object-contain rounded-2xl border border-slate-100 bg-slate-50"
+          />
+        ) : exercise.fichier_URL.startsWith('data:application/pdf') ? (
+          <iframe
+            src={exercise.fichier_URL}
+            title={`PDF Exercice ${lesson.titre}`}
+            className="w-full h-[500px] rounded-2xl border border-slate-200"
+          />
+        ) : null}
+      </section>
+    ) : null;
+
+  // Exercice uniquement basé sur une image / un PDF (sans questions interactives)
+  if (!hasQuestions) {
+    return <div className="space-y-6">{attachedFileCard}</div>;
   }
 
   // Si l'élève a déjà fait cet exercice/évaluation précédemment, afficher directement sa note sans pouvoir recommencer
@@ -93,45 +146,48 @@ export function QuizPlayer({
             : '💪';
 
     return (
-      <section className="bg-white rounded-3xl border-2 border-blue-200 p-6 sm:p-8 text-center space-y-5">
-        <div className="text-6xl">{savedMedalEmoji}</div>
-        <div>
-          <p className="text-sm font-bold text-blue-600">
-            {existingResult.badgeGagne ||
-              (type === 'evaluation' ? 'Évaluation déjà terminée' : 'Exercice déjà terminé')}
-          </p>
-          <h3 className="font-display text-3xl sm:text-4xl font-extrabold text-slate-900 mt-1 tabular-nums">
-            Ta note : {existingResult.score} / 20
-          </h3>
-          <p className="text-sm text-slate-600 mt-2">
-            Terminé le {formatShortDate(existingResult.date)} · Résultat enregistré dans ton profil !
-          </p>
-        </div>
-
-        {type === 'evaluation' && (
-          <div className="flex justify-center pt-2">
-            <button
-              type="button"
-              onClick={() =>
-                downloadEvaluationPdf({
-                  schoolName: school?.nomEcole ?? 'École Primaire ROBOTIX',
-                  student,
-                  lessonTitle: lesson.titre,
-                  niveau: lesson.niveau,
-                  questions,
-                  studentAnswers: existingResult.answers ?? {},
-                  scoreSur20: existingResult.score,
-                  date: formatShortDate(existingResult.date),
-                })
-              }
-              className="px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold inline-flex items-center gap-2 shadow-sm"
-            >
-              <Download className="w-4 h-4" aria-hidden="true" />
-              <span>Télécharger mon Évaluation en PDF</span>
-            </button>
+      <div className="space-y-6">
+        {attachedFileCard}
+        <section className="bg-white rounded-3xl border-2 border-blue-200 p-6 sm:p-8 text-center space-y-5">
+          <div className="text-6xl">{savedMedalEmoji}</div>
+          <div>
+            <p className="text-sm font-bold text-blue-600">
+              {existingResult.badgeGagne ||
+                (type === 'evaluation' ? 'Évaluation déjà terminée' : 'Exercice déjà terminé')}
+            </p>
+            <h3 className="font-display text-3xl sm:text-4xl font-extrabold text-slate-900 mt-1 tabular-nums">
+              Ta note : {existingResult.score} / 20
+            </h3>
+            <p className="text-sm text-slate-600 mt-2">
+              Terminé le {formatShortDate(existingResult.date)} · Résultat enregistré dans ton profil !
+            </p>
           </div>
-        )}
-      </section>
+
+          {type === 'evaluation' && (
+            <div className="flex justify-center pt-2">
+              <button
+                type="button"
+                onClick={() =>
+                  downloadEvaluationPdf({
+                    schoolName: school?.nomEcole ?? 'École Primaire ROBOTIX',
+                    student,
+                    lessonTitle: lesson.titre,
+                    niveau: lesson.niveau,
+                    questions,
+                    studentAnswers: existingResult.answers ?? {},
+                    scoreSur20: existingResult.score,
+                    date: formatShortDate(existingResult.date),
+                  })
+                }
+                className="px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold inline-flex items-center gap-2 shadow-sm"
+              >
+                <Download className="w-4 h-4" aria-hidden="true" />
+                <span>Télécharger mon Évaluation en PDF</span>
+              </button>
+            </div>
+          )}
+        </section>
+      </div>
     );
   }
 
@@ -174,6 +230,8 @@ export function QuizPlayer({
 
   return (
     <div className="space-y-6">
+      {attachedFileCard}
+
       {/* Barre de score en direct /20 */}
       <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
         <div>
@@ -186,7 +244,24 @@ export function QuizPlayer({
           </p>
         </div>
 
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-3">
+          {type === 'exercice' && (
+            <button
+              type="button"
+              onClick={() =>
+                downloadExercisePdf({
+                  schoolName: school?.nomEcole ?? 'École Primaire ROBOTIX',
+                  lessonTitle: lesson.titre,
+                  niveau: lesson.niveau,
+                  questions,
+                })
+              }
+              className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+            >
+              <Download className="w-3.5 h-3.5 text-blue-600" aria-hidden="true" />
+              <span>Télécharger en PDF</span>
+            </button>
+          )}
           <div className="text-right">
             <p className="text-xs font-medium text-slate-500">Score en direct</p>
             <p className="font-mono text-2xl font-extrabold text-blue-600 tabular-nums">

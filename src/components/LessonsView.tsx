@@ -59,6 +59,9 @@ interface LessonsViewProps {
       groupe: TargetGroupe;
       titre: string;
       contenu?: string;
+      fichier_URL?: string;
+      fichier_nom?: string;
+      fichier_type?: 'pdf' | 'image' | 'url' | '';
     }
   ) => Promise<void>;
   onRecordResult: (params: {
@@ -712,6 +715,7 @@ export function LessonsView({
             );
             const hasPublishedEx =
               rawEx?.statut === 'publie' &&
+              (rawEx.questions.length > 0 || Boolean(rawEx.fichier_URL)) &&
               (!isStudentOnly ||
                 !student ||
                 isExerciseVisibleForStudent(rawEx, lesson, student, school?.codeEcole));

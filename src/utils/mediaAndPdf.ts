@@ -327,3 +327,94 @@ export function downloadEvaluationPdf(params: {
   );
   doc.save(fileName);
 }
+
+export function downloadExercisePdf(params: {
+  schoolName: string;
+  lessonTitle: string;
+  niveau: NiveauClasse;
+  questions: ExerciseQuestion[];
+}): void {
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const margin = 16;
+  const maxWidth = pageWidth - margin * 2;
+
+  // En-tête coloré ROBOTIX + Prof Mahfoud Mustapha
+  doc.setFillColor(37, 99, 235);
+  doc.rect(0, 0, pageWidth, 32, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(18);
+  doc.text("ROBOTIX - Fiche d'Exercice", margin, 14);
+  doc.setFontSize(11);
+  doc.text('Prof Mahfoud Mustapha', pageWidth - margin, 14, { align: 'right' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(10.5);
+  doc.text(
+    `${cleanPdfText(params.schoolName || 'École Primaire ROBOTIX')}  |  Classe : ${params.niveau}`,
+    margin,
+    24
+  );
+
+  let y = 43;
+  doc.setTextColor(15, 23, 42);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(14);
+  const titleLines = doc.splitTextToSize(cleanPdfText(params.lessonTitle), maxWidth);
+  doc.text(titleLines, margin, y);
+  y += titleLines.length * 6.5 + 4;
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(10);
+  doc.setTextColor(71, 85, 105);
+  doc.text('Nom et Prénom : ___________________________________   Date : ____ / ____ / ______', margin, y);
+  y += 8;
+
+  doc.setDrawColor(203, 213, 225);
+  doc.line(margin, y, pageWidth - margin, y);
+  y += 8;
+
+  params.questions.forEach((q, idx) => {
+    const qLines = doc.splitTextToSize(
+      `Q${idx + 1}. ${cleanPdfText(q.question)} (${q.points} pts)`,
+      maxWidth
+    );
+    const choicesHeight = q.type === 'Compléter' ? 12 : q.choix.length * 6 + 4;
+    if (y + qLines.length * 5.5 + choicesHeight + 8 > pageHeight - 18) {
+      doc.addPage();
+      y = 20;
+    }
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10.5);
+    doc.setTextColor(15, 23, 42);
+    doc.text(qLines, margin, y);
+    y += qLines.length * 5.5 + 2.5;
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(10);
+    doc.setTextColor(51, 65, 85);
+
+    if (q.type === 'Compléter') {
+      doc.text('Réponse : _______________________________________________________', margin + 4, y);
+      y += 9;
+    } else {
+      q.choix.forEach((choice) => {
+        const cLines = doc.splitTextToSize(`[  ]  ${cleanPdfText(choice)}`, maxWidth - 6);
+        doc.text(cLines, margin + 4, y);
+        y += cLines.length * 5.2 + 1.2;
+      });
+      y += 2;
+    }
+
+    doc.setDrawColor(226, 232, 240);
+    doc.line(margin, y, pageWidth - margin, y);
+    y += 6;
+  });
+
+  const fileName = `ROBOTIX_Exercice_${params.niveau}_${params.lessonTitle
+    .replace(/[^a-zA-Z0-9]+/g, '_')
+    .slice(0, 32)}.pdf`;
+  doc.save(fileName);
+}

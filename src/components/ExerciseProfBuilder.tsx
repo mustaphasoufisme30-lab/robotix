@@ -10,6 +10,11 @@ import {
   Save,
   Scale,
   Edit3,
+  FileUp,
+  Link as LinkIcon,
+  Download,
+  FileText,
+  Image as ImageIcon,
 } from 'lucide-react';
 import type {
   Exercise,
@@ -27,6 +32,11 @@ import {
   generateUid,
   normalizeQuestionPointsTo20,
 } from '../utils/robotixLogic';
+import {
+  compressImageToBase64,
+  downloadExercisePdf,
+  readSmallPdfAsDataUrl,
+} from '../utils/mediaAndPdf';
 
 interface ExerciseProfBuilderProps {
   lesson: Lesson;
@@ -44,6 +54,9 @@ interface ExerciseProfBuilderProps {
       groupe: TargetGroupe;
       titre: string;
       contenu?: string;
+      fichier_URL?: string;
+      fichier_nom?: string;
+      fichier_type?: 'pdf' | 'image' | 'url' | '';
     }
   ) => Promise<void>;
 }
@@ -68,10 +81,27 @@ export function ExerciseProfBuilder({
     existingExercise?.groupe ?? lesson.groupe ?? 'Tous'
   );
 
+  // Upload Image / PDF pour l'onglet Exercice (100% Firestore, sans Firebase Storage)
+  const [docUrlInput, setDocUrlInput] = useState(
+    existingExercise?.fichier_URL && existingExercise.fichier_URL.startsWith('http')
+      ? existingExercise.fichier_URL
+      : ''
+  );
+  const [uploadingFile, setUploadingFile] = useState(false);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [fileStatus, setFileStatus] = useState<string | null>(null);
+
   useEffect(() => {
     setQuestions(existingExercise?.questions ?? []);
     setTargetClasse(existingExercise?.classe ?? lesson.classe ?? lesson.niveau);
     setTargetGroupe(existingExercise?.groupe ?? lesson.groupe ?? 'Tous');
+    setDocUrlInput(
+      existingExercise?.fichier_URL && existingExercise.fichier_URL.startsWith('http')
+        ? existingExercise.fichier_URL
+        : ''
+    );
+    setFileError(null);
+    setFileStatus(null);
     if (existingExercise && existingExercise.questions.length > 0) {
       setMode('manual');
     } else {
@@ -101,6 +131,105 @@ export function ExerciseProfBuilder({
 
   const labelType = type === 'evaluation' ? 'Évaluation' : 'Exercice';
   const totalPoints = Math.round(questions.reduce((acc, q) => acc + (Number(q.points) || 0), 0) * 10) / 10;
+  const hasAttachedFile = Boolean(existingExercise?.fichier_URL);
+
+  const handleExerciseFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setFileError(null);
+    setFileStatus(null);
+    setUploadingFile(true);
+
+    try {
+      if (file.type === 'application/pdf') {
+        const { dataUrl, sizeKb } = await readSmallPdfAsDataUrl(file);
+        await onSaveExercise(lesson.id, type, questions, 'publie', {
+          codeEcole: lesson.codeEcole || school?.codeEcole || '',
+          classe: targetClasse,
+          groupe: targetGroupe,
+          titre: lesson.titre,
+          fichier_URL: dataUrl,
+          fichier_nom: file.name,
+          fichier_type: 'pdf',
+        });
+        setFileStatus(
+          `PDF « ${file.name} » (${sizeKb} Ko) enregistré dans Firestore et publié pour ${targetClasse} (${formatTargetGroupLabel(targetGroupe)}) !`
+        );
+      } else if (file.type.startsWith('image/')) {
+        const { dataUrl, sizeKb } = await compressImageToBase64(file, 1000, 0.75);
+        await onSaveExercise(lesson.id, type, questions, 'publie', {
+          codeEcole: lesson.codeEcole || school?.codeEcole || '',
+          classe: targetClasse,
+          groupe: targetGroupe,
+          titre: lesson.titre,
+          fichier_URL: dataUrl,
+          fichier_nom: file.name,
+          fichier_type: 'image',
+        });
+        setFileStatus(
+          `Image « ${file.name} » (${sizeKb} Ko) enregistrée dans Firestore et publiée pour ${targetClasse} (${formatTargetGroupLabel(targetGroupe)}) !`
+        );
+      } else {
+        setFileError('Sélectionne uniquement un fichier PDF ou une image (JPG, PNG, WebP).');
+      }
+    } catch (err) {
+      setFileError(err instanceof Error ? err.message : "Erreur lors de l'import du fichier.");
+    } finally {
+      setUploadingFile(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleSaveExerciseUrl = async () => {
+    setFileError(null);
+    setFileStatus(null);
+    const trimmed = docUrlInput.trim();
+    if (!trimmed || !/^https?:\/\//i.test(trimmed)) {
+      setFileError('Entre une adresse URL valide commençant par https:// ou http://');
+      return;
+    }
+    setUploadingFile(true);
+    try {
+      const isImage = /\.(png|jpe?g|webp|gif)(\?|$)/i.test(trimmed);
+      await onSaveExercise(lesson.id, type, questions, 'publie', {
+        codeEcole: lesson.codeEcole || school?.codeEcole || '',
+        classe: targetClasse,
+        groupe: targetGroupe,
+        titre: lesson.titre,
+        fichier_URL: trimmed,
+        fichier_nom: isImage ? "Image d'exercice" : "Document PDF d'exercice",
+        fichier_type: isImage ? 'image' : 'url',
+      });
+      setFileStatus('Lien du document enregistré dans Firestore et visible par les élèves !');
+    } catch {
+      setFileError("Impossible d'enregistrer le lien dans Firestore.");
+    } finally {
+      setUploadingFile(false);
+    }
+  };
+
+  const handleRemoveExerciseFile = async () => {
+    setUploadingFile(true);
+    setFileError(null);
+    try {
+      const nextStatus = questions.length > 0 ? (existingExercise?.statut ?? 'brouillon') : 'brouillon';
+      await onSaveExercise(lesson.id, type, questions, nextStatus, {
+        codeEcole: lesson.codeEcole || school?.codeEcole || '',
+        classe: targetClasse,
+        groupe: targetGroupe,
+        titre: lesson.titre,
+        fichier_URL: '',
+        fichier_nom: '',
+        fichier_type: '',
+      });
+      setDocUrlInput('');
+      setFileStatus('Fichier joint supprimé.');
+    } catch {
+      setFileError('Impossible de supprimer le fichier joint.');
+    } finally {
+      setUploadingFile(false);
+    }
+  };
 
   const handleAddManualQuestion = (e: React.FormEvent) => {
     e.preventDefault();
@@ -201,6 +330,9 @@ export function ExerciseProfBuilder({
         classe: targetClasse,
         groupe: targetGroupe,
         titre: lesson.titre,
+        fichier_URL: existingExercise?.fichier_URL ?? '',
+        fichier_nom: existingExercise?.fichier_nom ?? '',
+        fichier_type: existingExercise?.fichier_type ?? '',
       });
       setMode('manual');
       setSuccessMsg(
@@ -278,8 +410,8 @@ export function ExerciseProfBuilder({
   };
 
   const handleSaveStatus = async (statut: 'brouillon' | 'publie') => {
-    if (questions.length === 0) {
-      setErrorMsg('Ajoute au moins une question avant de sauvegarder ou publier.');
+    if (questions.length === 0 && !hasAttachedFile) {
+      setErrorMsg('Ajoute au moins une question ou un fichier image/PDF avant de sauvegarder ou publier.');
       return;
     }
     if (!targetClasse || !targetGroupe) {
@@ -295,6 +427,9 @@ export function ExerciseProfBuilder({
         classe: targetClasse,
         groupe: targetGroupe,
         titre: lesson.titre,
+        fichier_URL: existingExercise?.fichier_URL ?? '',
+        fichier_nom: existingExercise?.fichier_nom ?? '',
+        fichier_type: existingExercise?.fichier_type ?? '',
       });
       setSuccessMsg(
         statut === 'publie'
@@ -321,15 +456,33 @@ export function ExerciseProfBuilder({
             <strong className="text-slate-800">
               {existingExercise?.statut === 'publie'
                 ? 'Publié ✅'
-                : questions.length > 0
+                : questions.length > 0 || hasAttachedFile
                   ? 'Brouillon ✏️'
                   : 'Vide (aucune question)'}
             </strong>{' '}
             · Total barème : <span className="font-mono font-bold">{totalPoints}/20</span>
+            {hasAttachedFile && ' · 📎 Fichier joint'}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          {type === 'exercice' && questions.length > 0 && (
+            <button
+              type="button"
+              onClick={() =>
+                downloadExercisePdf({
+                  schoolName: school?.nomEcole ?? 'École Primaire ROBOTIX',
+                  lessonTitle: lesson.titre,
+                  niveau: targetClasse,
+                  questions,
+                })
+              }
+              className="px-4 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-sm font-bold transition-colors flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Download className="w-4 h-4" aria-hidden="true" />
+              <span>Télécharger en PDF</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setMode('manual')}
@@ -406,6 +559,118 @@ export function ExerciseProfBuilder({
           </select>
         </div>
       </div>
+
+      {/* Option Prof (onglet Exercice) : Télécharger / Importer une image ou un PDF d'exercice */}
+      {type === 'exercice' && (
+        <section
+          aria-label="Télécharger une image ou un PDF d'exercice"
+          className="rounded-2xl border border-blue-200 bg-blue-50/30 p-5 space-y-4"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h4 className="font-display text-base font-extrabold text-slate-900">
+                📎 Télécharger / Importer une image ou un PDF d&apos;exercice
+              </h4>
+              <p className="text-xs text-slate-600 mt-1">
+                Ajoute directement une fiche d&apos;exercice (image compressée automatiquement ou PDF ≤ 650 Ko, ou lien URL). Stockage 100 % gratuit dans Firestore.
+              </p>
+            </div>
+            {hasAttachedFile && existingExercise?.fichier_URL && (
+              <a
+                href={existingExercise.fichier_URL}
+                download={existingExercise.fichier_nom || 'exercice_robotix'}
+                target="_blank"
+                rel="noreferrer"
+                className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-800 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5 text-blue-600" aria-hidden="true" />
+                <span>Télécharger le fichier joint</span>
+              </a>
+            )}
+          </div>
+
+          {fileError && (
+            <div role="alert" className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs font-semibold text-rose-700">
+              ⚠️ {fileError}
+            </div>
+          )}
+          {fileStatus && (
+            <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs font-semibold text-emerald-800">
+              ✅ {fileStatus}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <label className="flex flex-col items-center justify-center p-5 rounded-2xl border-2 border-dashed border-blue-300 bg-white hover:border-blue-500 hover:bg-blue-50/40 cursor-pointer transition-colors text-center">
+              <FileUp className="w-7 h-7 text-blue-600 mb-2" aria-hidden="true" />
+              <span className="text-sm font-bold text-slate-800">
+                {uploadingFile ? 'Enregistrement…' : 'Choisir une image ou un PDF'}
+              </span>
+              <span className="text-xs text-slate-500 mt-1">
+                JPG, PNG, WebP ou PDF (≤ 650 Ko)
+              </span>
+              <input
+                type="file"
+                accept="image/*,application/pdf"
+                disabled={uploadingFile}
+                onChange={handleExerciseFileChange}
+                className="sr-only"
+              />
+            </label>
+
+            <div className="rounded-2xl border border-slate-200 p-4 flex flex-col justify-between gap-3 bg-white">
+              <label
+                htmlFor="exercise-doc-url"
+                className="text-xs font-bold text-slate-700 flex items-center gap-1.5"
+              >
+                <LinkIcon className="w-3.5 h-3.5 text-blue-600" aria-hidden="true" />
+                <span>Ou coller le lien URL d&apos;une image / d&apos;un PDF</span>
+              </label>
+              <div className="flex gap-2">
+                <input
+                  id="exercise-doc-url"
+                  type="url"
+                  value={docUrlInput}
+                  onChange={(e) => setDocUrlInput(e.target.value)}
+                  placeholder="https://..."
+                  className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white text-sm outline-none focus:border-blue-500"
+                />
+                <button
+                  type="button"
+                  disabled={uploadingFile}
+                  onClick={handleSaveExerciseUrl}
+                  className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-bold whitespace-nowrap transition-colors"
+                >
+                  Enregistrer
+                </button>
+              </div>
+              {hasAttachedFile && (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
+                  <span className="text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 truncate">
+                    {existingExercise?.fichier_type === 'image' ? (
+                      <ImageIcon className="w-3.5 h-3.5 text-blue-600 shrink-0" aria-hidden="true" />
+                    ) : (
+                      <FileText className="w-3.5 h-3.5 text-rose-600 shrink-0" aria-hidden="true" />
+                    )}
+                    <span className="truncate">
+                      {existingExercise?.fichier_nom || 'Document joint'}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    disabled={uploadingFile}
+                    onClick={handleRemoveExerciseFile}
+                    className="text-xs font-semibold text-rose-600 hover:text-rose-700 inline-flex items-center gap-1 shrink-0"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Supprimer</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
 
       {errorMsg && (
         <div role="alert" className="rounded-xl bg-rose-50 border border-rose-200 p-3.5 text-sm font-medium text-rose-700">

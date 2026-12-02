@@ -42,6 +42,9 @@ interface LessonResumeTabProps {
       groupe: TargetGroupe;
       titre: string;
       contenu?: string;
+      fichier_URL?: string;
+      fichier_nom?: string;
+      fichier_type?: 'pdf' | 'image' | 'url' | '';
     }
   ) => Promise<void>;
   existingExercice?: Exercise;
@@ -62,6 +65,8 @@ export function LessonResumeTab({
   isProfMode,
   onUpdateLesson,
   onSaveExercise,
+  existingExercice,
+  existingEvaluation,
   onSwitchSubTab,
 }: LessonResumeTabProps) {
   // États d'upload manuel
@@ -265,6 +270,9 @@ export function LessonResumeTab({
           classe: lesson.classe || lesson.niveau,
           groupe: lesson.groupe || 'Tous',
           titre: lesson.titre,
+          fichier_URL: existingExercice?.fichier_URL ?? '',
+          fichier_nom: existingExercice?.fichier_nom ?? '',
+          fichier_type: existingExercice?.fichier_type ?? '',
         });
         generatedParts.push(`${formatted.length} Exercices (brouillon)`);
       }
@@ -288,6 +296,9 @@ export function LessonResumeTab({
           classe: lesson.classe || lesson.niveau,
           groupe: lesson.groupe || 'Tous',
           titre: lesson.titre,
+          fichier_URL: existingEvaluation?.fichier_URL ?? '',
+          fichier_nom: existingEvaluation?.fichier_nom ?? '',
+          fichier_type: existingEvaluation?.fichier_type ?? '',
         });
         generatedParts.push(`${formatted.length} questions d'Évaluation (brouillon)`);
       }
@@ -338,11 +349,15 @@ export function LessonResumeTab({
   ) => {
     setPublishing(true);
     try {
+      const targetExisting = type === 'exercice' ? existingExercice : existingEvaluation;
       await onSaveExercise(lesson.id, type, questions, 'publie', {
         codeEcole: lesson.codeEcole || school?.codeEcole || '',
         classe: lesson.classe || lesson.niveau,
         groupe: lesson.groupe || 'Tous',
         titre: lesson.titre,
+        fichier_URL: targetExisting?.fichier_URL ?? '',
+        fichier_nom: targetExisting?.fichier_nom ?? '',
+        fichier_type: targetExisting?.fichier_type ?? '',
       });
       if (type === 'exercice') setDraftExercices(null);
       if (type === 'evaluation') setDraftEvaluation(null);

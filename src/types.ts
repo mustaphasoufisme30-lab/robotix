@@ -74,6 +74,9 @@ export interface Exercise {
   contenu?: string;
   type: 'exercice' | 'evaluation';
   questions: ExerciseQuestion[];
+  fichier_URL?: string;
+  fichier_nom?: string;
+  fichier_type?: 'pdf' | 'image' | 'url' | '';
   statut: PublicationStatut;
   totalSur20: number;
   updatedAt?: string;

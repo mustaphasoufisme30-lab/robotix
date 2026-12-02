@@ -187,6 +187,9 @@ export function useRobotixData() {
             questions: Array.isArray(data.questions)
               ? (data.questions as ExerciseQuestion[])
               : [],
+            fichier_URL: typeof data.fichier_URL === 'string' ? data.fichier_URL : '',
+            fichier_nom: typeof data.fichier_nom === 'string' ? data.fichier_nom : '',
+            fichier_type: (data.fichier_type as Exercise['fichier_type']) ?? '',
             statut: (data.statut as PublicationStatut) ?? 'brouillon',
             totalSur20: Number(data.totalSur20 ?? 20),
             updatedAt: String(data.updatedAt ?? ''),
@@ -415,6 +418,9 @@ export function useRobotixData() {
         groupe: TargetGroupe;
         titre: string;
         contenu?: string;
+        fichier_URL?: string;
+        fichier_nom?: string;
+        fichier_type?: 'pdf' | 'image' | 'url' | '';
       }
     ) => {
       const docId = `${lessonId}_${type}`;
@@ -427,9 +433,14 @@ export function useRobotixData() {
           titre: meta.titre.trim(),
           contenu:
             meta.contenu ??
-            questions.map((q, idx) => `${idx + 1}. ${q.question}`).join('\n'),
+            (questions.length > 0
+              ? questions.map((q, idx) => `${idx + 1}. ${q.question}`).join('\n')
+              : meta.fichier_nom || ''),
           type,
           questions,
+          fichier_URL: meta.fichier_URL ?? '',
+          fichier_nom: meta.fichier_nom ?? '',
+          fichier_type: meta.fichier_type ?? '',
           statut,
           totalSur20: 20,
           updatedAt: new Date().toISOString(),
