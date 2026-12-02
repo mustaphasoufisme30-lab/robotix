@@ -11,6 +11,7 @@ import {
   Wrench,
   LogOut,
   Save,
+  ClipboardList,
 } from 'lucide-react';
 import type {
   Atelier,
@@ -27,6 +28,7 @@ import {
   CLASSES,
   GROUPES,
   computeDashboardStats,
+  filterResultsForProf,
   formatShortDate,
   getAvatarEmoji,
   getRobotixLevel,
@@ -48,7 +50,7 @@ interface ProfDashboardViewProps {
   onExitProfMode: () => void;
 }
 
-type ProfSection = 'dashboard' | 'requests' | 'ateliers' | 'settings';
+type ProfSection = 'dashboard' | 'results' | 'requests' | 'ateliers' | 'settings';
 
 export function ProfDashboardView({
   schools,
@@ -70,6 +72,9 @@ export function ProfDashboardView({
   );
   const [filterClasse, setFilterClasse] = useState<'Toutes' | NiveauClasse>('Toutes');
   const [filterGroupe, setFilterGroupe] = useState<'Tous' | GroupeClasse>('Tous');
+  const [resultFilterType, setResultFilterType] = useState<'tous' | 'evaluation' | 'exercice'>(
+    'tous'
+  );
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
 
   // Paramètres École
@@ -96,6 +101,22 @@ export function ProfDashboardView({
     if (filterGroupe !== 'Tous' && s.groupe !== filterGroupe) return false;
     return true;
   });
+
+  const filteredResults = filterResultsForProf(
+    results,
+    students,
+    filterClasse,
+    filterGroupe,
+    resultFilterType
+  );
+  const filteredResultsAverage =
+    filteredResults.length > 0
+      ? Math.round(
+          (filteredResults.reduce((acc, r) => acc + (Number(r.score) || 0), 0) /
+            filteredResults.length) *
+            10
+        ) / 10
+      : 0;
 
   const handleSaveSchool = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -190,6 +211,20 @@ export function ProfDashboardView({
         >
           <Users className="w-4 h-4" aria-hidden="true" />
           <span>Élèves ({students.length})</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={section === 'results'}
+          onClick={() => setSection('results')}
+          className={`px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2 whitespace-nowrap transition-colors ${
+            section === 'results'
+              ? 'bg-blue-600 text-white'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <ClipboardList className="w-4 h-4" aria-hidden="true" />
+          <span>Résultats ({results.length})</span>
         </button>
         <button
           type="button"
@@ -326,6 +361,131 @@ export function ProfDashboardView({
                       </td>
                     </tr>
                   ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* SECTION 1B : RÉSULTATS DES ÉVALUATIONS ET EXERCICES FILTRÉS PAR CLASSE ET GROUPE */}
+      {section === 'results' && (
+        <section className="bg-white rounded-3xl border border-slate-200 p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h2 className="font-display text-xl font-extrabold text-slate-900">
+                📊 Résultats des Évaluations &amp; Exercices
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {filteredResults.length}{' '}
+                {filteredResults.length > 1 ? 'résultats affichés' : 'résultat affiché'} · Moyenne
+                du filtre : <strong className="font-mono text-blue-600">{filteredResultsAverage}/20</strong>
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <select
+                aria-label="Filtrer les résultats par classe"
+                value={filterClasse}
+                onChange={(e) => setFilterClasse(e.target.value as 'Toutes' | NiveauClasse)}
+                className="px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold text-slate-800"
+              >
+                <option value="Toutes">Toutes les classes</option>
+                {CLASSES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Filtrer les résultats par groupe"
+                value={filterGroupe}
+                onChange={(e) => setFilterGroupe(e.target.value as 'Tous' | GroupeClasse)}
+                className="px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold text-slate-800"
+              >
+                <option value="Tous">Tous les groupes</option>
+                {GROUPES.map((g) => (
+                  <option key={g} value={g}>
+                    {g}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Filtrer par type d'activité"
+                value={resultFilterType}
+                onChange={(e) =>
+                  setResultFilterType(e.target.value as 'tous' | 'evaluation' | 'exercice')
+                }
+                className="px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold text-slate-800"
+              >
+                <option value="tous">Tous types</option>
+                <option value="evaluation">Évaluations uniquement</option>
+                <option value="exercice">Exercices uniquement</option>
+              </select>
+            </div>
+          </div>
+
+          {filteredResults.length === 0 ? (
+            <div className="rounded-2xl bg-slate-50 border border-slate-200 p-8 text-center text-sm text-slate-500">
+              Aucun résultat trouvé pour cette Classe et ce Groupe.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 text-xs font-bold text-slate-500">
+                    <th className="py-3 pr-4">Élève</th>
+                    <th className="py-3 px-3">Classe / Groupe</th>
+                    <th className="py-3 px-3">Leçon</th>
+                    <th className="py-3 px-3">Type</th>
+                    <th className="py-3 px-3">Note /20</th>
+                    <th className="py-3 pl-3">Date</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredResults.map((res) => {
+                    const st = students.find((s) => s.id === res.studentId);
+                    const lessonTitle =
+                      lessons.find((l) => l.id === res.lessonId)?.titre ?? 'Leçon ROBOTIX';
+                    const classe = res.classe ?? st?.classe ?? '—';
+                    const groupe = res.groupe ?? st?.groupe ?? '—';
+                    return (
+                      <tr key={res.id} className="hover:bg-slate-50/70">
+                        <td className="py-3 pr-4 font-bold text-slate-900 whitespace-nowrap">
+                          {st ? (
+                            <>
+                              <span className="mr-2" aria-hidden="true">
+                                {getAvatarEmoji(st.avatar)}
+                              </span>
+                              {st.prenom} {st.nom}
+                            </>
+                          ) : (
+                            'Élève'
+                          )}
+                        </td>
+                        <td className="py-3 px-3 text-slate-600 whitespace-nowrap">
+                          {classe} · {groupe}
+                        </td>
+                        <td className="py-3 px-3 font-medium text-slate-800">{lessonTitle}</td>
+                        <td className="py-3 px-3 whitespace-nowrap">
+                          <span
+                            className={`px-2.5 py-0.5 rounded-lg text-xs font-bold ${
+                              res.type === 'evaluation'
+                                ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                                : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            }`}
+                          >
+                            {res.type === 'evaluation' ? '🎯 Évaluation' : '🧩 Exercice'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3 font-mono font-bold text-blue-600 tabular-nums whitespace-nowrap">
+                          {res.score} / 20
+                        </td>
+                        <td className="py-3 pl-3 text-xs text-slate-500 whitespace-nowrap">
+                          {formatShortDate(res.date)}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

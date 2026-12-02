@@ -27,8 +27,9 @@ import type {
   School,
   Student,
   StudentRequest,
+  TargetGroupe,
 } from '../types';
-import { mergeStudentBadges } from '../utils/robotixLogic';
+import { mergeStudentBadges, normalizeTargetGroup } from '../utils/robotixLogic';
 
 export interface RobotixDataState {
   schools: School[];
@@ -123,6 +124,7 @@ export function useRobotixData() {
             prenom: String(data.prenom ?? ''),
             classe: (data.classe as NiveauClasse) ?? 'CP',
             groupe: (data.groupe as GroupeClasse) ?? 'Groupe A',
+            codeEcole: String(data.codeEcole ?? ''),
             avatar: (data.avatar === 'fille' ? 'fille' : 'garcon') as AvatarKey,
             points: Number(data.points ?? 0),
             badges: Array.isArray(data.badges) ? data.badges.map(String) : [],
@@ -141,11 +143,17 @@ export function useRobotixData() {
       (snap) => {
         const list: Lesson[] = snap.docs.map((d) => {
           const data = d.data();
+          const classe = ((data.classe ?? data.niveau) as NiveauClasse) ?? 'CP';
+          const resumeText = String(data.resume ?? data.contenu ?? '');
           return {
             id: d.id,
+            codeEcole: String(data.codeEcole ?? ''),
+            classe,
+            niveau: classe,
+            groupe: normalizeTargetGroup(typeof data.groupe === 'string' ? data.groupe : 'Tous'),
             titre: String(data.titre ?? ''),
-            niveau: (data.niveau as NiveauClasse) ?? 'CP',
-            resume: String(data.resume ?? ''),
+            contenu: String(data.contenu ?? resumeText),
+            resume: resumeText,
             resumeBrouillon:
               typeof data.resumeBrouillon === 'string' ? data.resumeBrouillon : undefined,
             resumePDF_URL: String(data.resumePDF_URL ?? ''),
@@ -169,6 +177,12 @@ export function useRobotixData() {
           return {
             id: d.id,
             lessonId: String(data.lessonId ?? ''),
+            codeEcole: typeof data.codeEcole === 'string' ? data.codeEcole : undefined,
+            classe: (data.classe ?? data.niveau) as NiveauClasse | undefined,
+            groupe:
+              typeof data.groupe === 'string' ? normalizeTargetGroup(data.groupe) : undefined,
+            titre: typeof data.titre === 'string' ? data.titre : undefined,
+            contenu: typeof data.contenu === 'string' ? data.contenu : undefined,
             type: data.type === 'evaluation' ? 'evaluation' : 'exercice',
             questions: Array.isArray(data.questions)
               ? (data.questions as ExerciseQuestion[])
@@ -192,6 +206,9 @@ export function useRobotixData() {
             id: d.id,
             studentId: String(data.studentId ?? ''),
             lessonId: String(data.lessonId ?? ''),
+            codeEcole: typeof data.codeEcole === 'string' ? data.codeEcole : undefined,
+            classe: (data.classe as NiveauClasse | undefined) ?? undefined,
+            groupe: (data.groupe as GroupeClasse | undefined) ?? undefined,
             type: data.type === 'evaluation' ? 'evaluation' : 'exercice',
             score: Number(data.score ?? 0),
             date: String(data.date ?? ''),
@@ -293,6 +310,7 @@ export function useRobotixData() {
         prenom: request.prenom,
         classe: request.classe,
         groupe: request.groupe,
+        codeEcole: request.codeEcole,
         avatar: request.avatar,
         points: 0,
         badges: [],
@@ -314,25 +332,37 @@ export function useRobotixData() {
     }
   }, []);
 
-  const createLesson = useCallback(async (titre: string, niveau: NiveauClasse): Promise<string> => {
-    try {
-      const ref = await addDoc(collection(db, 'lessons'), {
-        titre: titre.trim(),
-        niveau,
-        resume: '',
-        resumeBrouillon: '',
-        resumePDF_URL: '',
-        resumeFileName: '',
-        resumeFileType: '',
-        statut: 'brouillon',
-        createdAt: new Date().toISOString(),
-      });
-      return ref.id;
-    } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, 'lessons');
-      throw error;
-    }
-  }, []);
+  const createLesson = useCallback(
+    async (
+      titre: string,
+      classe: NiveauClasse,
+      groupe: TargetGroupe,
+      codeEcole: string
+    ): Promise<string> => {
+      try {
+        const ref = await addDoc(collection(db, 'lessons'), {
+          codeEcole: codeEcole.trim().toUpperCase(),
+          classe,
+          niveau: classe,
+          groupe: normalizeTargetGroup(groupe),
+          titre: titre.trim(),
+          contenu: '',
+          resume: '',
+          resumeBrouillon: '',
+          resumePDF_URL: '',
+          resumeFileName: '',
+          resumeFileType: '',
+          statut: 'brouillon',
+          createdAt: new Date().toISOString(),
+        });
+        return ref.id;
+      } catch (error) {
+        handleFirestoreError(error, OperationType.CREATE, 'lessons');
+        throw error;
+      }
+    },
+    []
+  );
 
   const updateLesson = useCallback(async (lessonId: string, patch: Partial<Lesson>) => {
     try {
@@ -341,6 +371,17 @@ export function useRobotixData() {
         if (v !== undefined && k !== 'id') {
           cleanPatch[k] = v;
         }
+      }
+      if (patch.classe && !patch.niveau) cleanPatch.niveau = patch.classe;
+      if (patch.niveau && !patch.classe) cleanPatch.classe = patch.niveau;
+      if (patch.resume !== undefined && patch.contenu === undefined) {
+        cleanPatch.contenu = patch.resume;
+      }
+      if (patch.contenu !== undefined && patch.resume === undefined) {
+        cleanPatch.resume = patch.contenu;
+      }
+      if (patch.groupe) {
+        cleanPatch.groupe = normalizeTargetGroup(patch.groupe);
       }
       await updateDoc(doc(db, 'lessons', lessonId), cleanPatch);
     } catch (error) {
@@ -363,12 +404,26 @@ export function useRobotixData() {
       lessonId: string,
       type: 'exercice' | 'evaluation',
       questions: ExerciseQuestion[],
-      statut: PublicationStatut
+      statut: PublicationStatut,
+      meta: {
+        codeEcole: string;
+        classe: NiveauClasse;
+        groupe: TargetGroupe;
+        titre: string;
+        contenu?: string;
+      }
     ) => {
       const docId = `${lessonId}_${type}`;
       try {
         await setDoc(doc(db, 'exercises', docId), {
           lessonId,
+          codeEcole: meta.codeEcole.trim().toUpperCase(),
+          classe: meta.classe,
+          groupe: normalizeTargetGroup(meta.groupe),
+          titre: meta.titre.trim(),
+          contenu:
+            meta.contenu ??
+            questions.map((q, idx) => `${idx + 1}. ${q.question}`).join('\n'),
           type,
           questions,
           statut,
@@ -399,6 +454,9 @@ export function useRobotixData() {
         await addDoc(collection(db, 'results'), {
           studentId: params.student.id,
           lessonId: params.lessonId,
+          codeEcole: params.student.codeEcole ?? '',
+          classe: params.student.classe,
+          groupe: params.student.groupe,
           type: params.type,
           score: params.scoreSur20,
           date: now,

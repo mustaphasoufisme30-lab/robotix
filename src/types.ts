@@ -1,5 +1,6 @@
 export type NiveauClasse = 'CP' | 'CE1' | 'CE2' | 'CM1' | 'CM2' | '6ème';
 export type GroupeClasse = 'Groupe A' | 'Groupe B';
+export type TargetGroupe = 'A' | 'B' | 'Tous';
 export type AvatarKey = 'fille' | 'garcon';
 export type QuestionType = 'QCM' | 'Vrai/Faux' | 'Compléter';
 export type PublicationStatut = 'brouillon' | 'publie';
@@ -29,6 +30,7 @@ export interface Student {
   prenom: string;
   classe: NiveauClasse;
   groupe: GroupeClasse;
+  codeEcole?: string;
   avatar: AvatarKey;
   points: number;
   badges: string[];
@@ -37,8 +39,12 @@ export interface Student {
 
 export interface Lesson {
   id: string;
-  titre: string;
+  codeEcole: string;
+  classe: NiveauClasse;
   niveau: NiveauClasse;
+  groupe: TargetGroupe;
+  titre: string;
+  contenu: string;
   resume: string;
   resumeBrouillon?: string;
   resumePDF_URL: string;
@@ -61,6 +67,11 @@ export interface ExerciseQuestion {
 export interface Exercise {
   id: string;
   lessonId: string;
+  codeEcole?: string;
+  classe?: NiveauClasse;
+  groupe?: TargetGroupe;
+  titre?: string;
+  contenu?: string;
   type: 'exercice' | 'evaluation';
   questions: ExerciseQuestion[];
   statut: PublicationStatut;
@@ -72,6 +83,9 @@ export interface Result {
   id: string;
   studentId: string;
   lessonId: string;
+  codeEcole?: string;
+  classe?: NiveauClasse;
+  groupe?: GroupeClasse;
   type?: 'exercice' | 'evaluation';
   score: number;
   date: string;

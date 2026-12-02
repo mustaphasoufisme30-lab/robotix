@@ -1,16 +1,20 @@
 import type {
   Atelier,
   AvatarKey,
+  Exercise,
   ExerciseQuestion,
   GroupeClasse,
+  Lesson,
   NiveauClasse,
   Result,
   School,
   Student,
+  TargetGroupe,
 } from '../types';
 
 export const CLASSES: NiveauClasse[] = ['CP', 'CE1', 'CE2', 'CM1', 'CM2', '6ème'];
 export const GROUPES: GroupeClasse[] = ['Groupe A', 'Groupe B'];
+export const TARGET_GROUPES: TargetGroupe[] = ['Tous', 'A', 'B'];
 
 export interface AvatarOption {
   key: AvatarKey;
@@ -340,6 +344,112 @@ export function findStudentByNomPrenom(
       );
     }) ?? null
   );
+}
+
+export function normalizeTargetGroup(raw?: string | null): TargetGroupe {
+  const clean = (raw ?? '').trim().toUpperCase();
+  if (clean === 'A' || clean === 'GROUPE A') return 'A';
+  if (clean === 'B' || clean === 'GROUPE B') return 'B';
+  return 'Tous';
+}
+
+export function formatTargetGroupLabel(groupe: TargetGroupe): string {
+  if (groupe === 'A') return 'Groupe A';
+  if (groupe === 'B') return 'Groupe B';
+  return 'Tous les groupes';
+}
+
+function codesEcoleMatch(
+  itemCode?: string | null,
+  studentCode?: string | null,
+  fallbackSchoolCode?: string | null
+): boolean {
+  const effectiveItem = (itemCode || fallbackSchoolCode || '').trim().toUpperCase();
+  const effectiveStudent = (studentCode || fallbackSchoolCode || '').trim().toUpperCase();
+  if (!effectiveItem || !effectiveStudent) return true;
+  return effectiveItem === effectiveStudent;
+}
+
+export function isLessonVisibleForStudent(
+  lesson: Lesson,
+  student: Student,
+  fallbackSchoolCode?: string | null
+): boolean {
+  if (!codesEcoleMatch(lesson.codeEcole, student.codeEcole, fallbackSchoolCode)) {
+    return false;
+  }
+
+  const lessonClasse = lesson.classe || lesson.niveau;
+  if (lessonClasse !== student.classe) {
+    return false;
+  }
+
+  const lessonGroupe = normalizeTargetGroup(lesson.groupe);
+  const studentGroupe = normalizeTargetGroup(student.groupe);
+  return lessonGroupe === 'Tous' || lessonGroupe === studentGroupe;
+}
+
+export function filterLessonsForStudent(
+  lessons: Lesson[],
+  student: Student,
+  fallbackSchoolCode?: string | null,
+  searchQuery?: string
+): Lesson[] {
+  const authorized = lessons.filter((l) =>
+    isLessonVisibleForStudent(l, student, fallbackSchoolCode)
+  );
+  const normalizedQuery = normalizeAnswerText(searchQuery ?? '');
+  if (!normalizedQuery) return authorized;
+  return authorized.filter((l) => {
+    const haystack = normalizeAnswerText(`${l.titre} ${l.resume} ${l.contenu}`);
+    return haystack.includes(normalizedQuery);
+  });
+}
+
+export function isExerciseVisibleForStudent(
+  exercise: Exercise | undefined,
+  parentLesson: Lesson,
+  student: Student,
+  fallbackSchoolCode?: string | null
+): boolean {
+  if (!exercise) return false;
+  if (!isLessonVisibleForStudent(parentLesson, student, fallbackSchoolCode)) {
+    return false;
+  }
+
+  const effectiveCode = exercise.codeEcole || parentLesson.codeEcole;
+  if (!codesEcoleMatch(effectiveCode, student.codeEcole, fallbackSchoolCode)) {
+    return false;
+  }
+
+  const effectiveClasse = exercise.classe || parentLesson.classe || parentLesson.niveau;
+  if (effectiveClasse !== student.classe) {
+    return false;
+  }
+
+  const effectiveGroupe = normalizeTargetGroup(exercise.groupe || parentLesson.groupe);
+  const studentGroupe = normalizeTargetGroup(student.groupe);
+  return effectiveGroupe === 'Tous' || effectiveGroupe === studentGroupe;
+}
+
+export function filterResultsForProf(
+  results: Result[],
+  students: Student[],
+  filterClasse: 'Toutes' | NiveauClasse,
+  filterGroupe: 'Tous' | GroupeClasse,
+  filterType: 'tous' | 'evaluation' | 'exercice' = 'tous'
+): Result[] {
+  const studentMap = new Map(students.map((s) => [s.id, s]));
+  return results.filter((r) => {
+    const st = studentMap.get(r.studentId);
+    const classe = r.classe ?? st?.classe;
+    const groupe = r.groupe ?? st?.groupe;
+
+    if (filterClasse !== 'Toutes' && classe !== filterClasse) return false;
+    if (filterGroupe !== 'Tous' && groupe !== filterGroupe) return false;
+    if (filterType !== 'tous' && (r.type ?? 'exercice') !== filterType) return false;
+    return true;
+  });
 }
 
 export interface DashboardStats {

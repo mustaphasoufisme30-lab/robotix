@@ -11,7 +11,14 @@ import {
   Image as ImageIcon,
   Send,
 } from 'lucide-react';
-import type { Exercise, ExerciseQuestion, Lesson, School } from '../types';
+import type {
+  Exercise,
+  ExerciseQuestion,
+  Lesson,
+  NiveauClasse,
+  School,
+  TargetGroupe,
+} from '../types';
 import {
   compressImageToBase64,
   downloadResumePdf,
@@ -28,7 +35,14 @@ interface LessonResumeTabProps {
     lessonId: string,
     type: 'exercice' | 'evaluation',
     questions: ExerciseQuestion[],
-    statut: 'brouillon' | 'publie'
+    statut: 'brouillon' | 'publie',
+    meta: {
+      codeEcole: string;
+      classe: NiveauClasse;
+      groupe: TargetGroupe;
+      titre: string;
+      contenu?: string;
+    }
   ) => Promise<void>;
   existingExercice?: Exercise;
   existingEvaluation?: Exercise;
@@ -246,7 +260,12 @@ export function LessonResumeTab({
           }))
         );
         setDraftExercices(formatted);
-        await onSaveExercise(lesson.id, 'exercice', formatted, 'brouillon');
+        await onSaveExercise(lesson.id, 'exercice', formatted, 'brouillon', {
+          codeEcole: lesson.codeEcole || school?.codeEcole || '',
+          classe: lesson.classe || lesson.niveau,
+          groupe: lesson.groupe || 'Tous',
+          titre: lesson.titre,
+        });
         generatedParts.push(`${formatted.length} Exercices (brouillon)`);
       }
 
@@ -264,7 +283,12 @@ export function LessonResumeTab({
           }))
         );
         setDraftEvaluation(formatted);
-        await onSaveExercise(lesson.id, 'evaluation', formatted, 'brouillon');
+        await onSaveExercise(lesson.id, 'evaluation', formatted, 'brouillon', {
+          codeEcole: lesson.codeEcole || school?.codeEcole || '',
+          classe: lesson.classe || lesson.niveau,
+          groupe: lesson.groupe || 'Tous',
+          titre: lesson.titre,
+        });
         generatedParts.push(`${formatted.length} questions d'Évaluation (brouillon)`);
       }
 
@@ -298,10 +322,11 @@ export function LessonResumeTab({
     try {
       await onUpdateLesson(lesson.id, {
         resume: draftText.trim(),
+        contenu: draftText.trim(),
         resumeBrouillon: draftText.trim(),
         statut: 'publie',
       });
-      setAiNotice('🎉 Résumé publié ! Tous les élèves le voient immédiatement.');
+      setAiNotice('🎉 Résumé publié ! Tous les élèves de cette classe le voient immédiatement.');
     } finally {
       setPublishing(false);
     }
@@ -313,13 +338,18 @@ export function LessonResumeTab({
   ) => {
     setPublishing(true);
     try {
-      await onSaveExercise(lesson.id, type, questions, 'publie');
+      await onSaveExercise(lesson.id, type, questions, 'publie', {
+        codeEcole: lesson.codeEcole || school?.codeEcole || '',
+        classe: lesson.classe || lesson.niveau,
+        groupe: lesson.groupe || 'Tous',
+        titre: lesson.titre,
+      });
       if (type === 'exercice') setDraftExercices(null);
       if (type === 'evaluation') setDraftEvaluation(null);
       setAiNotice(
         type === 'exercice'
-          ? "🎉 L'Exercice a été publié pour tous les élèves !"
-          : "🎉 L'Évaluation a été publiée pour tous les élèves !"
+          ? "🎉 L'Exercice a été publié pour les élèves ciblés !"
+          : "🎉 L'Évaluation a été publiée pour les élèves ciblés !"
       );
     } finally {
       setPublishing(false);

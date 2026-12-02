@@ -1,5 +1,14 @@
 import { useState } from 'react';
-import { ArrowLeft, Plus, Trash2, BookOpen, Puzzle, ClipboardCheck } from 'lucide-react';
+import {
+  ArrowLeft,
+  Plus,
+  Trash2,
+  BookOpen,
+  Puzzle,
+  ClipboardCheck,
+  Search,
+  GraduationCap,
+} from 'lucide-react';
 import type {
   Exercise,
   ExerciseQuestion,
@@ -8,8 +17,16 @@ import type {
   Result,
   School,
   Student,
+  TargetGroupe,
 } from '../types';
-import { CLASSES } from '../utils/robotixLogic';
+import {
+  CLASSES,
+  TARGET_GROUPES,
+  filterLessonsForStudent,
+  formatTargetGroupLabel,
+  isExerciseVisibleForStudent,
+  normalizeAnswerText,
+} from '../utils/robotixLogic';
 import { LessonResumeTab } from './LessonResumeTab';
 import { ExerciseProfBuilder } from './ExerciseProfBuilder';
 import { QuizPlayer } from './QuizPlayer';
@@ -23,14 +40,26 @@ interface LessonsViewProps {
   isProfMode: boolean;
   initialLessonId?: string | null;
   onClearInitialLesson?: () => void;
-  onCreateLesson: (titre: string, niveau: NiveauClasse) => Promise<string>;
+  onCreateLesson: (
+    titre: string,
+    classe: NiveauClasse,
+    groupe: TargetGroupe,
+    codeEcole: string
+  ) => Promise<string>;
   onUpdateLesson: (lessonId: string, patch: Partial<Lesson>) => Promise<void>;
   onDeleteLesson: (lessonId: string) => Promise<void>;
   onSaveExercise: (
     lessonId: string,
     type: 'exercice' | 'evaluation',
     questions: ExerciseQuestion[],
-    statut: 'brouillon' | 'publie'
+    statut: 'brouillon' | 'publie',
+    meta: {
+      codeEcole: string;
+      classe: NiveauClasse;
+      groupe: TargetGroupe;
+      titre: string;
+      contenu?: string;
+    }
   ) => Promise<void>;
   onRecordResult: (params: {
     student: Student;
@@ -68,24 +97,62 @@ export function LessonsView({
   onSaveExercise,
   onRecordResult,
 }: LessonsViewProps) {
-  const [selectedLevel, setSelectedLevel] = useState<NiveauClasse>(
-    student?.classe ?? 'CE2'
-  );
+  // Filtres Mode Prof uniquement ("Voir par Classe : Toutes / CP / CE1 / CE2 / CM1 / CM2 / 6ème")
+  const [profClassFilter, setProfClassFilter] = useState<'Toutes' | NiveauClasse>('Toutes');
+  const [profGroupFilter, setProfGroupFilter] = useState<'Tous' | TargetGroupe>('Tous');
+  const [searchQuery, setSearchQuery] = useState('');
+
   const [selectedLessonId, setSelectedLessonId] = useState<string | null>(
     initialLessonId ?? null
   );
   const [subTab, setSubTab] = useState<'resume' | 'exercice' | 'evaluation'>('resume');
 
-  // Création d'une leçon (Mode Prof)
+  // Création d'une leçon (Mode Prof — Classe et Groupe obligatoires)
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [newLessonTitle, setNewLessonTitle] = useState('');
+  const [newLessonClasse, setNewLessonClasse] = useState<'' | NiveauClasse>('');
+  const [newLessonGroupe, setNewLessonGroupe] = useState<TargetGroupe>('Tous');
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
 
-  const activeLesson =
-    lessons.find((l) => l.id === (selectedLessonId ?? initialLessonId)) ?? null;
+  const isStudentOnly = !isProfMode && Boolean(student);
 
-  const levelLessons = lessons.filter((l) => l.niveau === selectedLevel);
+  // CÔTÉ ÉLÈVE : pré-filtrage strict (codeEcole + classe + groupe A/B/Tous) avant tout affichage ou recherche
+  const authorizedLessons: Lesson[] =
+    isStudentOnly && student
+      ? filterLessonsForStudent(lessons, student, school?.codeEcole)
+      : lessons;
+
+  const displayedLessons: Lesson[] =
+    isStudentOnly && student
+      ? filterLessonsForStudent(lessons, student, school?.codeEcole, searchQuery)
+      : lessons.filter((l) => {
+          if (profClassFilter !== 'Toutes' && (l.classe || l.niveau) !== profClassFilter) {
+            return false;
+          }
+          if (profGroupFilter !== 'Tous' && l.groupe !== profGroupFilter) {
+            return false;
+          }
+          const q = normalizeAnswerText(searchQuery);
+          if (q) {
+            const hay = normalizeAnswerText(`${l.titre} ${l.resume} ${l.contenu} ${l.classe}`);
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        });
+
+  // L'élève ne peut JAMAIS ouvrir une leçon qui n'est pas dans ses leçons autorisées
+  const activeLesson =
+    authorizedLessons.find((l) => l.id === (selectedLessonId ?? initialLessonId)) ?? null;
+
+  const handleOpenCreateForm = () => {
+    setCreateError(null);
+    if (!showCreateForm) {
+      setNewLessonClasse(profClassFilter !== 'Toutes' ? profClassFilter : '');
+      setNewLessonGroupe('Tous');
+    }
+    setShowCreateForm((prev) => !prev);
+  };
 
   const handleCreateLesson = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -94,10 +161,25 @@ export function LessonsView({
       setCreateError('Entre un titre de leçon (ex : Scratch 1 : Le lutin).');
       return;
     }
+    if (!newLessonClasse) {
+      setCreateError('Choisis obligatoirement la Classe pour cette leçon.');
+      return;
+    }
+    if (!newLessonGroupe) {
+      setCreateError('Choisis obligatoirement le Groupe (A, B ou Tous).');
+      return;
+    }
     setCreating(true);
     try {
-      const id = await onCreateLesson(newLessonTitle.trim(), selectedLevel);
+      const id = await onCreateLesson(
+        newLessonTitle.trim(),
+        newLessonClasse,
+        newLessonGroupe,
+        school?.codeEcole ?? ''
+      );
       setNewLessonTitle('');
+      setNewLessonClasse('');
+      setNewLessonGroupe('Tous');
       setShowCreateForm(false);
       setSelectedLessonId(id);
       setSubTab('resume');
@@ -110,12 +192,28 @@ export function LessonsView({
 
   // --- VUE DÉTAIL D'UNE LEÇON (3 SOUS-ONGLETS : RÉSUMÉ / EXERCICE / ÉVALUATION) ---
   if (activeLesson) {
-    const lessonExercice = exercises.find(
+    const rawExercice = exercises.find(
       (ex) => ex.lessonId === activeLesson.id && ex.type === 'exercice'
     );
-    const lessonEvaluation = exercises.find(
+    const rawEvaluation = exercises.find(
       (ex) => ex.lessonId === activeLesson.id && ex.type === 'evaluation'
     );
+
+    // Filtrage strict côté élève pour Exercice et Évaluation (codeEcole + classe + groupe)
+    const lessonExercice =
+      isStudentOnly && student
+        ? isExerciseVisibleForStudent(rawExercice, activeLesson, student, school?.codeEcole)
+          ? rawExercice
+          : undefined
+        : rawExercice;
+
+    const lessonEvaluation =
+      isStudentOnly && student
+        ? isExerciseVisibleForStudent(rawEvaluation, activeLesson, student, school?.codeEcole)
+          ? rawEvaluation
+          : undefined
+        : rawEvaluation;
+
     const existingExerciceResult = student
       ? results.find(
           (r) =>
@@ -145,7 +243,7 @@ export function LessonsView({
             className="inline-flex items-center gap-2 text-sm font-bold text-slate-600 hover:text-blue-600 transition-colors"
           >
             <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-            <span>Retour aux leçons ({activeLesson.niveau})</span>
+            <span>Retour aux leçons ({activeLesson.classe})</span>
           </button>
 
           {isProfMode && (
@@ -166,12 +264,57 @@ export function LessonsView({
 
         {/* En-tête de la leçon + 3 sous-onglets */}
         <div className="bg-white rounded-3xl border border-slate-200 p-6">
-          <p className="text-xs font-semibold text-blue-600 mb-1">
-            {LEVEL_EMOJIS[activeLesson.niveau]} Niveau {activeLesson.niveau}
-          </p>
-          <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900 mb-5">
-            {activeLesson.titre}
-          </h1>
+          <div className="flex flex-wrap items-start justify-between gap-4 mb-4">
+            <div>
+              <p className="text-xs font-semibold text-blue-600 mb-1">
+                {LEVEL_EMOJIS[activeLesson.classe]} Classe {activeLesson.classe} ·{' '}
+                {formatTargetGroupLabel(activeLesson.groupe)}
+              </p>
+              <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900">
+                {activeLesson.titre}
+              </h1>
+            </div>
+
+            {isProfMode && (
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  aria-label="Changer la classe de la leçon"
+                  value={activeLesson.classe}
+                  onChange={(e) =>
+                    onUpdateLesson(activeLesson.id, {
+                      classe: e.target.value as NiveauClasse,
+                      niveau: e.target.value as NiveauClasse,
+                      codeEcole: activeLesson.codeEcole || school?.codeEcole || '',
+                    })
+                  }
+                  className="px-3 py-1.5 rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold text-slate-800"
+                >
+                  {CLASSES.map((c) => (
+                    <option key={c} value={c}>
+                      Classe : {c}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Changer le groupe de la leçon"
+                  value={activeLesson.groupe}
+                  onChange={(e) =>
+                    onUpdateLesson(activeLesson.id, {
+                      groupe: e.target.value as TargetGroupe,
+                      codeEcole: activeLesson.codeEcole || school?.codeEcole || '',
+                    })
+                  }
+                  className="px-3 py-1.5 rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold text-slate-800"
+                >
+                  {TARGET_GROUPES.map((g) => (
+                    <option key={g} value={g}>
+                      {g === 'Tous' ? 'Groupe : Tous' : `Groupe ${g}`}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
 
           <div
             role="tablist"
@@ -242,8 +385,9 @@ export function LessonsView({
             {isProfMode && (
               <ExerciseProfBuilder
                 lesson={activeLesson}
+                school={school}
                 type="exercice"
-                existingExercise={lessonExercice}
+                existingExercise={rawExercice}
                 onSaveExercise={onSaveExercise}
               />
             )}
@@ -264,8 +408,9 @@ export function LessonsView({
             {isProfMode && (
               <ExerciseProfBuilder
                 lesson={activeLesson}
+                school={school}
                 type="evaluation"
-                existingExercise={lessonEvaluation}
+                existingExercise={rawEvaluation}
                 onSaveExercise={onSaveExercise}
               />
             )}
@@ -284,23 +429,25 @@ export function LessonsView({
     );
   }
 
-  // --- VUE SÉLECTION DU NIVEAU + LISTE DES LEÇONS ---
+  // --- VUE LISTE DES LEÇONS ---
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="font-display text-3xl font-extrabold text-slate-900">
-            📚 Leçons de Robotique & Scratch
+            📚 Leçons de Robotique &amp; Scratch
           </h1>
           <p className="text-slate-600 text-sm mt-1">
-            Choisis ton niveau scolaire (CP à 6ème) pour ouvrir tes leçons synchronisées en temps réel.
+            {isProfMode
+              ? 'Gère les leçons et évaluations de toutes les classes et groupes en temps réel.'
+              : 'Découvre uniquement les leçons et évaluations préparées pour ta classe et ton groupe.'}
           </p>
         </div>
 
         {isProfMode && (
           <button
             type="button"
-            onClick={() => setShowCreateForm((prev) => !prev)}
+            onClick={handleOpenCreateForm}
             className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold transition-colors flex items-center gap-2 whitespace-nowrap shadow-sm"
           >
             <Plus className="w-4 h-4" aria-hidden="true" />
@@ -309,71 +456,199 @@ export function LessonsView({
         )}
       </div>
 
-      {/* Sélecteur de niveau CP à 6ème */}
-      <div
-        role="tablist"
-        aria-label="Choisir le niveau scolaire"
-        className="grid grid-cols-3 sm:grid-cols-6 gap-2.5"
-      >
-        {CLASSES.map((level) => {
-          const active = selectedLevel === level;
-          const count = lessons.filter((l) => l.niveau === level).length;
-          return (
+      {/* CÔTÉ ÉLÈVE : Badge obligatoire "Tu es en CE2 - Groupe A" (aucun accès aux autres classes) */}
+      {isStudentOnly && student && (
+        <div
+          data-testid="student-class-badge"
+          className="rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 shadow-sm"
+        >
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 rounded-xl bg-white/15 flex items-center justify-center text-2xl shrink-0">
+              {LEVEL_EMOJIS[student.classe]}
+            </div>
+            <div>
+              <p className="font-display text-lg sm:text-xl font-extrabold flex items-center gap-2">
+                <GraduationCap className="w-5 h-5" aria-hidden="true" />
+                <span>
+                  Tu es en {student.classe} - {student.groupe}
+                </span>
+              </p>
+              <p className="text-xs text-blue-100 mt-0.5">
+                Seules les leçons et évaluations de ta classe ({student.classe}) et de ton groupe s&apos;affichent ici.
+              </p>
+            </div>
+          </div>
+          <span className="font-mono text-xs font-bold bg-white/15 px-3 py-1.5 rounded-xl whitespace-nowrap">
+            {authorizedLessons.length}{' '}
+            {authorizedLessons.length > 1 ? 'leçons disponibles' : 'leçon disponible'}
+          </span>
+        </div>
+      )}
+
+      {/* CÔTÉ PROF : Filtre en haut "Voir par Classe : Toutes / CP / CE1 / CE2 / CM1 / CM2 / 6ème" + Groupe */}
+      {isProfMode && (
+        <div className="bg-white rounded-3xl border border-slate-200 p-4 sm:p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="text-sm font-extrabold text-slate-800">
+              🏫 Voir par Classe :
+            </span>
+            <div className="flex items-center gap-2">
+              <label htmlFor="prof-lesson-group-filter" className="text-xs font-bold text-slate-600">
+                Groupe :
+              </label>
+              <select
+                id="prof-lesson-group-filter"
+                value={profGroupFilter}
+                onChange={(e) => setProfGroupFilter(e.target.value as 'Tous' | TargetGroupe)}
+                className="px-3 py-1.5 rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold text-slate-800"
+              >
+                <option value="Tous">Tous les groupes</option>
+                <option value="A">Groupe A</option>
+                <option value="B">Groupe B</option>
+              </select>
+            </div>
+          </div>
+
+          <div
+            role="tablist"
+            aria-label="Voir par Classe"
+            className="flex flex-wrap gap-2"
+          >
             <button
-              key={level}
               type="button"
               role="tab"
-              aria-selected={active}
-              onClick={() => setSelectedLevel(level)}
-              className={`p-3.5 rounded-2xl border-2 text-center transition-all ${
-                active
-                  ? 'border-blue-600 bg-blue-600 text-white shadow-sm'
-                  : 'border-slate-200 bg-white text-slate-800 hover:border-blue-300'
+              aria-selected={profClassFilter === 'Toutes'}
+              onClick={() => setProfClassFilter('Toutes')}
+              className={`px-4 py-2 rounded-xl text-sm font-bold border transition-colors whitespace-nowrap ${
+                profClassFilter === 'Toutes'
+                  ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-blue-300'
               }`}
             >
-              <div className="text-2xl mb-1" aria-hidden="true">
-                {LEVEL_EMOJIS[level]}
-              </div>
-              <div className="font-display text-base font-extrabold">{level}</div>
-              <div
-                className={`text-xs mt-0.5 tabular-nums ${
-                  active ? 'text-blue-100' : 'text-slate-500'
-                }`}
-              >
-                {count} {count > 1 ? 'leçons' : 'leçon'}
-              </div>
+              Toutes ({lessons.length})
             </button>
-          );
-        })}
-      </div>
+            {CLASSES.map((level) => {
+              const active = profClassFilter === level;
+              const count = lessons.filter((l) => (l.classe || l.niveau) === level).length;
+              return (
+                <button
+                  key={level}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setProfClassFilter(level)}
+                  className={`px-3.5 py-2 rounded-xl text-sm font-bold border transition-colors whitespace-nowrap flex items-center gap-1.5 ${
+                    active
+                      ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                      : 'bg-white text-slate-700 border-slate-200 hover:border-blue-300'
+                  }`}
+                >
+                  <span aria-hidden="true">{LEVEL_EMOJIS[level]}</span>
+                  <span>{level}</span>
+                  <span
+                    className={`text-xs font-mono ${
+                      active ? 'text-blue-100' : 'text-slate-400'
+                    }`}
+                  >
+                    ({count})
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
-      {/* Formulaire Prof : Créer une leçon */}
+      {/* Formulaire Prof : Créer une leçon (Classe et Groupe obligatoires) */}
       {isProfMode && showCreateForm && (
         <form
           onSubmit={handleCreateLesson}
           className="bg-white rounded-3xl border-2 border-blue-200 p-6 space-y-4"
         >
           <h2 className="font-display text-lg font-extrabold text-slate-900">
-            ➕ Nouvelle leçon pour le niveau {selectedLevel}
+            ➕ Créer une nouvelle leçon
           </h2>
           {createError && (
             <p role="alert" className="text-sm font-semibold text-rose-600">
               ⚠️ {createError}
             </p>
           )}
-          <div className="flex flex-col sm:flex-row gap-3">
-            <input
-              type="text"
-              value={newLessonTitle}
-              onChange={(e) => setNewLessonTitle(e.target.value)}
-              placeholder="Ex : Scratch 1 : Le lutin"
-              aria-label="Titre de la leçon"
-              className="flex-1 px-4 py-3 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-blue-500 outline-none text-sm font-medium"
-            />
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5">
+            <div className="md:col-span-6">
+              <label
+                htmlFor="new-lesson-title"
+                className="block text-xs font-bold text-slate-700 mb-1.5"
+              >
+                📝 Titre de la leçon (obligatoire)
+              </label>
+              <input
+                id="new-lesson-title"
+                type="text"
+                required
+                value={newLessonTitle}
+                onChange={(e) => setNewLessonTitle(e.target.value)}
+                placeholder="Ex : Scratch 1 : Le lutin"
+                className="w-full px-4 py-2.5 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-blue-500 outline-none text-sm font-medium"
+              />
+            </div>
+
+            <div className="md:col-span-3">
+              <label
+                htmlFor="new-lesson-classe"
+                className="block text-xs font-bold text-slate-700 mb-1.5"
+              >
+                🎒 Classe (obligatoire)
+              </label>
+              <select
+                id="new-lesson-classe"
+                required
+                value={newLessonClasse}
+                onChange={(e) => setNewLessonClasse(e.target.value as '' | NiveauClasse)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-blue-500 outline-none text-sm font-semibold text-slate-900"
+              >
+                <option value="">-- Choisir une classe --</option>
+                {CLASSES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="md:col-span-3">
+              <label
+                htmlFor="new-lesson-groupe"
+                className="block text-xs font-bold text-slate-700 mb-1.5"
+              >
+                👥 Groupe (obligatoire)
+              </label>
+              <select
+                id="new-lesson-groupe"
+                required
+                value={newLessonGroupe}
+                onChange={(e) => setNewLessonGroupe(e.target.value as TargetGroupe)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-blue-500 outline-none text-sm font-semibold text-slate-900"
+              >
+                {TARGET_GROUPES.map((g) => (
+                  <option key={g} value={g}>
+                    {g === 'Tous' ? 'Tous (Groupes A et B)' : `Groupe ${g}`}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <p className="text-xs text-slate-500">
+              Code École associé automatiquement :{' '}
+              <span className="font-mono font-bold text-slate-700">
+                {school?.codeEcole || 'Non configuré'}
+              </span>
+            </p>
             <button
               type="submit"
               disabled={creating}
-              className="px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-bold whitespace-nowrap"
+              className="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-bold whitespace-nowrap"
             >
               {creating ? 'Création…' : 'Enregistrer la leçon'}
             </button>
@@ -381,28 +656,70 @@ export function LessonsView({
         </form>
       )}
 
-      {/* Liste des leçons du niveau */}
-      {levelLessons.length === 0 ? (
+      {/* Barre de recherche (filtre strictement les leçons autorisées côté élève) */}
+      <div className="relative">
+        <Search
+          className="w-4 h-4 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none"
+          aria-hidden="true"
+        />
+        <input
+          type="search"
+          aria-label="Rechercher une leçon"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder={
+            isStudentOnly && student
+              ? `Rechercher dans mes leçons de ${student.classe}…`
+              : 'Rechercher une leçon par titre ou contenu…'
+          }
+          className="w-full pl-11 pr-4 py-3 rounded-2xl border border-slate-200 bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none text-sm text-slate-900"
+        />
+      </div>
+
+      {/* Liste des leçons */}
+      {displayedLessons.length === 0 ? (
         <div className="bg-white rounded-3xl border border-slate-200 p-10 text-center">
-          <div className="text-5xl mb-3">{LEVEL_EMOJIS[selectedLevel]}</div>
+          <div className="text-5xl mb-3">
+            {isStudentOnly && student
+              ? LEVEL_EMOJIS[student.classe]
+              : profClassFilter !== 'Toutes'
+                ? LEVEL_EMOJIS[profClassFilter]
+                : '📚'}
+          </div>
           <h2 className="font-display text-xl font-extrabold text-slate-900">
-            Aucune leçon pour le niveau {selectedLevel}
+            {searchQuery.trim()
+              ? 'Aucune leçon trouvée pour cette recherche'
+              : isStudentOnly && student
+                ? `Aucune leçon disponible pour ${student.classe} - ${student.groupe}`
+                : profClassFilter !== 'Toutes'
+                  ? `Aucune leçon pour la classe ${profClassFilter}`
+                  : 'Aucune leçon créée pour le moment'}
           </h2>
           <p className="text-sm text-slate-500 mt-1.5 max-w-md mx-auto">
             {isProfMode
-              ? `Clique sur « Créer une leçon » pour ajouter ta première leçon de ${selectedLevel} dans Firestore.`
-              : 'Ton Professeur ajoutera bientôt de nouvelles leçons pour cette classe !'}
+              ? 'Clique sur « Créer une leçon » pour ajouter une nouvelle leçon en choisissant sa Classe et son Groupe.'
+              : 'Ton Professeur ajoutera bientôt de nouvelles leçons pour ta classe !'}
           </p>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {levelLessons.map((lesson, idx) => {
-            const hasPublishedEx = exercises.some(
-              (ex) => ex.lessonId === lesson.id && ex.type === 'exercice' && ex.statut === 'publie'
+          {displayedLessons.map((lesson, idx) => {
+            const rawEx = exercises.find(
+              (ex) => ex.lessonId === lesson.id && ex.type === 'exercice'
             );
-            const hasPublishedEval = exercises.some(
-              (ex) => ex.lessonId === lesson.id && ex.type === 'evaluation' && ex.statut === 'publie'
+            const rawEv = exercises.find(
+              (ex) => ex.lessonId === lesson.id && ex.type === 'evaluation'
             );
+            const hasPublishedEx =
+              rawEx?.statut === 'publie' &&
+              (!isStudentOnly ||
+                !student ||
+                isExerciseVisibleForStudent(rawEx, lesson, student, school?.codeEcole));
+            const hasPublishedEval =
+              rawEv?.statut === 'publie' &&
+              (!isStudentOnly ||
+                !student ||
+                isExerciseVisibleForStudent(rawEv, lesson, student, school?.codeEcole));
 
             return (
               <button
@@ -415,10 +732,18 @@ export function LessonsView({
                 className="text-left bg-white hover:border-blue-400 rounded-3xl border border-slate-200 p-6 transition-all flex flex-col justify-between gap-4"
               >
                 <div>
-                  <p className="text-xs font-semibold text-slate-500 mb-1.5">
-                    Leçon {idx + 1} · {lesson.niveau} ·{' '}
-                    {lesson.statut === 'publie' ? 'Résumé publié ✅' : 'Résumé en préparation'}
-                  </p>
+                  <div className="flex flex-wrap items-center gap-2 mb-2">
+                    <span className="px-2.5 py-0.5 rounded-lg bg-blue-50 border border-blue-200 text-xs font-extrabold text-blue-700">
+                      {LEVEL_EMOJIS[lesson.classe]} {lesson.classe}
+                    </span>
+                    <span className="px-2.5 py-0.5 rounded-lg bg-slate-100 border border-slate-200 text-xs font-bold text-slate-700">
+                      {formatTargetGroupLabel(lesson.groupe)}
+                    </span>
+                    <span className="text-xs font-semibold text-slate-500">
+                      · Leçon {idx + 1} ·{' '}
+                      {lesson.statut === 'publie' ? 'Publiée ✅' : 'Brouillon ✏️'}
+                    </span>
+                  </div>
                   <h3 className="font-display text-xl font-extrabold text-slate-900">
                     {lesson.titre}
                   </h3>

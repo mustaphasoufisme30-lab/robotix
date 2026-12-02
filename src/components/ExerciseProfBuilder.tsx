@@ -11,23 +11,46 @@ import {
   Scale,
   Edit3,
 } from 'lucide-react';
-import type { Exercise, ExerciseQuestion, Lesson, NiveauClasse, QuestionType } from '../types';
-import { CLASSES, generateUid, normalizeQuestionPointsTo20 } from '../utils/robotixLogic';
+import type {
+  Exercise,
+  ExerciseQuestion,
+  Lesson,
+  NiveauClasse,
+  QuestionType,
+  School,
+  TargetGroupe,
+} from '../types';
+import {
+  CLASSES,
+  TARGET_GROUPES,
+  formatTargetGroupLabel,
+  generateUid,
+  normalizeQuestionPointsTo20,
+} from '../utils/robotixLogic';
 
 interface ExerciseProfBuilderProps {
   lesson: Lesson;
+  school: School | null;
   type: 'exercice' | 'evaluation';
   existingExercise?: Exercise;
   onSaveExercise: (
     lessonId: string,
     type: 'exercice' | 'evaluation',
     questions: ExerciseQuestion[],
-    statut: 'brouillon' | 'publie'
+    statut: 'brouillon' | 'publie',
+    meta: {
+      codeEcole: string;
+      classe: NiveauClasse;
+      groupe: TargetGroupe;
+      titre: string;
+      contenu?: string;
+    }
   ) => Promise<void>;
 }
 
 export function ExerciseProfBuilder({
   lesson,
+  school,
   type,
   existingExercise,
   onSaveExercise,
@@ -38,9 +61,17 @@ export function ExerciseProfBuilder({
   const [questions, setQuestions] = useState<ExerciseQuestion[]>(
     existingExercise?.questions ?? []
   );
+  const [targetClasse, setTargetClasse] = useState<NiveauClasse>(
+    existingExercise?.classe ?? lesson.classe ?? lesson.niveau
+  );
+  const [targetGroupe, setTargetGroupe] = useState<TargetGroupe>(
+    existingExercise?.groupe ?? lesson.groupe ?? 'Tous'
+  );
 
   useEffect(() => {
     setQuestions(existingExercise?.questions ?? []);
+    setTargetClasse(existingExercise?.classe ?? lesson.classe ?? lesson.niveau);
+    setTargetGroupe(existingExercise?.groupe ?? lesson.groupe ?? 'Tous');
     if (existingExercise && existingExercise.questions.length > 0) {
       setMode('manual');
     } else {
@@ -50,7 +81,7 @@ export function ExerciseProfBuilder({
 
   // Formulaire IA
   const [aiTitle, setAiTitle] = useState(lesson.titre);
-  const [aiNiveau, setAiNiveau] = useState<NiveauClasse>(lesson.niveau);
+  const [aiNiveau, setAiNiveau] = useState<NiveauClasse>(lesson.classe ?? lesson.niveau);
   const [aiCount, setAiCount] = useState<5 | 10>(5);
   const [aiDifficulty, setAiDifficulty] = useState<'Facile' | 'Moyen' | 'Difficile'>('Moyen');
   const [generating, setGenerating] = useState(false);
@@ -165,7 +196,12 @@ export function ExerciseProfBuilder({
       );
 
       setQuestions(formatted);
-      await onSaveExercise(lesson.id, type, formatted, 'brouillon');
+      await onSaveExercise(lesson.id, type, formatted, 'brouillon', {
+        codeEcole: lesson.codeEcole || school?.codeEcole || '',
+        classe: targetClasse,
+        groupe: targetGroupe,
+        titre: lesson.titre,
+      });
       setMode('manual');
       setSuccessMsg(
         `✨ ${formatted.length} questions générées en Mode Brouillon (Total /20) ! Modifie ou régénère si besoin, puis clique sur « Publier ».`
@@ -246,14 +282,23 @@ export function ExerciseProfBuilder({
       setErrorMsg('Ajoute au moins une question avant de sauvegarder ou publier.');
       return;
     }
+    if (!targetClasse || !targetGroupe) {
+      setErrorMsg('Choisis obligatoirement la Classe et le Groupe avant de sauvegarder.');
+      return;
+    }
     setSaving(true);
     setErrorMsg(null);
     setSuccessMsg(null);
     try {
-      await onSaveExercise(lesson.id, type, questions, statut);
+      await onSaveExercise(lesson.id, type, questions, statut, {
+        codeEcole: lesson.codeEcole || school?.codeEcole || '',
+        classe: targetClasse,
+        groupe: targetGroupe,
+        titre: lesson.titre,
+      });
       setSuccessMsg(
         statut === 'publie'
-          ? `🎉 ${labelType} publié ! Les élèves peuvent maintenant y participer en temps réel.`
+          ? `🎉 ${labelType} publié pour ${targetClasse} (${formatTargetGroupLabel(targetGroupe)}) !`
           : `💾 Brouillon enregistré dans Firestore (invisible pour les élèves tant qu'il n'est pas publié).`
       );
     } catch {
@@ -309,6 +354,56 @@ export function ExerciseProfBuilder({
             <Sparkles className="w-4 h-4" aria-hidden="true" />
             <span>Générer avec l&apos;IA</span>
           </button>
+        </div>
+      </div>
+
+      {/* Ciblage obligatoire : Classe et Groupe */}
+      <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div>
+          <label
+            htmlFor={`target-classe-${type}`}
+            className="block text-xs font-bold text-slate-700 mb-1.5"
+          >
+            🎒 Classe ciblée (obligatoire)
+          </label>
+          <select
+            id={`target-classe-${type}`}
+            required
+            value={targetClasse}
+            onChange={(e) => {
+              const next = e.target.value as NiveauClasse;
+              setTargetClasse(next);
+              setAiNiveau(next);
+            }}
+            className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-900"
+          >
+            {CLASSES.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label
+            htmlFor={`target-groupe-${type}`}
+            className="block text-xs font-bold text-slate-700 mb-1.5"
+          >
+            👥 Groupe ciblé (obligatoire)
+          </label>
+          <select
+            id={`target-groupe-${type}`}
+            required
+            value={targetGroupe}
+            onChange={(e) => setTargetGroupe(e.target.value as TargetGroupe)}
+            className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-900"
+          >
+            {TARGET_GROUPES.map((g) => (
+              <option key={g} value={g}>
+                {g === 'Tous' ? 'Tous (Groupes A et B)' : `Groupe ${g}`}
+              </option>
+            ))}
+          </select>
         </div>
       </div>
 

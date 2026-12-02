@@ -1,7 +1,12 @@
 import { useState } from 'react';
 import { ArrowRight, BookOpen, Wrench, Trophy, Heart, Star } from 'lucide-react';
 import type { ActiveTab, Atelier, Lesson, School, Student } from '../types';
-import { getAvatarEmoji, getRobotixLevel } from '../utils/robotixLogic';
+import {
+  filterLessonsForStudent,
+  formatTargetGroupLabel,
+  getAvatarEmoji,
+  getRobotixLevel,
+} from '../utils/robotixLogic';
 
 interface HomeViewProps {
   student: Student | null;
@@ -28,9 +33,14 @@ export function HomeView({
   const featuredAtelier =
     publishedAteliers.find((a) => a.projetSemaine) ?? publishedAteliers[0] ?? null;
 
-  const studentLessons = student
-    ? lessons.filter((l) => l.niveau === student.classe && (isProfMode || l.statut === 'publie'))
-    : lessons.slice(0, 4);
+  const studentLessons =
+    student && !isProfMode
+      ? filterLessonsForStudent(lessons, student, school?.codeEcole).filter(
+          (l) => l.statut === 'publie'
+        )
+      : student
+        ? filterLessonsForStudent(lessons, student, school?.codeEcole)
+        : lessons.slice(0, 4);
 
   const levelInfo = getRobotixLevel(student?.points ?? 0);
 
@@ -159,7 +169,9 @@ export function HomeView({
         <div className="lg:col-span-7 bg-white rounded-3xl border border-slate-200 p-6">
           <div className="flex items-center justify-between gap-4 mb-5">
             <h2 className="font-display text-xl font-extrabold text-slate-900">
-              {student ? `📚 Leçons de ${student.classe}` : '📚 Dernières Leçons'}
+              {student
+                ? `📚 Leçons de ${student.classe} - ${student.groupe}`
+                : '📚 Dernières Leçons'}
             </h2>
             <button
               type="button"
@@ -192,7 +204,7 @@ export function HomeView({
                   <div className="min-w-0">
                     <p className="font-bold text-slate-900 truncate">{lesson.titre}</p>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      Niveau {lesson.niveau} · Résumé, Exercice & Évaluation
+                      {lesson.classe} · {formatTargetGroupLabel(lesson.groupe)} · Résumé, Exercice &amp; Évaluation
                     </p>
                   </div>
                   <ArrowRight className="w-4 h-4 text-blue-600 shrink-0" aria-hidden="true" />

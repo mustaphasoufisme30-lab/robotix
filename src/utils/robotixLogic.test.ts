@@ -4,14 +4,26 @@ import {
   AVATARS,
   computeDashboardStats,
   evaluateQuiz,
+  filterLessonsForStudent,
+  filterResultsForProf,
   findStudentByNomPrenom,
   getAvatarEmoji,
   getRobotixLevel,
+  isExerciseVisibleForStudent,
+  isLessonVisibleForStudent,
   mergeStudentBadges,
   normalizeQuestionPointsTo20,
   verifySchoolCode,
 } from './robotixLogic';
-import type { Atelier, ExerciseQuestion, Result, School, Student } from '../types';
+import type {
+  Atelier,
+  Exercise,
+  ExerciseQuestion,
+  Lesson,
+  Result,
+  School,
+  Student,
+} from '../types';
 
 test('AVATARS exposes only Fille and Garçon options', () => {
   assert.equal(AVATARS.length, 2);
@@ -235,4 +247,176 @@ test('computeDashboardStats aggregates students, ateliers, and averages accurate
   assert.equal(stats.moyenneScores, 16);
   assert.equal(stats.completedByStudent.s1, 2);
   assert.equal(stats.avgByStudent.s1, 16);
+});
+
+test('filterLessonsForStudent enforces codeEcole, classe, groupe (A/B/Tous), and search isolation', () => {
+  const youssefCE2A: Student = {
+    id: 'st-youssef',
+    nom: 'El Amrani',
+    prenom: 'Youssef',
+    classe: 'CE2',
+    groupe: 'Groupe A',
+    codeEcole: 'ROBOTIX-FEZ-2026',
+    avatar: 'garcon',
+    points: 40,
+    badges: [],
+    derniereActivite: '2026-12-01',
+  };
+
+  const lessons: Lesson[] = [
+    {
+      id: 'l-ce2-a',
+      codeEcole: 'ROBOTIX-FEZ-2026',
+      classe: 'CE2',
+      niveau: 'CE2',
+      groupe: 'A',
+      titre: 'Scratch Lutin Groupe A',
+      contenu: 'Contenu A',
+      resume: 'Contenu A',
+      resumePDF_URL: '',
+      statut: 'publie',
+    },
+    {
+      id: 'l-ce2-tous',
+      codeEcole: 'ROBOTIX-FEZ-2026',
+      classe: 'CE2',
+      niveau: 'CE2',
+      groupe: 'Tous',
+      titre: 'Scratch Boucles pour tous',
+      contenu: 'Boucles',
+      resume: 'Boucles',
+      resumePDF_URL: '',
+      statut: 'publie',
+    },
+    {
+      id: 'l-ce2-b',
+      codeEcole: 'ROBOTIX-FEZ-2026',
+      classe: 'CE2',
+      niveau: 'CE2',
+      groupe: 'B',
+      titre: 'Scratch Spécial Groupe B',
+      contenu: 'Groupe B uniquement',
+      resume: 'Groupe B uniquement',
+      resumePDF_URL: '',
+      statut: 'publie',
+    },
+    {
+      id: 'l-cm1-tous',
+      codeEcole: 'ROBOTIX-FEZ-2026',
+      classe: 'CM1',
+      niveau: 'CM1',
+      groupe: 'Tous',
+      titre: 'Capteurs Robot CM1 Scratch',
+      contenu: 'CM1',
+      resume: 'CM1',
+      resumePDF_URL: '',
+      statut: 'publie',
+    },
+    {
+      id: 'l-autre-ecole',
+      codeEcole: 'AUTRE-ECOLE-2026',
+      classe: 'CE2',
+      niveau: 'CE2',
+      groupe: 'Tous',
+      titre: 'Leçon Autre École',
+      contenu: 'Autre',
+      resume: 'Autre',
+      resumePDF_URL: '',
+      statut: 'publie',
+    },
+  ];
+
+  const visible = filterLessonsForStudent(lessons, youssefCE2A, 'ROBOTIX-FEZ-2026');
+  assert.deepEqual(
+    visible.map((l) => l.id),
+    ['l-ce2-a', 'l-ce2-tous']
+  );
+
+  // Searching for "CM1" or "Capteurs" or "Groupe B" must NEVER expose unauthorized lessons
+  assert.deepEqual(
+    filterLessonsForStudent(lessons, youssefCE2A, 'ROBOTIX-FEZ-2026', 'Capteurs'),
+    []
+  );
+  assert.deepEqual(
+    filterLessonsForStudent(lessons, youssefCE2A, 'ROBOTIX-FEZ-2026', 'Spécial Groupe B'),
+    []
+  );
+  assert.deepEqual(
+    filterLessonsForStudent(lessons, youssefCE2A, 'ROBOTIX-FEZ-2026', 'Boucles').map((l) => l.id),
+    ['l-ce2-tous']
+  );
+
+  assert.equal(isLessonVisibleForStudent(lessons[2], youssefCE2A, 'ROBOTIX-FEZ-2026'), false);
+  assert.equal(isLessonVisibleForStudent(lessons[3], youssefCE2A, 'ROBOTIX-FEZ-2026'), false);
+  assert.equal(isLessonVisibleForStudent(lessons[4], youssefCE2A, 'ROBOTIX-FEZ-2026'), false);
+
+  // Evaluation group filtering
+  const evalGroupeB: Exercise = {
+    id: 'ex-b',
+    lessonId: 'l-ce2-tous',
+    codeEcole: 'ROBOTIX-FEZ-2026',
+    classe: 'CE2',
+    groupe: 'B',
+    titre: 'Éval B',
+    type: 'evaluation',
+    questions: [],
+    statut: 'publie',
+    totalSur20: 20,
+  };
+  const evalGroupeA: Exercise = {
+    ...evalGroupeB,
+    id: 'ex-a',
+    groupe: 'A',
+  };
+  assert.equal(
+    isExerciseVisibleForStudent(evalGroupeB, lessons[1], youssefCE2A, 'ROBOTIX-FEZ-2026'),
+    false
+  );
+  assert.equal(
+    isExerciseVisibleForStudent(evalGroupeA, lessons[1], youssefCE2A, 'ROBOTIX-FEZ-2026'),
+    true
+  );
+});
+
+test('filterResultsForProf filters evaluation and exercise results by classe, groupe, and type', () => {
+  const students: Student[] = [
+    {
+      id: 's1',
+      nom: 'Naji',
+      prenom: 'Driss',
+      classe: 'CP',
+      groupe: 'Groupe A',
+      avatar: 'garcon',
+      points: 45,
+      badges: [],
+      derniereActivite: '2026-12-01',
+    },
+    {
+      id: 's2',
+      nom: 'El alami',
+      prenom: 'Youssef',
+      classe: 'CE2',
+      groupe: 'Groupe B',
+      avatar: 'garcon',
+      points: 80,
+      badges: [],
+      derniereActivite: '2026-12-01',
+    },
+  ];
+  const results: Result[] = [
+    { id: 'r1', studentId: 's1', lessonId: 'l1', type: 'evaluation', score: 18, date: '2026-12-01' },
+    { id: 'r2', studentId: 's1', lessonId: 'l1', type: 'exercice', score: 15, date: '2026-12-01' },
+    { id: 'r3', studentId: 's2', lessonId: 'l2', type: 'evaluation', score: 19, date: '2026-12-01' },
+  ];
+
+  assert.equal(filterResultsForProf(results, students, 'Toutes', 'Tous').length, 3);
+  assert.deepEqual(
+    filterResultsForProf(results, students, 'CP', 'Groupe A', 'evaluation').map((r) => r.id),
+    ['r1']
+  );
+  assert.deepEqual(
+    filterResultsForProf(results, students, 'CE2', 'Groupe B').map((r) => r.id),
+    ['r3']
+  );
+  assert.deepEqual(filterResultsForProf(results, students, 'CE2', 'Groupe A'), []);
 });
