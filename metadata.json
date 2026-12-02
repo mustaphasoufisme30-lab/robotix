@@ -1,0 +1,6 @@
+{
+  "name": "ROBOTIX — École de Robotique & Scratch",
+  "description": "Application éducative interactive de robotique et Scratch pour les élèves du primaire au Maroc (CP à 6ème), avec synchronisation Firestore en temps réel et génération par IA.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

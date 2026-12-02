@@ -1,0 +1,97 @@
+export type NiveauClasse = 'CP' | 'CE1' | 'CE2' | 'CM1' | 'CM2' | '6ème';
+export type GroupeClasse = 'Groupe A' | 'Groupe B';
+export type AvatarKey = 'fille' | 'garcon';
+export type QuestionType = 'QCM' | 'Vrai/Faux' | 'Compléter';
+export type PublicationStatut = 'brouillon' | 'publie';
+export type AtelierStatut = 'en_attente' | 'publie';
+export type ActiveTab = 'accueil' | 'lecons' | 'ateliers' | 'profil' | 'prof';
+
+export interface School {
+  id: string;
+  nomEcole: string;
+  codeEcole: string;
+}
+
+export interface StudentRequest {
+  id: string;
+  nom: string;
+  prenom: string;
+  classe: NiveauClasse;
+  groupe: GroupeClasse;
+  avatar: AvatarKey;
+  codeEcole: string;
+  createdAt: string;
+}
+
+export interface Student {
+  id: string;
+  nom: string;
+  prenom: string;
+  classe: NiveauClasse;
+  groupe: GroupeClasse;
+  avatar: AvatarKey;
+  points: number;
+  badges: string[];
+  derniereActivite: string;
+}
+
+export interface Lesson {
+  id: string;
+  titre: string;
+  niveau: NiveauClasse;
+  resume: string;
+  resumeBrouillon?: string;
+  resumePDF_URL: string;
+  resumeFileName?: string;
+  resumeFileType?: 'pdf' | 'image' | 'url' | '';
+  statut: PublicationStatut;
+  createdAt?: string;
+}
+
+export interface ExerciseQuestion {
+  id: string;
+  question: string;
+  type: QuestionType;
+  choix: string[];
+  bonneReponse: string;
+  explication: string;
+  points: number;
+}
+
+export interface Exercise {
+  id: string;
+  lessonId: string;
+  type: 'exercice' | 'evaluation';
+  questions: ExerciseQuestion[];
+  statut: PublicationStatut;
+  totalSur20: number;
+  updatedAt?: string;
+}
+
+export interface Result {
+  id: string;
+  studentId: string;
+  lessonId: string;
+  type?: 'exercice' | 'evaluation';
+  score: number;
+  date: string;
+  badgeGagne?: string;
+  answers?: Record<string, string>;
+}
+
+export interface Atelier {
+  id: string;
+  photo_URL: string;
+  titre: string;
+  description: string;
+  nom: string;
+  prenom: string;
+  classe: NiveauClasse;
+  groupe: GroupeClasse;
+  studentId: string;
+  statut: AtelierStatut;
+  likes: number;
+  likedBy?: string[];
+  projetSemaine: boolean;
+  createdAt?: string;
+}

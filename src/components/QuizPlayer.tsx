@@ -1,0 +1,377 @@
+import { useEffect, useState, useMemo } from 'react';
+import { CheckCircle2, XCircle, Download, Trophy } from 'lucide-react';
+import type { Exercise, Lesson, Result, School, Student } from '../types';
+import { evaluateQuiz, formatShortDate, isAnswerCorrect } from '../utils/robotixLogic';
+import { downloadEvaluationPdf } from '../utils/mediaAndPdf';
+
+interface QuizPlayerProps {
+  lesson: Lesson;
+  exercise?: Exercise;
+  type: 'exercice' | 'evaluation';
+  student: Student | null;
+  school: School | null;
+  existingResult?: Result | null;
+  onRecordResult: (params: {
+    student: Student;
+    lessonId: string;
+    type: 'exercice' | 'evaluation';
+    scoreSur20: number;
+    earnedXp: number;
+    unlockedBadgeIds: string[];
+    medalLabel?: string;
+    answers?: Record<string, string>;
+  }) => Promise<void>;
+}
+
+export function QuizPlayer({
+  lesson,
+  exercise,
+  type,
+  student,
+  school,
+  existingResult,
+  onRecordResult,
+}: QuizPlayerProps) {
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [checkedIds, setCheckedIds] = useState<Record<string, boolean>>({});
+  const [finished, setFinished] = useState(false);
+  const [savingResult, setSavingResult] = useState(false);
+  const [savedOnce, setSavedOnce] = useState(false);
+
+  useEffect(() => {
+    setAnswers({});
+    setCheckedIds({});
+    setFinished(false);
+    setSavedOnce(false);
+  }, [lesson.id, type]);
+
+  const isPublished =
+    exercise && exercise.statut === 'publie' && exercise.questions.length > 0;
+
+  const questions = exercise?.questions ?? [];
+
+  // Score en direct /20 basé sur les questions déjà validées
+  const liveScoreSur20 = useMemo(() => {
+    if (questions.length === 0) return 0;
+    const totalPossible = questions.reduce((sum, q) => sum + (q.points || 1), 0);
+    let earned = 0;
+    for (const q of questions) {
+      if (checkedIds[q.id] && isAnswerCorrect(q, answers[q.id] ?? '')) {
+        earned += q.points || 1;
+      }
+    }
+    return totalPossible > 0 ? Math.round((earned / totalPossible) * 20 * 10) / 10 : 0;
+  }, [questions, checkedIds, answers]);
+
+  const outcome = useMemo(() => evaluateQuiz(questions, answers), [questions, answers]);
+
+  if (!isPublished) {
+    return (
+      <div className="bg-white rounded-3xl border border-slate-200 p-10 text-center">
+        <div className="text-5xl mb-3">🛠️🤖</div>
+        <h3 className="font-display text-xl font-extrabold text-slate-900">
+          {type === 'evaluation'
+            ? "Le Prof prépare encore l'évaluation"
+            : "Le Prof prépare encore l'exercice"}
+        </h3>
+        <p className="text-sm text-slate-500 mt-2 max-w-md mx-auto">
+          Dès que ton Professeur cliquera sur <strong>Publier</strong>, les questions apparaîtront ici automatiquement !
+        </p>
+      </div>
+    );
+  }
+
+  // Si l'élève a déjà fait cet exercice/évaluation précédemment, afficher directement sa note sans pouvoir recommencer
+  if (student && existingResult && !finished) {
+    const savedMedalEmoji =
+      existingResult.score >= 16
+        ? '🥇'
+        : existingResult.score >= 12
+          ? '🥈'
+          : existingResult.score >= 8
+            ? '🥉'
+            : '💪';
+
+    return (
+      <section className="bg-white rounded-3xl border-2 border-blue-200 p-6 sm:p-8 text-center space-y-5">
+        <div className="text-6xl">{savedMedalEmoji}</div>
+        <div>
+          <p className="text-sm font-bold text-blue-600">
+            {existingResult.badgeGagne ||
+              (type === 'evaluation' ? 'Évaluation déjà terminée' : 'Exercice déjà terminé')}
+          </p>
+          <h3 className="font-display text-3xl sm:text-4xl font-extrabold text-slate-900 mt-1 tabular-nums">
+            Ta note : {existingResult.score} / 20
+          </h3>
+          <p className="text-sm text-slate-600 mt-2">
+            Terminé le {formatShortDate(existingResult.date)} · Résultat enregistré dans ton profil !
+          </p>
+        </div>
+
+        {type === 'evaluation' && (
+          <div className="flex justify-center pt-2">
+            <button
+              type="button"
+              onClick={() =>
+                downloadEvaluationPdf({
+                  schoolName: school?.nomEcole ?? 'École Primaire ROBOTIX',
+                  student,
+                  lessonTitle: lesson.titre,
+                  niveau: lesson.niveau,
+                  questions,
+                  studentAnswers: existingResult.answers ?? {},
+                  scoreSur20: existingResult.score,
+                  date: formatShortDate(existingResult.date),
+                })
+              }
+              className="px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold inline-flex items-center gap-2 shadow-sm"
+            >
+              <Download className="w-4 h-4" aria-hidden="true" />
+              <span>Télécharger mon Évaluation en PDF</span>
+            </button>
+          </div>
+        )}
+      </section>
+    );
+  }
+
+  const checkedCount = Object.keys(checkedIds).length;
+  const allChecked = checkedCount === questions.length;
+
+  const handleValidateQuestion = (qId: string) => {
+    if (!answers[qId]?.trim()) return;
+    setCheckedIds((prev) => ({ ...prev, [qId]: true }));
+  };
+
+  const handleFinishQuiz = async () => {
+    // Valide toutes les questions restantes
+    const allIds: Record<string, boolean> = {};
+    for (const q of questions) {
+      allIds[q.id] = true;
+    }
+    setCheckedIds(allIds);
+    setFinished(true);
+
+    if (student && !savedOnce) {
+      setSavingResult(true);
+      try {
+        await onRecordResult({
+          student,
+          lessonId: lesson.id,
+          type,
+          scoreSur20: outcome.scoreSur20,
+          earnedXp: outcome.earnedXp,
+          unlockedBadgeIds: outcome.unlockedBadgeIds,
+          medalLabel: outcome.medalLabel,
+          answers,
+        });
+        setSavedOnce(true);
+      } finally {
+        setSavingResult(false);
+      }
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Barre de score en direct /20 */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <p className="text-xs font-semibold text-slate-500">
+            {type === 'evaluation' ? '🎯 Évaluation notée sur 20' : '🧩 Exercice interactif'} ·{' '}
+            {checkedCount}/{questions.length} réponses vérifiées
+          </p>
+          <p className="font-display text-lg font-extrabold text-slate-900 mt-0.5">
+            {lesson.titre}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-4">
+          <div className="text-right">
+            <p className="text-xs font-medium text-slate-500">Score en direct</p>
+            <p className="font-mono text-2xl font-extrabold text-blue-600 tabular-nums">
+              {liveScoreSur20} / 20
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Liste des questions */}
+      <div className="space-y-4">
+        {questions.map((q, idx) => {
+          const isChecked = Boolean(checkedIds[q.id]);
+          const studentAns = answers[q.id] ?? '';
+          const correct = isChecked && isAnswerCorrect(q, studentAns);
+
+          return (
+            <div
+              key={q.id}
+              className={`bg-white rounded-3xl border p-5 sm:p-6 transition-colors ${
+                isChecked
+                  ? correct
+                    ? 'border-emerald-300 bg-emerald-50/20'
+                    : 'border-rose-300 bg-rose-50/20'
+                  : 'border-slate-200'
+              }`}
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
+                <h4 className="font-display text-base sm:text-lg font-bold text-slate-900">
+                  <span className="text-blue-600 mr-1.5">Q{idx + 1}.</span>
+                  {q.question}
+                </h4>
+                <span className="font-mono text-xs font-bold text-slate-600 whitespace-nowrap shrink-0">
+                  Barème : {q.points} pts
+                </span>
+              </div>
+
+              {/* Zone de réponse selon le type */}
+              {q.type === 'Compléter' ? (
+                <div className="max-w-md">
+                  <input
+                    type="text"
+                    disabled={isChecked}
+                    value={studentAns}
+                    onChange={(e) =>
+                      setAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))
+                    }
+                    placeholder="Écris ta réponse ici…"
+                    aria-label={`Réponse pour la question ${idx + 1}`}
+                    className="w-full px-4 py-3 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-blue-500 outline-none text-sm font-semibold text-slate-900 disabled:opacity-75"
+                  />
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {q.choix.map((choice, cIdx) => {
+                    const selected = studentAns === choice;
+                    const isRightChoice =
+                      isChecked && isAnswerCorrect(q, choice);
+                    return (
+                      <button
+                        key={cIdx}
+                        type="button"
+                        disabled={isChecked}
+                        onClick={() =>
+                          setAnswers((prev) => ({ ...prev, [q.id]: choice }))
+                        }
+                        className={`text-left px-4 py-3 rounded-xl border-2 text-sm font-semibold transition-all ${
+                          isChecked
+                            ? isRightChoice
+                              ? 'border-emerald-500 bg-emerald-50 text-emerald-900'
+                              : selected
+                                ? 'border-rose-400 bg-rose-50 text-rose-900'
+                                : 'border-slate-200 bg-white text-slate-500'
+                            : selected
+                              ? 'border-blue-600 bg-blue-50 text-blue-900'
+                              : 'border-slate-200 bg-white hover:border-blue-300 text-slate-800'
+                        }`}
+                      >
+                        {choice}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Bouton valider cette question */}
+              {!isChecked ? (
+                <div className="mt-4">
+                  <button
+                    type="button"
+                    disabled={!studentAns.trim()}
+                    onClick={() => handleValidateQuestion(q.id)}
+                    className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-xs font-bold transition-colors"
+                  >
+                    Vérifier ma réponse
+                  </button>
+                </div>
+              ) : (
+                <div
+                  className={`mt-4 rounded-2xl p-3.5 text-sm flex items-start gap-2.5 ${
+                    correct
+                      ? 'bg-emerald-50 text-emerald-900 border border-emerald-200'
+                      : 'bg-rose-50 text-rose-900 border border-rose-200'
+                  }`}
+                >
+                  {correct ? (
+                    <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" aria-hidden="true" />
+                  ) : (
+                    <XCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
+                  )}
+                  <div>
+                    <p className="font-bold">
+                      {correct
+                        ? `Bravo ! +${q.points} points 🎉`
+                        : `Oups ! La bonne réponse était : « ${q.bonneReponse} »`}
+                    </p>
+                    <p className="text-xs mt-1 opacity-90">{q.explication}</p>
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Bouton terminer & résultat final */}
+      {!finished ? (
+        <div className="flex justify-center pt-2">
+          <button
+            type="button"
+            onClick={handleFinishQuiz}
+            className="px-8 py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-base transition-colors shadow-sm flex items-center gap-2"
+          >
+            <Trophy className="w-5 h-5" aria-hidden="true" />
+            <span>
+              {allChecked
+                ? 'Voir mon résultat et mon Badge !'
+                : 'Terminer et calculer ma note /20'}
+            </span>
+          </button>
+        </div>
+      ) : (
+        <section className="bg-white rounded-3xl border-2 border-blue-200 p-6 sm:p-8 text-center space-y-5">
+          <div className="text-6xl">{outcome.medalEmoji}</div>
+          <div>
+            <p className="text-sm font-bold text-blue-600">{outcome.medalLabel}</p>
+            <h3 className="font-display text-3xl sm:text-4xl font-extrabold text-slate-900 mt-1 tabular-nums">
+              Ta note : {outcome.scoreSur20} / 20
+            </h3>
+            <p className="text-sm text-slate-600 mt-2">
+              {outcome.correctCount} bonne(s) réponse(s) sur {outcome.totalQuestions} ·{' '}
+              <strong className="text-emerald-700">+{outcome.earnedXp} Points Robotix</strong>{' '}
+              {savingResult
+                ? '(enregistrement…)'
+                : savedOnce
+                  ? 'ajoutés à ton profil !'
+                  : ''}
+            </p>
+          </div>
+
+          {type === 'evaluation' && (
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() =>
+                  downloadEvaluationPdf({
+                    schoolName: school?.nomEcole ?? 'École Primaire ROBOTIX',
+                    student,
+                    lessonTitle: lesson.titre,
+                    niveau: lesson.niveau,
+                    questions,
+                    studentAnswers: answers,
+                    scoreSur20: outcome.scoreSur20,
+                    date: new Date().toLocaleDateString('fr-FR'),
+                  })
+                }
+                className="px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold inline-flex items-center gap-2 shadow-sm"
+              >
+                <Download className="w-4 h-4" aria-hidden="true" />
+                <span>Télécharger mon Évaluation en PDF</span>
+              </button>
+            </div>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}

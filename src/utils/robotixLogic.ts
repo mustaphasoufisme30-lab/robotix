@@ -1,0 +1,384 @@
+import type {
+  Atelier,
+  AvatarKey,
+  ExerciseQuestion,
+  GroupeClasse,
+  NiveauClasse,
+  Result,
+  School,
+  Student,
+} from '../types';
+
+export const CLASSES: NiveauClasse[] = ['CP', 'CE1', 'CE2', 'CM1', 'CM2', '6ème'];
+export const GROUPES: GroupeClasse[] = ['Groupe A', 'Groupe B'];
+
+export interface AvatarOption {
+  key: AvatarKey;
+  emoji: string;
+  label: string;
+  bgClass: string;
+}
+
+export const AVATARS: AvatarOption[] = [
+  { key: 'fille', emoji: '👧', label: 'Fille', bgClass: 'bg-rose-50 border-rose-200' },
+  { key: 'garcon', emoji: '👦', label: 'Garçon', bgClass: 'bg-blue-50 border-blue-200' },
+];
+
+export function getAvatarEmoji(key: string): string {
+  return AVATARS.find((a) => a.key === key)?.emoji ?? '👦';
+}
+
+export function getAvatarOption(key: string): AvatarOption {
+  return AVATARS.find((a) => a.key === key) ?? AVATARS[0];
+}
+
+export interface RobotixLevelInfo {
+  nom: 'Apprenti' | 'Roboticien' | 'Super Roboticien' | 'Maître Roboticien';
+  emoji: string;
+  minPoints: number;
+  nextThreshold: number | null;
+  progressPercent: number;
+  pointsToNext: number;
+}
+
+export function getRobotixLevel(points: number): RobotixLevelInfo {
+  const safePts = Math.max(0, Math.floor(Number.isFinite(points) ? points : 0));
+
+  if (safePts <= 50) {
+    return {
+      nom: 'Apprenti',
+      emoji: '🌱',
+      minPoints: 0,
+      nextThreshold: 51,
+      progressPercent: Math.min(100, Math.round((safePts / 51) * 100)),
+      pointsToNext: 51 - safePts,
+    };
+  }
+  if (safePts <= 150) {
+    const span = 151 - 51;
+    return {
+      nom: 'Roboticien',
+      emoji: '⚡',
+      minPoints: 51,
+      nextThreshold: 151,
+      progressPercent: Math.min(100, Math.round(((safePts - 51) / span) * 100)),
+      pointsToNext: 151 - safePts,
+    };
+  }
+  if (safePts <= 300) {
+    const span = 301 - 151;
+    return {
+      nom: 'Super Roboticien',
+      emoji: '🚀',
+      minPoints: 151,
+      nextThreshold: 301,
+      progressPercent: Math.min(100, Math.round(((safePts - 151) / span) * 100)),
+      pointsToNext: 301 - safePts,
+    };
+  }
+  return {
+    nom: 'Maître Roboticien',
+    emoji: '👑',
+    minPoints: 301,
+    nextThreshold: null,
+    progressPercent: 100,
+    pointsToNext: 0,
+  };
+}
+
+export interface BadgeDefinition {
+  id: string;
+  nom: string;
+  emoji: string;
+  description: string;
+  colorClass: string;
+}
+
+export const BADGE_CATALOG: BadgeDefinition[] = [
+  {
+    id: 'badge_or',
+    nom: "Médaille d'Or",
+    emoji: '🥇',
+    description: 'Obtenir 16/20 ou plus à un exercice ou une évaluation',
+    colorClass: 'bg-amber-50 border-amber-300 text-amber-900',
+  },
+  {
+    id: 'badge_argent',
+    nom: "Médaille d'Argent",
+    emoji: '🥈',
+    description: 'Obtenir entre 12/20 et 15.9/20 à un quiz',
+    colorClass: 'bg-slate-100 border-slate-300 text-slate-900',
+  },
+  {
+    id: 'badge_bronze',
+    nom: 'Médaille de Bronze',
+    emoji: '🥉',
+    description: 'Obtenir entre 8/20 et 11.9/20 à un quiz',
+    colorClass: 'bg-orange-50 border-orange-300 text-orange-900',
+  },
+  {
+    id: 'premier_pas',
+    nom: 'Premier Pas',
+    emoji: '🚀',
+    description: 'Terminer son tout premier exercice sur ROBOTIX',
+    colorClass: 'bg-blue-50 border-blue-300 text-blue-900',
+  },
+  {
+    id: 'score_parfait',
+    nom: 'Génie 20/20',
+    emoji: '🌟',
+    description: 'Réussir un sans-faute de 20/20 !',
+    colorClass: 'bg-yellow-50 border-yellow-300 text-yellow-900',
+  },
+  {
+    id: 'constructeur',
+    nom: "Constructeur d'Atelier",
+    emoji: '🔧',
+    description: 'Publier son projet dans la galerie Ateliers',
+    colorClass: 'bg-emerald-50 border-emerald-300 text-emerald-900',
+  },
+  {
+    id: 'etoile_semaine',
+    nom: 'Projet de la Semaine',
+    emoji: '⭐',
+    description: 'Avoir un projet élu Projet de la semaine par le Prof',
+    colorClass: 'bg-rose-50 border-rose-300 text-rose-900',
+  },
+  {
+    id: 'niveau_roboticien',
+    nom: 'Rang Roboticien',
+    emoji: '⚡',
+    description: 'Dépasser 50 points Robotix',
+    colorClass: 'bg-cyan-50 border-cyan-300 text-cyan-900',
+  },
+  {
+    id: 'niveau_super',
+    nom: 'Super Roboticien',
+    emoji: '🛸',
+    description: 'Dépasser 150 points Robotix',
+    colorClass: 'bg-indigo-50 border-indigo-300 text-indigo-900',
+  },
+  {
+    id: 'niveau_maitre',
+    nom: 'Maître Roboticien',
+    emoji: '👑',
+    description: 'Dépasser 300 points Robotix',
+    colorClass: 'bg-amber-100 border-amber-400 text-amber-950',
+  },
+];
+
+export function normalizeAnswerText(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ');
+}
+
+export function isAnswerCorrect(question: ExerciseQuestion, studentAnswer: string): boolean {
+  if (!studentAnswer || !studentAnswer.trim()) return false;
+  return normalizeAnswerText(studentAnswer) === normalizeAnswerText(question.bonneReponse);
+}
+
+export interface QuizOutcome {
+  rawPoints: number;
+  maxPoints: number;
+  scoreSur20: number;
+  correctCount: number;
+  totalQuestions: number;
+  medalBadgeId: 'badge_or' | 'badge_argent' | 'badge_bronze' | null;
+  medalLabel: string;
+  medalEmoji: string;
+  earnedXp: number;
+  unlockedBadgeIds: string[];
+}
+
+export function evaluateQuiz(
+  questions: ExerciseQuestion[],
+  answers: Record<string, string>
+): QuizOutcome {
+  const totalQuestions = questions.length;
+  if (totalQuestions === 0) {
+    return {
+      rawPoints: 0,
+      maxPoints: 20,
+      scoreSur20: 0,
+      correctCount: 0,
+      totalQuestions: 0,
+      medalBadgeId: null,
+      medalLabel: 'Continue tes efforts !',
+      medalEmoji: '💪',
+      earnedXp: 0,
+      unlockedBadgeIds: [],
+    };
+  }
+
+  let rawPoints = 0;
+  let maxPoints = 0;
+  let correctCount = 0;
+
+  for (const q of questions) {
+    const pts = Number.isFinite(q.points) && q.points > 0 ? q.points : 1;
+    maxPoints += pts;
+    const ans = answers[q.id] ?? '';
+    if (isAnswerCorrect(q, ans)) {
+      rawPoints += pts;
+      correctCount += 1;
+    }
+  }
+
+  const scoreSur20 = maxPoints > 0 ? Math.round((rawPoints / maxPoints) * 20 * 10) / 10 : 0;
+
+  let medalBadgeId: 'badge_or' | 'badge_argent' | 'badge_bronze' | null = null;
+  let medalLabel = 'Continue comme ça !';
+  let medalEmoji = '💪';
+
+  if (scoreSur20 >= 16) {
+    medalBadgeId = 'badge_or';
+    medalLabel = "Badge Or — Bravo Champion !";
+    medalEmoji = '🥇';
+  } else if (scoreSur20 >= 12) {
+    medalBadgeId = 'badge_argent';
+    medalLabel = "Badge Argent — Très bon travail !";
+    medalEmoji = '🥈';
+  } else if (scoreSur20 >= 8) {
+    medalBadgeId = 'badge_bronze';
+    medalLabel = "Badge Bronze — Bien joué !";
+    medalEmoji = '🥉';
+  }
+
+  const earnedXp = Math.max(5, Math.round(scoreSur20 * 1.5));
+  const unlockedBadgeIds: string[] = ['premier_pas'];
+  if (medalBadgeId) unlockedBadgeIds.push(medalBadgeId);
+  if (scoreSur20 >= 20) unlockedBadgeIds.push('score_parfait');
+
+  return {
+    rawPoints: Math.round(rawPoints * 10) / 10,
+    maxPoints: Math.round(maxPoints * 10) / 10,
+    scoreSur20,
+    correctCount,
+    totalQuestions,
+    medalBadgeId,
+    medalLabel,
+    medalEmoji,
+    earnedXp,
+    unlockedBadgeIds,
+  };
+}
+
+export function mergeStudentBadges(
+  existingBadges: string[],
+  newBadges: string[],
+  newTotalPoints: number
+): string[] {
+  const set = new Set<string>(existingBadges);
+  for (const b of newBadges) {
+    if (b) set.add(b);
+  }
+  if (newTotalPoints >= 51) set.add('niveau_roboticien');
+  if (newTotalPoints >= 151) set.add('niveau_super');
+  if (newTotalPoints >= 301) set.add('niveau_maitre');
+  return Array.from(set);
+}
+
+export function normalizeQuestionPointsTo20(questions: ExerciseQuestion[]): ExerciseQuestion[] {
+  if (questions.length === 0) return [];
+  const base = Math.floor((20 / questions.length) * 10) / 10;
+  let sum = 0;
+  return questions.map((q, idx) => {
+    if (idx === questions.length - 1) {
+      const remainder = Math.round((20 - sum) * 10) / 10;
+      return { ...q, points: Math.max(0.5, remainder) };
+    }
+    const pts = Math.max(0.5, base);
+    sum = Math.round((sum + pts) * 10) / 10;
+    return { ...q, points: pts };
+  });
+}
+
+export function verifySchoolCode(inputCode: string, schools: School[]): School | null {
+  const normalized = inputCode.trim().toUpperCase();
+  if (!normalized) return null;
+  return schools.find((s) => s.codeEcole.trim().toUpperCase() === normalized) ?? null;
+}
+
+export function findStudentByNomPrenom(
+  nom: string,
+  prenom: string,
+  students: Student[]
+): Student | null {
+  const targetNom = normalizeAnswerText(nom);
+  const targetPrenom = normalizeAnswerText(prenom);
+  if (!targetNom || !targetPrenom) return null;
+
+  return (
+    students.find(
+      (s) =>
+        normalizeAnswerText(s.nom) === targetNom &&
+        normalizeAnswerText(s.prenom) === targetPrenom
+    ) ?? null
+  );
+}
+
+export interface DashboardStats {
+  totalEleves: number;
+  totalAteliersPublies: number;
+  totalAteliersEnAttente: number;
+  moyenneScores: number;
+  completedByStudent: Record<string, number>;
+  avgByStudent: Record<string, number>;
+}
+
+export function computeDashboardStats(
+  students: Student[],
+  ateliers: Atelier[],
+  results: Result[]
+): DashboardStats {
+  const totalEleves = students.length;
+  const totalAteliersPublies = ateliers.filter((a) => a.statut === 'publie').length;
+  const totalAteliersEnAttente = ateliers.filter((a) => a.statut === 'en_attente').length;
+
+  const completedByStudent: Record<string, number> = {};
+  const sumByStudent: Record<string, number> = {};
+
+  let totalScoreSum = 0;
+  for (const r of results) {
+    const score = Number.isFinite(r.score) ? r.score : 0;
+    totalScoreSum += score;
+    completedByStudent[r.studentId] = (completedByStudent[r.studentId] ?? 0) + 1;
+    sumByStudent[r.studentId] = (sumByStudent[r.studentId] ?? 0) + score;
+  }
+
+  const avgByStudent: Record<string, number> = {};
+  for (const [sid, count] of Object.entries(completedByStudent)) {
+    avgByStudent[sid] = Math.round((sumByStudent[sid] / count) * 10) / 10;
+  }
+
+  const moyenneScores =
+    results.length > 0 ? Math.round((totalScoreSum / results.length) * 10) / 10 : 0;
+
+  return {
+    totalEleves,
+    totalAteliersPublies,
+    totalAteliersEnAttente,
+    moyenneScores,
+    completedByStudent,
+    avgByStudent,
+  };
+}
+
+export function formatShortDate(isoDate?: string): string {
+  if (!isoDate) return '—';
+  const parsed = new Date(isoDate);
+  if (Number.isNaN(parsed.getTime())) return isoDate;
+  return parsed.toLocaleDateString('fr-FR', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+export function generateUid(prefix = 'id'): string {
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}

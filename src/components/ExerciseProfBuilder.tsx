@@ -1,0 +1,825 @@
+import { useEffect, useState } from 'react';
+import {
+  Plus,
+  Sparkles,
+  Trash2,
+  ArrowUp,
+  ArrowDown,
+  RefreshCw,
+  Send,
+  Save,
+  Scale,
+  Edit3,
+} from 'lucide-react';
+import type { Exercise, ExerciseQuestion, Lesson, NiveauClasse, QuestionType } from '../types';
+import { CLASSES, generateUid, normalizeQuestionPointsTo20 } from '../utils/robotixLogic';
+
+interface ExerciseProfBuilderProps {
+  lesson: Lesson;
+  type: 'exercice' | 'evaluation';
+  existingExercise?: Exercise;
+  onSaveExercise: (
+    lessonId: string,
+    type: 'exercice' | 'evaluation',
+    questions: ExerciseQuestion[],
+    statut: 'brouillon' | 'publie'
+  ) => Promise<void>;
+}
+
+export function ExerciseProfBuilder({
+  lesson,
+  type,
+  existingExercise,
+  onSaveExercise,
+}: ExerciseProfBuilderProps) {
+  const [mode, setMode] = useState<'choose' | 'manual' | 'ai'>(
+    existingExercise && existingExercise.questions.length > 0 ? 'manual' : 'choose'
+  );
+  const [questions, setQuestions] = useState<ExerciseQuestion[]>(
+    existingExercise?.questions ?? []
+  );
+
+  useEffect(() => {
+    setQuestions(existingExercise?.questions ?? []);
+    if (existingExercise && existingExercise.questions.length > 0) {
+      setMode('manual');
+    } else {
+      setMode('choose');
+    }
+  }, [lesson.id, type, existingExercise?.updatedAt]);
+
+  // Formulaire IA
+  const [aiTitle, setAiTitle] = useState(lesson.titre);
+  const [aiNiveau, setAiNiveau] = useState<NiveauClasse>(lesson.niveau);
+  const [aiCount, setAiCount] = useState<5 | 10>(5);
+  const [aiDifficulty, setAiDifficulty] = useState<'Facile' | 'Moyen' | 'Difficile'>('Moyen');
+  const [generating, setGenerating] = useState(false);
+  const [regenId, setRegenId] = useState<string | null>(null);
+
+  // Formulaire ajout manuel d'une question
+  const [newQText, setNewQText] = useState('');
+  const [newQType, setNewQType] = useState<QuestionType>('QCM');
+  const [newQChoices, setNewQChoices] = useState(['', '', '']);
+  const [newQAnswer, setNewQAnswer] = useState('');
+  const [newQExplanation, setNewQExplanation] = useState('');
+  const [newQPoints, setNewQPoints] = useState<number>(4);
+
+  const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  const labelType = type === 'evaluation' ? 'Évaluation' : 'Exercice';
+  const totalPoints = Math.round(questions.reduce((acc, q) => acc + (Number(q.points) || 0), 0) * 10) / 10;
+
+  const handleAddManualQuestion = (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    if (!newQText.trim()) {
+      setErrorMsg('Écris la question avant de l’ajouter.');
+      return;
+    }
+
+    let finalChoices: string[] = [];
+    let finalAnswer = newQAnswer.trim();
+
+    if (newQType === 'Vrai/Faux') {
+      finalChoices = ['Vrai', 'Faux'];
+      if (finalAnswer !== 'Vrai' && finalAnswer !== 'Faux') {
+        finalAnswer = 'Vrai';
+      }
+    } else if (newQType === 'QCM') {
+      finalChoices = newQChoices.map((c) => c.trim()).filter(Boolean);
+      if (finalChoices.length < 2) {
+        setErrorMsg('Ajoute au moins 2 choix de réponse pour un QCM.');
+        return;
+      }
+      if (!finalAnswer || !finalChoices.includes(finalAnswer)) {
+        finalAnswer = finalChoices[0];
+      }
+    } else {
+      finalChoices = [];
+      if (!finalAnswer) {
+        setErrorMsg('Indique la bonne réponse attendue.');
+        return;
+      }
+    }
+
+    const item: ExerciseQuestion = {
+      id: generateUid('q'),
+      question: newQText.trim(),
+      type: newQType,
+      choix: finalChoices,
+      bonneReponse: finalAnswer,
+      explication:
+        newQExplanation.trim() || `La bonne réponse est « ${finalAnswer} » !`,
+      points: Math.max(0.5, Number(newQPoints) || 2),
+    };
+
+    setQuestions((prev) => [...prev, item]);
+    setNewQText('');
+    setNewQChoices(['', '', '']);
+    setNewQAnswer('');
+    setNewQExplanation('');
+    setSuccessMsg('Question ajoutée au brouillon ! Pense à sauvegarder ou publier.');
+  };
+
+  const handleGenerateAiQuiz = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    setGenerating(true);
+
+    try {
+      const response = await fetch('/api/ai/generate-quiz', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          titre: aiTitle,
+          niveau: aiNiveau,
+          type,
+          nombreQuestions: aiCount,
+          difficulte: aiDifficulty,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || 'Erreur lors de la génération par Gemini.');
+      }
+
+      const rawList = Array.isArray(data.questions) ? data.questions : [];
+      if (rawList.length === 0) {
+        throw new Error('Aucune question générée par Gemini. Réessaie.');
+      }
+
+      const formatted: ExerciseQuestion[] = normalizeQuestionPointsTo20(
+        rawList.map((q: Partial<ExerciseQuestion>) => ({
+          id: generateUid('q'),
+          question: String(q.question ?? ''),
+          type:
+            q.type === 'Vrai/Faux' || q.type === 'Compléter' ? q.type : 'QCM',
+          choix: Array.isArray(q.choix) ? q.choix.map(String) : [],
+          bonneReponse: String(q.bonneReponse ?? ''),
+          explication: String(q.explication ?? ''),
+          points: Number(q.points ?? 20 / rawList.length),
+        }))
+      );
+
+      setQuestions(formatted);
+      await onSaveExercise(lesson.id, type, formatted, 'brouillon');
+      setMode('manual');
+      setSuccessMsg(
+        `✨ ${formatted.length} questions générées en Mode Brouillon (Total /20) ! Modifie ou régénère si besoin, puis clique sur « Publier ».`
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Erreur inattendue.');
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const handleRegenerateSingleQuestion = async (target: ExerciseQuestion) => {
+    setRegenId(target.id);
+    setErrorMsg(null);
+    try {
+      const response = await fetch('/api/ai/regenerate-question', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          titre: lesson.titre,
+          niveau: lesson.niveau,
+          difficulte: aiDifficulty,
+          currentQuestion: target.question,
+          points: target.points,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || 'Erreur lors de la régénération.');
+      }
+      const fresh = data.question as Partial<ExerciseQuestion>;
+      setQuestions((prev) =>
+        prev.map((q) =>
+          q.id === target.id
+            ? {
+                id: q.id,
+                question: String(fresh.question ?? q.question),
+                type:
+                  fresh.type === 'Vrai/Faux' || fresh.type === 'Compléter'
+                    ? fresh.type
+                    : 'QCM',
+                choix: Array.isArray(fresh.choix) ? fresh.choix.map(String) : q.choix,
+                bonneReponse: String(fresh.bonneReponse ?? q.bonneReponse),
+                explication: String(fresh.explication ?? q.explication),
+                points: q.points,
+              }
+            : q
+        )
+      );
+      setSuccessMsg('Question régénérée !');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Erreur lors de la régénération.');
+    } finally {
+      setRegenId(null);
+    }
+  };
+
+  const moveQuestion = (index: number, direction: -1 | 1) => {
+    const nextIdx = index + direction;
+    if (nextIdx < 0 || nextIdx >= questions.length) return;
+    setQuestions((prev) => {
+      const copy = [...prev];
+      const [item] = copy.splice(index, 1);
+      copy.splice(nextIdx, 0, item);
+      return copy;
+    });
+  };
+
+  const updateQuestionField = (
+    id: string,
+    patch: Partial<ExerciseQuestion>
+  ) => {
+    setQuestions((prev) => prev.map((q) => (q.id === id ? { ...q, ...patch } : q)));
+  };
+
+  const handleSaveStatus = async (statut: 'brouillon' | 'publie') => {
+    if (questions.length === 0) {
+      setErrorMsg('Ajoute au moins une question avant de sauvegarder ou publier.');
+      return;
+    }
+    setSaving(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      await onSaveExercise(lesson.id, type, questions, statut);
+      setSuccessMsg(
+        statut === 'publie'
+          ? `🎉 ${labelType} publié ! Les élèves peuvent maintenant y participer en temps réel.`
+          : `💾 Brouillon enregistré dans Firestore (invisible pour les élèves tant qu'il n'est pas publié).`
+      );
+    } catch {
+      setErrorMsg("Erreur lors de l'enregistrement dans Firestore.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 space-y-6">
+      {/* En-tête Prof + 2 boutons principaux */}
+      <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-slate-200">
+        <div>
+          <h3 className="font-display text-xl font-extrabold text-slate-900">
+            🛠️ Atelier Prof — {labelType}
+          </h3>
+          <p className="text-xs text-slate-500 mt-1">
+            Statut actuel :{' '}
+            <strong className="text-slate-800">
+              {existingExercise?.statut === 'publie'
+                ? 'Publié ✅'
+                : questions.length > 0
+                  ? 'Brouillon ✏️'
+                  : 'Vide (aucune question)'}
+            </strong>{' '}
+            · Total barème : <span className="font-mono font-bold">{totalPoints}/20</span>
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setMode('manual')}
+            className={`px-4 py-2.5 rounded-xl text-sm font-bold transition-colors flex items-center gap-1.5 whitespace-nowrap ${
+              mode === 'manual'
+                ? 'bg-slate-900 text-white'
+                : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
+            }`}
+          >
+            <Edit3 className="w-4 h-4" aria-hidden="true" />
+            <span>Créer moi-même</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode('ai')}
+            className={`px-4 py-2.5 rounded-xl text-sm font-bold transition-colors flex items-center gap-1.5 whitespace-nowrap ${
+              mode === 'ai'
+                ? 'bg-blue-600 text-white'
+                : 'bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200'
+            }`}
+          >
+            <Sparkles className="w-4 h-4" aria-hidden="true" />
+            <span>Générer avec l&apos;IA</span>
+          </button>
+        </div>
+      </div>
+
+      {errorMsg && (
+        <div role="alert" className="rounded-xl bg-rose-50 border border-rose-200 p-3.5 text-sm font-medium text-rose-700">
+          ⚠️ {errorMsg}
+        </div>
+      )}
+      {successMsg && (
+        <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3.5 text-sm font-medium text-emerald-800">
+          {successMsg}
+        </div>
+      )}
+
+      {/* État initial vide */}
+      {mode === 'choose' && questions.length === 0 && (
+        <div className="rounded-2xl bg-slate-50 border border-slate-200 p-8 text-center">
+          <div className="text-5xl mb-3">{type === 'evaluation' ? '🎯' : '🧩'}</div>
+          <p className="font-display text-lg font-bold text-slate-900">
+            Cet espace {labelType} est vide pour le moment
+          </p>
+          <p className="text-sm text-slate-600 mt-1 max-w-md mx-auto mb-6">
+            Choisis « Créer moi-même » pour écrire tes propres questions une par une, ou « Générer
+            avec l&apos;IA » pour obtenir automatiquement un brouillon adapté au niveau {lesson.niveau}.
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => setMode('manual')}
+              className="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold"
+            >
+              ✏️ Créer moi-même
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('ai')}
+              className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold"
+            >
+              ✨ Générer avec l&apos;IA
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Mode Génération IA */}
+      {mode === 'ai' && (
+        <form
+          onSubmit={handleGenerateAiQuiz}
+          className="rounded-2xl bg-blue-50/50 border border-blue-200 p-5 sm:p-6 space-y-4"
+        >
+          <h4 className="font-display text-base font-extrabold text-slate-900">
+            ✨ Générer {type === 'evaluation' ? 'une Évaluation' : 'un Exercice'} avec Gemini
+          </h4>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label htmlFor="ai-quiz-title" className="block text-xs font-bold text-slate-700 mb-1">
+                Titre de la leçon
+              </label>
+              <input
+                id="ai-quiz-title"
+                type="text"
+                required
+                value={aiTitle}
+                onChange={(e) => setAiTitle(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm"
+              />
+            </div>
+            <div>
+              <label htmlFor="ai-quiz-niveau" className="block text-xs font-bold text-slate-700 mb-1">
+                Niveau
+              </label>
+              <select
+                id="ai-quiz-niveau"
+                value={aiNiveau}
+                onChange={(e) => setAiNiveau(e.target.value as NiveauClasse)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm"
+              >
+                {CLASSES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <span className="block text-xs font-bold text-slate-700 mb-1">
+                Nombre de questions
+              </span>
+              <div className="grid grid-cols-2 gap-2">
+                {([5, 10] as const).map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => setAiCount(n)}
+                    className={`py-2.5 rounded-xl text-sm font-bold border transition-colors ${
+                      aiCount === n
+                        ? 'bg-blue-600 text-white border-blue-600'
+                        : 'bg-white text-slate-700 border-slate-300'
+                    }`}
+                  >
+                    {n} questions
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div>
+              <span className="block text-xs font-bold text-slate-700 mb-1">
+                Difficulté
+              </span>
+              <div className="grid grid-cols-3 gap-2">
+                {(['Facile', 'Moyen', 'Difficile'] as const).map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => setAiDifficulty(d)}
+                    className={`py-2.5 rounded-xl text-xs font-bold border transition-colors ${
+                      aiDifficulty === d
+                        ? 'bg-blue-600 text-white border-blue-600'
+                        : 'bg-white text-slate-700 border-slate-300'
+                    }`}
+                  >
+                    {d}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={generating}
+            className="px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-bold inline-flex items-center gap-2"
+          >
+            {generating ? (
+              <RefreshCw className="w-4 h-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <Sparkles className="w-4 h-4" aria-hidden="true" />
+            )}
+            <span>
+              {generating ? 'Création du brouillon…' : 'Générer en Mode Brouillon'}
+            </span>
+          </button>
+        </form>
+      )}
+
+      {/* Mode Manuel / Édition du Brouillon */}
+      {mode === 'manual' && (
+        <div className="space-y-6">
+          {/* Liste des questions existantes (éditables, réordonnables, régénérables) */}
+          {questions.length > 0 && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="font-display text-base font-extrabold text-slate-900">
+                  📋 Questions en cours ({questions.length}) — Barème :{' '}
+                  <span
+                    className={`font-mono ${
+                      totalPoints === 20 ? 'text-emerald-600' : 'text-amber-600'
+                    }`}
+                  >
+                    {totalPoints}/20
+                  </span>
+                </h4>
+                {totalPoints !== 20 && (
+                  <button
+                    type="button"
+                    onClick={() => setQuestions((prev) => normalizeQuestionPointsTo20(prev))}
+                    className="px-3 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold inline-flex items-center gap-1.5"
+                  >
+                    <Scale className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Équilibrer sur 20 pts</span>
+                  </button>
+                )}
+              </div>
+
+              {questions.map((q, idx) => (
+                <div
+                  key={q.id}
+                  className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 sm:p-5 space-y-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-600">
+                      Question {idx + 1} · {q.type}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        aria-label={`Monter la question ${idx + 1}`}
+                        disabled={idx === 0}
+                        onClick={() => moveQuestion(idx, -1)}
+                        className="p-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 disabled:opacity-40"
+                      >
+                        <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Descendre la question ${idx + 1}`}
+                        disabled={idx === questions.length - 1}
+                        onClick={() => moveQuestion(idx, 1)}
+                        className="p-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 disabled:opacity-40"
+                      >
+                        <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={regenId === q.id}
+                        onClick={() => handleRegenerateSingleQuestion(q)}
+                        className="px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold inline-flex items-center gap-1"
+                      >
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 ${regenId === q.id ? 'animate-spin' : ''}`}
+                          aria-hidden="true"
+                        />
+                        <span>Régénérer</span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Supprimer la question ${idx + 1}`}
+                        onClick={() =>
+                          setQuestions((prev) => prev.filter((item) => item.id !== q.id))
+                        }
+                        className="p-1.5 rounded-lg bg-white border border-rose-200 text-rose-600 hover:bg-rose-50"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+                    <div className="md:col-span-9">
+                      <input
+                        type="text"
+                        aria-label={`Énoncé question ${idx + 1}`}
+                        value={q.question}
+                        onChange={(e) =>
+                          updateQuestionField(q.id, { question: e.target.value })
+                        }
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-900"
+                      />
+                    </div>
+                    <div className="md:col-span-3 flex items-center gap-2">
+                      <label className="text-xs font-semibold text-slate-600 whitespace-nowrap">
+                        Points :
+                      </label>
+                      <input
+                        type="number"
+                        step="0.5"
+                        min="0.5"
+                        max="20"
+                        value={q.points}
+                        onChange={(e) =>
+                          updateQuestionField(q.id, { points: Number(e.target.value) || 1 })
+                        }
+                        className="w-full px-2.5 py-2 rounded-xl border border-slate-300 bg-white text-sm font-mono font-bold text-slate-900"
+                      />
+                    </div>
+                  </div>
+
+                  {q.type !== 'Compléter' && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {q.choix.map((c, cIdx) => (
+                        <input
+                          key={cIdx}
+                          type="text"
+                          value={c}
+                          onChange={(e) => {
+                            const updated = [...q.choix];
+                            const oldVal = updated[cIdx];
+                            updated[cIdx] = e.target.value;
+                            updateQuestionField(q.id, {
+                              choix: updated,
+                              bonneReponse:
+                                q.bonneReponse === oldVal ? e.target.value : q.bonneReponse,
+                            });
+                          }}
+                          className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-800"
+                        />
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold text-emerald-700 mb-1">
+                        ✅ Bonne réponse
+                      </label>
+                      {q.type !== 'Compléter' ? (
+                        <select
+                          value={q.bonneReponse}
+                          onChange={(e) =>
+                            updateQuestionField(q.id, { bonneReponse: e.target.value })
+                          }
+                          className="w-full px-3 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50/40 text-xs font-semibold text-slate-900"
+                        >
+                          {q.choix.map((c, i) => (
+                            <option key={i} value={c}>
+                              {c}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <input
+                          type="text"
+                          value={q.bonneReponse}
+                          onChange={(e) =>
+                            updateQuestionField(q.id, { bonneReponse: e.target.value })
+                          }
+                          className="w-full px-3 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50/40 text-xs font-semibold text-slate-900"
+                        />
+                      )}
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                        💡 Explication de la correction
+                      </label>
+                      <input
+                        type="text"
+                        value={q.explication}
+                        onChange={(e) =>
+                          updateQuestionField(q.id, { explication: e.target.value })
+                        }
+                        className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-700"
+                      />
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Formulaire pour ajouter une nouvelle question manuellement */}
+          <form
+            onSubmit={handleAddManualQuestion}
+            className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4"
+          >
+            <h4 className="font-display text-base font-extrabold text-slate-900">
+              ➕ Ajouter une question manuellement
+            </h4>
+
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+              <div className="md:col-span-6">
+                <label htmlFor="new-q-text" className="block text-xs font-bold text-slate-700 mb-1">
+                  Question
+                </label>
+                <input
+                  id="new-q-text"
+                  type="text"
+                  value={newQText}
+                  onChange={(e) => setNewQText(e.target.value)}
+                  placeholder="Ex : Quel bloc fait avancer le lutin dans Scratch ?"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
+                />
+              </div>
+              <div className="md:col-span-3">
+                <label htmlFor="new-q-type" className="block text-xs font-bold text-slate-700 mb-1">
+                  Type
+                </label>
+                <select
+                  id="new-q-type"
+                  value={newQType}
+                  onChange={(e) => {
+                    const next = e.target.value as QuestionType;
+                    setNewQType(next);
+                    if (next === 'Vrai/Faux') setNewQAnswer('Vrai');
+                    else setNewQAnswer('');
+                  }}
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm"
+                >
+                  <option value="QCM">QCM</option>
+                  <option value="Vrai/Faux">Vrai/Faux</option>
+                  <option value="Compléter">Compléter</option>
+                </select>
+              </div>
+              <div className="md:col-span-3">
+                <label htmlFor="new-q-pts" className="block text-xs font-bold text-slate-700 mb-1">
+                  Points
+                </label>
+                <input
+                  id="new-q-pts"
+                  type="number"
+                  step="0.5"
+                  min="0.5"
+                  max="20"
+                  value={newQPoints}
+                  onChange={(e) => setNewQPoints(Number(e.target.value))}
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-mono font-bold"
+                />
+              </div>
+            </div>
+
+            {newQType === 'QCM' && (
+              <div className="space-y-2">
+                <span className="block text-xs font-bold text-slate-700">
+                  Choix de réponses (3 à 4 choix)
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {newQChoices.map((choice, idx) => (
+                    <input
+                      key={idx}
+                      type="text"
+                      value={choice}
+                      onChange={(e) => {
+                        const next = [...newQChoices];
+                        next[idx] = e.target.value;
+                        setNewQChoices(next);
+                      }}
+                      placeholder={`Choix ${idx + 1}`}
+                      className="px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="new-q-answer" className="block text-xs font-bold text-emerald-700 mb-1">
+                  ✅ Bonne réponse
+                </label>
+                {newQType === 'Vrai/Faux' ? (
+                  <select
+                    id="new-q-answer"
+                    value={newQAnswer || 'Vrai'}
+                    onChange={(e) => setNewQAnswer(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm"
+                  >
+                    <option value="Vrai">Vrai</option>
+                    <option value="Faux">Faux</option>
+                  </select>
+                ) : newQType === 'QCM' ? (
+                  <select
+                    id="new-q-answer"
+                    value={newQAnswer}
+                    onChange={(e) => setNewQAnswer(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm"
+                  >
+                    <option value="">-- Sélectionner le bon choix --</option>
+                    {newQChoices
+                      .map((c) => c.trim())
+                      .filter(Boolean)
+                      .map((c, i) => (
+                        <option key={i} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                  </select>
+                ) : (
+                  <input
+                    id="new-q-answer"
+                    type="text"
+                    value={newQAnswer}
+                    onChange={(e) => setNewQAnswer(e.target.value)}
+                    placeholder="Mot exact attendu"
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm"
+                  />
+                )}
+              </div>
+
+              <div>
+                <label htmlFor="new-q-exp" className="block text-xs font-bold text-slate-700 mb-1">
+                  💡 Explication de la correction
+                </label>
+                <input
+                  id="new-q-exp"
+                  type="text"
+                  value={newQExplanation}
+                  onChange={(e) => setNewQExplanation(e.target.value)}
+                  placeholder="Ex : Le bloc bleu Avancer fait bouger le lutin !"
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold inline-flex items-center gap-1.5"
+            >
+              <Plus className="w-4 h-4" aria-hidden="true" />
+              <span>Ajouter cette question</span>
+            </button>
+          </form>
+
+          {/* Barre Publier / Sauvegarder brouillon */}
+          {questions.length > 0 && (
+            <div className="pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+              <p className="text-xs text-slate-500">
+                Les élèves ne voient {type === 'evaluation' ? "l'évaluation" : "l'exercice"} qu&apos;après avoir cliqué sur <strong>Publier</strong>.
+              </p>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => handleSaveStatus('brouillon')}
+                  className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-bold inline-flex items-center gap-1.5"
+                >
+                  <Save className="w-4 h-4" aria-hidden="true" />
+                  <span>Enregistrer en Brouillon</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => handleSaveStatus('publie')}
+                  className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-sm font-bold inline-flex items-center gap-1.5 shadow-sm"
+                >
+                  <Send className="w-4 h-4" aria-hidden="true" />
+                  <span>Publier {type === 'evaluation' ? "l'Évaluation" : "l'Exercice"}</span>
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

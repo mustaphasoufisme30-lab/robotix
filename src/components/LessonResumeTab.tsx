@@ -1,0 +1,796 @@
+import { useEffect, useState } from 'react';
+import {
+  Download,
+  FileUp,
+  Link as LinkIcon,
+  Sparkles,
+  Trash2,
+  CheckCircle2,
+  RefreshCw,
+  FileText,
+  Image as ImageIcon,
+  Send,
+} from 'lucide-react';
+import type { Exercise, ExerciseQuestion, Lesson, School } from '../types';
+import {
+  compressImageToBase64,
+  downloadResumePdf,
+  readSmallPdfAsDataUrl,
+} from '../utils/mediaAndPdf';
+import { generateUid, normalizeQuestionPointsTo20 } from '../utils/robotixLogic';
+
+interface LessonResumeTabProps {
+  lesson: Lesson;
+  school: School | null;
+  isProfMode: boolean;
+  onUpdateLesson: (lessonId: string, patch: Partial<Lesson>) => Promise<void>;
+  onSaveExercise: (
+    lessonId: string,
+    type: 'exercice' | 'evaluation',
+    questions: ExerciseQuestion[],
+    statut: 'brouillon' | 'publie'
+  ) => Promise<void>;
+  existingExercice?: Exercise;
+  existingEvaluation?: Exercise;
+  onSwitchSubTab: (tab: 'resume' | 'exercice' | 'evaluation') => void;
+}
+
+interface UploadedPhoto {
+  id: string;
+  name: string;
+  dataUrl: string;
+  mimeType: string;
+}
+
+export function LessonResumeTab({
+  lesson,
+  school,
+  isProfMode,
+  onUpdateLesson,
+  onSaveExercise,
+  onSwitchSubTab,
+}: LessonResumeTabProps) {
+  // États d'upload manuel
+  const [urlInput, setUrlInput] = useState(
+    lesson.resumePDF_URL && lesson.resumePDF_URL.startsWith('http') ? lesson.resumePDF_URL : ''
+  );
+  const [uploadStatus, setUploadStatus] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [savingManual, setSavingManual] = useState(false);
+
+  // États IA (photos + texte + 3 cases à cocher)
+  const [aiPhotos, setAiPhotos] = useState<UploadedPhoto[]>([]);
+  const [aiSourceText, setAiSourceText] = useState('');
+  const [optResume, setOptResume] = useState(true);
+  const [optExercices, setOptExercices] = useState(false);
+  const [optEvaluation, setOptEvaluation] = useState(false);
+  const [generatingAi, setGeneratingAi] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiNotice, setAiNotice] = useState<string | null>(null);
+
+  // Brouillon local éditable du résumé
+  const [draftText, setDraftText] = useState(
+    lesson.resumeBrouillon ?? lesson.resume ?? ''
+  );
+  const [draftExercices, setDraftExercices] = useState<ExerciseQuestion[] | null>(null);
+  const [draftEvaluation, setDraftEvaluation] = useState<ExerciseQuestion[] | null>(null);
+  const [publishing, setPublishing] = useState(false);
+
+  useEffect(() => {
+    setDraftText(lesson.resumeBrouillon ?? lesson.resume ?? '');
+    setUrlInput(
+      lesson.resumePDF_URL && lesson.resumePDF_URL.startsWith('http')
+        ? lesson.resumePDF_URL
+        : ''
+    );
+    setDraftExercices(null);
+    setDraftEvaluation(null);
+    setAiError(null);
+    setAiNotice(null);
+  }, [lesson.id]);
+
+  const handleManualFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadError(null);
+    setUploadStatus(null);
+    setSavingManual(true);
+
+    try {
+      if (file.type === 'application/pdf') {
+        const { dataUrl, sizeKb } = await readSmallPdfAsDataUrl(file);
+        await onUpdateLesson(lesson.id, {
+          resumePDF_URL: dataUrl,
+          resumeFileName: file.name,
+          resumeFileType: 'pdf',
+          statut: 'publie',
+        });
+        setUploadStatus(`PDF « ${file.name} » (${sizeKb} Ko) enregistré dans Firestore et visible par les élèves !`);
+      } else if (file.type.startsWith('image/')) {
+        const { dataUrl, sizeKb } = await compressImageToBase64(file, 1000, 0.75);
+        await onUpdateLesson(lesson.id, {
+          resumePDF_URL: dataUrl,
+          resumeFileName: file.name,
+          resumeFileType: 'image',
+          statut: 'publie',
+        });
+        setUploadStatus(`Image « ${file.name} » (${sizeKb} Ko) enregistrée dans Firestore et visible par les élèves !`);
+      } else {
+        setUploadError('Sélectionne uniquement un fichier PDF ou une image (JPG, PNG, WebP).');
+      }
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : "Erreur lors de l'import du fichier.");
+    } finally {
+      setSavingManual(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleSaveManualUrl = async () => {
+    setUploadError(null);
+    setUploadStatus(null);
+    const trimmed = urlInput.trim();
+    if (!trimmed || !/^https?:\/\//i.test(trimmed)) {
+      setUploadError('Entre une adresse URL valide commençant par https:// ou http://');
+      return;
+    }
+    setSavingManual(true);
+    try {
+      const isImage = /\.(png|jpe?g|webp|gif)(\?|$)/i.test(trimmed);
+      await onUpdateLesson(lesson.id, {
+        resumePDF_URL: trimmed,
+        resumeFileName: 'Document externe',
+        resumeFileType: isImage ? 'image' : 'url',
+        statut: 'publie',
+      });
+      setUploadStatus('Lien du document enregistré dans Firestore !');
+    } catch {
+      setUploadError("Impossible d'enregistrer le lien dans Firestore.");
+    } finally {
+      setSavingManual(false);
+    }
+  };
+
+  const handleRemoveManualFile = async () => {
+    setSavingManual(true);
+    try {
+      await onUpdateLesson(lesson.id, {
+        resumePDF_URL: '',
+        resumeFileName: '',
+        resumeFileType: '',
+      });
+      setUrlInput('');
+      setUploadStatus('Fichier supprimé.');
+    } finally {
+      setSavingManual(false);
+    }
+  };
+
+  const handleAddAiPhotos = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    if (files.length === 0) return;
+    setAiError(null);
+    const nextPhotos: UploadedPhoto[] = [];
+    for (const f of files.slice(0, 6 - aiPhotos.length)) {
+      try {
+        const { dataUrl, mimeType } = await compressImageToBase64(f, 1024, 0.78);
+        nextPhotos.push({
+          id: generateUid('photo'),
+          name: f.name,
+          dataUrl,
+          mimeType,
+        });
+      } catch {
+        setAiError(`Impossible de lire l'image ${f.name}.`);
+      }
+    }
+    setAiPhotos((prev) => [...prev, ...nextPhotos]);
+    e.target.value = '';
+  };
+
+  const handleGenerateWithAi = async () => {
+    setAiError(null);
+    setAiNotice(null);
+
+    if (!optResume && !optExercices && !optEvaluation) {
+      setAiError('Coche au moins une option : Résumé de leçon, Exercices corrigés ou Évaluation.');
+      return;
+    }
+
+    if (aiPhotos.length === 0 && !aiSourceText.trim()) {
+      setAiError('Ajoute au moins une photo de cours ou colle un texte pour lancer la génération IA.');
+      return;
+    }
+
+    setGeneratingAi(true);
+    try {
+      const response = await fetch('/api/ai/generate-from-material', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          titre: lesson.titre,
+          niveau: lesson.niveau,
+          text: aiSourceText,
+          images: aiPhotos.map((p) => ({ mimeType: p.mimeType, data: p.dataUrl })),
+          options: {
+            resume: optResume,
+            exercices: optExercices,
+            evaluation: optEvaluation,
+          },
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || 'Erreur lors de la génération par Gemini.');
+      }
+
+      const generatedParts: string[] = [];
+
+      if (optResume && data.resumeText) {
+        setDraftText(data.resumeText);
+        await onUpdateLesson(lesson.id, { resumeBrouillon: data.resumeText });
+        generatedParts.push('Résumé (brouillon)');
+      }
+
+      if (optExercices && Array.isArray(data.exercicesQuestions) && data.exercicesQuestions.length > 0) {
+        const formatted: ExerciseQuestion[] = normalizeQuestionPointsTo20(
+          data.exercicesQuestions.map((q: Partial<ExerciseQuestion>) => ({
+            id: generateUid('q'),
+            question: String(q.question ?? ''),
+            type:
+              q.type === 'Vrai/Faux' || q.type === 'Compléter' ? q.type : 'QCM',
+            choix: Array.isArray(q.choix) ? q.choix.map(String) : [],
+            bonneReponse: String(q.bonneReponse ?? ''),
+            explication: String(q.explication ?? ''),
+            points: Number(q.points ?? 4),
+          }))
+        );
+        setDraftExercices(formatted);
+        await onSaveExercise(lesson.id, 'exercice', formatted, 'brouillon');
+        generatedParts.push(`${formatted.length} Exercices (brouillon)`);
+      }
+
+      if (optEvaluation && Array.isArray(data.evaluationQuestions) && data.evaluationQuestions.length > 0) {
+        const formatted: ExerciseQuestion[] = normalizeQuestionPointsTo20(
+          data.evaluationQuestions.map((q: Partial<ExerciseQuestion>) => ({
+            id: generateUid('q'),
+            question: String(q.question ?? ''),
+            type:
+              q.type === 'Vrai/Faux' || q.type === 'Compléter' ? q.type : 'QCM',
+            choix: Array.isArray(q.choix) ? q.choix.map(String) : [],
+            bonneReponse: String(q.bonneReponse ?? ''),
+            explication: String(q.explication ?? ''),
+            points: Number(q.points ?? 2.5),
+          }))
+        );
+        setDraftEvaluation(formatted);
+        await onSaveExercise(lesson.id, 'evaluation', formatted, 'brouillon');
+        generatedParts.push(`${formatted.length} questions d'Évaluation (brouillon)`);
+      }
+
+      setAiNotice(
+        `Génération terminée en Mode Brouillon : ${generatedParts.join(', ')}. Relis et modifie avant de publier !`
+      );
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : 'Erreur inattendue avec Gemini.');
+    } finally {
+      setGeneratingAi(false);
+    }
+  };
+
+  const handleSaveDraftResume = async () => {
+    setPublishing(true);
+    try {
+      await onUpdateLesson(lesson.id, { resumeBrouillon: draftText });
+      setAiNotice('Brouillon du résumé sauvegardé dans Firestore.');
+    } finally {
+      setPublishing(false);
+    }
+  };
+
+  const handlePublishResume = async () => {
+    if (!draftText.trim() && !lesson.resumePDF_URL) {
+      setAiError('Écris ou génère un résumé (ou importe un document) avant de publier.');
+      return;
+    }
+    setPublishing(true);
+    setAiError(null);
+    try {
+      await onUpdateLesson(lesson.id, {
+        resume: draftText.trim(),
+        resumeBrouillon: draftText.trim(),
+        statut: 'publie',
+      });
+      setAiNotice('🎉 Résumé publié ! Tous les élèves le voient immédiatement.');
+    } finally {
+      setPublishing(false);
+    }
+  };
+
+  const handlePublishGeneratedQuiz = async (
+    type: 'exercice' | 'evaluation',
+    questions: ExerciseQuestion[]
+  ) => {
+    setPublishing(true);
+    try {
+      await onSaveExercise(lesson.id, type, questions, 'publie');
+      if (type === 'exercice') setDraftExercices(null);
+      if (type === 'evaluation') setDraftEvaluation(null);
+      setAiNotice(
+        type === 'exercice'
+          ? "🎉 L'Exercice a été publié pour tous les élèves !"
+          : "🎉 L'Évaluation a été publiée pour tous les élèves !"
+      );
+    } finally {
+      setPublishing(false);
+    }
+  };
+
+  const hasPublishedSummary =
+    lesson.statut === 'publie' && (Boolean(lesson.resume.trim()) || Boolean(lesson.resumePDF_URL));
+
+  return (
+    <div className="space-y-8">
+      {/* VUE PUBLIÉE (visible pour l'élève et en aperçu pour le Prof) */}
+      <section className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8">
+        <div className="flex flex-wrap items-center justify-between gap-4 mb-5">
+          <div>
+            <h3 className="font-display text-xl font-extrabold text-slate-900">
+              📖 Résumé de la leçon
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Niveau {lesson.niveau} ·{' '}
+              {lesson.statut === 'publie' ? 'Version publiée ✅' : 'En préparation (brouillon)'}
+            </p>
+          </div>
+          {hasPublishedSummary && (
+            <button
+              type="button"
+              onClick={() =>
+                downloadResumePdf({
+                  schoolName: school?.nomEcole ?? 'École Primaire ROBOTIX',
+                  lessonTitle: lesson.titre,
+                  niveau: lesson.niveau,
+                  resumeText: lesson.resume,
+                })
+              }
+              className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold transition-colors flex items-center gap-2 whitespace-nowrap shadow-sm"
+            >
+              <Download className="w-4 h-4" aria-hidden="true" />
+              <span>Télécharger en PDF</span>
+            </button>
+          )}
+        </div>
+
+        {!hasPublishedSummary ? (
+          <div className="rounded-2xl bg-slate-50 border border-slate-200 p-8 text-center">
+            <div className="text-5xl mb-3">📝🤖</div>
+            <p className="font-display text-lg font-bold text-slate-900">
+              Le Prof prépare encore le résumé de cette leçon !
+            </p>
+            <p className="text-sm text-slate-500 mt-1">
+              {isProfMode
+                ? 'Utilise les outils ci-dessous (import manuel ou génération IA) puis clique sur « Publier le Résumé ».'
+                : 'Reviens très vite pour découvrir tous les secrets de cette leçon.'}
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-6">
+            {lesson.resume.trim() && (
+              <div className="rounded-2xl bg-[#F7F9FC] border border-slate-200 p-5 sm:p-6 whitespace-pre-wrap text-slate-800 leading-relaxed text-[15px]">
+                {lesson.resume}
+              </div>
+            )}
+
+            {lesson.resumePDF_URL && (
+              <div className="rounded-2xl border border-slate-200 p-5 bg-white space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 text-sm font-bold text-slate-900">
+                    {lesson.resumeFileType === 'image' ? (
+                      <ImageIcon className="w-5 h-5 text-blue-600" aria-hidden="true" />
+                    ) : (
+                      <FileText className="w-5 h-5 text-rose-600" aria-hidden="true" />
+                    )}
+                    <span>{lesson.resumeFileName || 'Document du Professeur'}</span>
+                  </div>
+                  <a
+                    href={lesson.resumePDF_URL}
+                    download={lesson.resumeFileName || 'resume_robotix'}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                  >
+                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Ouvrir / Télécharger le fichier</span>
+                  </a>
+                </div>
+
+                {lesson.resumeFileType === 'image' ||
+                lesson.resumePDF_URL.startsWith('data:image/') ? (
+                  <img
+                    src={lesson.resumePDF_URL}
+                    alt={`Support de cours pour ${lesson.titre}`}
+                    referrerPolicy="no-referrer"
+                    className="w-full max-h-[520px] object-contain rounded-xl border border-slate-100 bg-slate-50"
+                  />
+                ) : lesson.resumePDF_URL.startsWith('data:application/pdf') ? (
+                  <iframe
+                    src={lesson.resumePDF_URL}
+                    title={`PDF ${lesson.titre}`}
+                    className="w-full h-[460px] rounded-xl border border-slate-200"
+                  />
+                ) : null}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* OUTILS PROF : UPLOAD MANUEL + GÉNÉRATION IA + MODE BROUILLON */}
+      {isProfMode && (
+        <div className="space-y-6">
+          {/* 1. Upload Manuel PDF ou Image (Firestore base64 ou URL, sans Firebase Storage) */}
+          <section className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 space-y-5">
+            <div>
+              <h3 className="font-display text-lg font-extrabold text-slate-900">
+                📎 Ajouter manuellement une image ou un PDF du résumé
+              </h3>
+              <p className="text-sm text-slate-500 mt-1">
+                Stockage 100 % gratuit dans Firestore (image compressée automatiquement ou PDF ≤ 650 Ko, ou lien URL).
+              </p>
+            </div>
+
+            {uploadError && (
+              <div role="alert" className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-sm text-rose-700 font-medium">
+                ⚠️ {uploadError}
+              </div>
+            )}
+            {uploadStatus && (
+              <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-sm text-emerald-800 font-medium">
+                ✅ {uploadStatus}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <label className="flex flex-col items-center justify-center p-5 rounded-2xl border-2 border-dashed border-slate-300 hover:border-blue-400 hover:bg-blue-50/40 cursor-pointer transition-colors text-center">
+                <FileUp className="w-7 h-7 text-blue-600 mb-2" aria-hidden="true" />
+                <span className="text-sm font-bold text-slate-800">
+                  {savingManual ? 'Enregistrement…' : 'Choisir une image ou un PDF'}
+                </span>
+                <span className="text-xs text-slate-500 mt-1">
+                  JPG, PNG, WebP ou PDF (≤ 650 Ko)
+                </span>
+                <input
+                  type="file"
+                  accept="image/*,application/pdf"
+                  disabled={savingManual}
+                  onChange={handleManualFileChange}
+                  className="sr-only"
+                />
+              </label>
+
+              <div className="rounded-2xl border border-slate-200 p-4 flex flex-col justify-between gap-3 bg-slate-50/60">
+                <label htmlFor="manual-doc-url" className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                  <LinkIcon className="w-3.5 h-3.5 text-blue-600" aria-hidden="true" />
+                  <span>Ou coller le lien URL d&apos;une image / d&apos;un PDF</span>
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    id="manual-doc-url"
+                    type="url"
+                    value={urlInput}
+                    onChange={(e) => setUrlInput(e.target.value)}
+                    placeholder="https://..."
+                    className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm outline-none focus:border-blue-500"
+                  />
+                  <button
+                    type="button"
+                    disabled={savingManual}
+                    onClick={handleSaveManualUrl}
+                    className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold whitespace-nowrap transition-colors"
+                  >
+                    Enregistrer
+                  </button>
+                </div>
+                {lesson.resumePDF_URL && (
+                  <button
+                    type="button"
+                    onClick={handleRemoveManualFile}
+                    className="self-start text-xs font-semibold text-rose-600 hover:text-rose-700 inline-flex items-center gap-1"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Supprimer le fichier joint actuel</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </section>
+
+          {/* 2. Section Générer avec l'IA (Vision Photos + Texte + 3 options) */}
+          <section className="bg-white rounded-3xl border border-blue-200 p-6 sm:p-8 space-y-6">
+            <div>
+              <h3 className="font-display text-xl font-extrabold text-slate-900 flex items-center gap-2">
+                <Sparkles className="w-5 h-5 text-blue-600" aria-hidden="true" />
+                <span>Générer avec l&apos;IA (Gemini Vision)</span>
+              </h3>
+              <p className="text-sm text-slate-600 mt-1">
+                Ajoute une ou plusieurs photos de ton cahier / tableau, ou colle un texte libre.
+                Tout est d&apos;abord affiché en <strong>Mode Brouillon</strong> pour que tu puisses modifier avant de publier.
+              </p>
+            </div>
+
+            {aiError && (
+              <div role="alert" className="rounded-xl bg-rose-50 border border-rose-200 p-3.5 text-sm font-medium text-rose-700">
+                ⚠️ {aiError}
+              </div>
+            )}
+            {aiNotice && (
+              <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3.5 text-sm font-medium text-emerald-800">
+                ✅ {aiNotice}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              {/* 1) Upload 1 ou plusieurs photos */}
+              <div className="space-y-3">
+                <span className="block text-sm font-bold text-slate-800">
+                  1) Photos du cours (1 à 6 photos)
+                </span>
+                <label className="flex items-center justify-center gap-2.5 p-4 rounded-2xl border-2 border-dashed border-blue-300 bg-blue-50/40 hover:bg-blue-50 cursor-pointer transition-colors text-sm font-bold text-blue-700">
+                  <FileUp className="w-4 h-4" aria-hidden="true" />
+                  <span>Ajouter une ou plusieurs photos</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    onChange={handleAddAiPhotos}
+                    className="sr-only"
+                  />
+                </label>
+
+                {aiPhotos.length > 0 && (
+                  <div className="grid grid-cols-3 gap-2.5">
+                    {aiPhotos.map((photo) => (
+                      <div
+                        key={photo.id}
+                        className="relative rounded-xl overflow-hidden border border-slate-200 aspect-square bg-slate-100"
+                      >
+                        <img
+                          src={photo.dataUrl}
+                          alt={photo.name}
+                          className="w-full h-full object-cover"
+                        />
+                        <button
+                          type="button"
+                          aria-label={`Retirer la photo ${photo.name}`}
+                          onClick={() =>
+                            setAiPhotos((prev) => prev.filter((p) => p.id !== photo.id))
+                          }
+                          className="absolute top-1.5 right-1.5 w-7 h-7 rounded-lg bg-slate-900/80 hover:bg-rose-600 text-white flex items-center justify-center transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* 2) Texte libre */}
+              <div className="space-y-2">
+                <label htmlFor="ai-source-text" className="block text-sm font-bold text-slate-800">
+                  2) Ou colle un texte libre / notes de cours
+                </label>
+                <textarea
+                  id="ai-source-text"
+                  rows={5}
+                  value={aiSourceText}
+                  onChange={(e) => setAiSourceText(e.target.value)}
+                  placeholder="Ex : Aujourd'hui nous découvrons le lutin Scratch, le drapeau vert, le bloc Avancer de 10 pas et la boucle Répéter..."
+                  className="w-full px-4 py-3 rounded-2xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none text-sm text-slate-900"
+                />
+              </div>
+            </div>
+
+            {/* 3 Options à cocher */}
+            <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4">
+              <p className="text-sm font-bold text-slate-800 mb-3">
+                Que souhaites-tu générer avec l&apos;IA ?
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <label className="flex items-center gap-2.5 p-3 rounded-xl bg-white border border-slate-200 cursor-pointer hover:border-blue-300">
+                  <input
+                    type="checkbox"
+                    checked={optResume}
+                    onChange={(e) => setOptResume(e.target.checked)}
+                    className="w-4 h-4 accent-blue-600 rounded"
+                  />
+                  <span className="text-sm font-semibold text-slate-800">
+                    📝 Résumé de leçon
+                  </span>
+                </label>
+                <label className="flex items-center gap-2.5 p-3 rounded-xl bg-white border border-slate-200 cursor-pointer hover:border-blue-300">
+                  <input
+                    type="checkbox"
+                    checked={optExercices}
+                    onChange={(e) => setOptExercices(e.target.checked)}
+                    className="w-4 h-4 accent-blue-600 rounded"
+                  />
+                  <span className="text-sm font-semibold text-slate-800">
+                    🧩 Exercices corrigés (5)
+                  </span>
+                </label>
+                <label className="flex items-center gap-2.5 p-3 rounded-xl bg-white border border-slate-200 cursor-pointer hover:border-blue-300">
+                  <input
+                    type="checkbox"
+                    checked={optEvaluation}
+                    onChange={(e) => setOptEvaluation(e.target.checked)}
+                    className="w-4 h-4 accent-blue-600 rounded"
+                  />
+                  <span className="text-sm font-semibold text-slate-800">
+                    🎯 Évaluation (/20)
+                  </span>
+                </label>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                disabled={generatingAi}
+                onClick={handleGenerateWithAi}
+                className="px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-bold text-sm transition-colors flex items-center gap-2 shadow-sm"
+              >
+                {generatingAi ? (
+                  <RefreshCw className="w-4 h-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Sparkles className="w-4 h-4" aria-hidden="true" />
+                )}
+                <span>
+                  {generatingAi ? 'Génération IA en cours…' : "Générer avec l'IA"}
+                </span>
+              </button>
+              {draftText.trim() && (
+                <button
+                  type="button"
+                  disabled={generatingAi}
+                  onClick={handleGenerateWithAi}
+                  className="px-4 py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-sm transition-colors inline-flex items-center gap-1.5"
+                >
+                  <RefreshCw className="w-4 h-4" aria-hidden="true" />
+                  <span>Régénérer</span>
+                </button>
+              )}
+            </div>
+
+            {/* ÉDITEUR MODE BROUILLON DU RÉSUMÉ */}
+            <div className="pt-5 border-t border-slate-200 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h4 className="font-display text-base font-extrabold text-slate-900">
+                    ✏️ Mode Brouillon — Éditeur du Résumé
+                  </h4>
+                  <p className="text-xs text-slate-500">
+                    Modifie librement le texte, supprime une partie si besoin, puis clique sur « Publier le Résumé ».
+                  </p>
+                </div>
+                {draftText && (
+                  <button
+                    type="button"
+                    onClick={() => setDraftText('')}
+                    className="text-xs font-semibold text-rose-600 hover:text-rose-700 inline-flex items-center gap-1"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Vider le brouillon</span>
+                  </button>
+                )}
+              </div>
+
+              <textarea
+                aria-label="Texte du brouillon du résumé"
+                rows={10}
+                value={draftText}
+                onChange={(e) => setDraftText(e.target.value)}
+                placeholder="Écris directement le résumé ici ou clique sur « Générer avec l'IA » ci-dessus…"
+                className="w-full px-4 py-3.5 rounded-2xl border border-slate-300 bg-amber-50/30 focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none text-sm leading-relaxed text-slate-900"
+              />
+
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  disabled={publishing}
+                  onClick={handlePublishResume}
+                  className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-sm font-bold transition-colors flex items-center gap-2 shadow-sm"
+                >
+                  <Send className="w-4 h-4" aria-hidden="true" />
+                  <span>Publier le Résumé</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={publishing}
+                  onClick={handleSaveDraftResume}
+                  className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-semibold transition-colors"
+                >
+                  Sauvegarder en brouillon
+                </button>
+              </div>
+            </div>
+
+            {/* Aperçu rapide Brouillon Exercices / Évaluation générés depuis cet onglet */}
+            {draftExercices && draftExercices.length > 0 && (
+              <div className="rounded-2xl bg-amber-50/60 border border-amber-200 p-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <p className="font-bold text-slate-900">
+                    🧩 Exercices corrigés générés en Brouillon ({draftExercices.length} questions · /20)
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onSwitchSubTab('exercice')}
+                      className="px-3.5 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-xs font-bold text-slate-800"
+                    >
+                      Modifier dans l&apos;onglet Exercice
+                    </button>
+                    <button
+                      type="button"
+                      disabled={publishing}
+                      onClick={() => handlePublishGeneratedQuiz('exercice', draftExercices)}
+                      className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Publier l&apos;Exercice</span>
+                    </button>
+                  </div>
+                </div>
+                <ul className="space-y-1.5 text-sm text-slate-700">
+                  {draftExercices.map((q, i) => (
+                    <li key={q.id}>
+                      <strong>Q{i + 1} ({q.points} pts) :</strong> {q.question} —{' '}
+                      <span className="text-emerald-700 font-semibold">Réponse : {q.bonneReponse}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {draftEvaluation && draftEvaluation.length > 0 && (
+              <div className="rounded-2xl bg-blue-50/60 border border-blue-200 p-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <p className="font-bold text-slate-900">
+                    🎯 Évaluation générée en Brouillon ({draftEvaluation.length} questions · /20)
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onSwitchSubTab('evaluation')}
+                      className="px-3.5 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-xs font-bold text-slate-800"
+                    >
+                      Modifier dans l&apos;onglet Évaluation
+                    </button>
+                    <button
+                      type="button"
+                      disabled={publishing}
+                      onClick={() => handlePublishGeneratedQuiz('evaluation', draftEvaluation)}
+                      className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Publier l&apos;Évaluation</span>
+                    </button>
+                  </div>
+                </div>
+                <ul className="space-y-1.5 text-sm text-slate-700">
+                  {draftEvaluation.map((q, i) => (
+                    <li key={q.id}>
+                      <strong>Q{i + 1} ({q.points} pts) :</strong> {q.question} —{' '}
+                      <span className="text-emerald-700 font-semibold">Réponse : {q.bonneReponse}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,759 @@
+import { useEffect, useState } from 'react';
+import {
+  Check,
+  X,
+  Eye,
+  Star,
+  Trash2,
+  School as SchoolIcon,
+  Users,
+  Clock,
+  Wrench,
+  LogOut,
+  Save,
+} from 'lucide-react';
+import type {
+  Atelier,
+  GroupeClasse,
+  Lesson,
+  NiveauClasse,
+  Result,
+  School,
+  Student,
+  StudentRequest,
+} from '../types';
+import {
+  BADGE_CATALOG,
+  CLASSES,
+  GROUPES,
+  computeDashboardStats,
+  formatShortDate,
+  getAvatarEmoji,
+  getRobotixLevel,
+} from '../utils/robotixLogic';
+
+interface ProfDashboardViewProps {
+  schools: School[];
+  requests: StudentRequest[];
+  students: Student[];
+  lessons: Lesson[];
+  results: Result[];
+  ateliers: Atelier[];
+  onSaveSchool: (nomEcole: string, codeEcole: string, existingId?: string) => Promise<void>;
+  onAcceptRequest: (req: StudentRequest) => Promise<void>;
+  onRefuseRequest: (reqId: string) => Promise<void>;
+  onPublishAtelier: (atelier: Atelier) => Promise<void>;
+  onDeleteAtelier: (atelierId: string) => Promise<void>;
+  onToggleProjetSemaine: (atelier: Atelier) => Promise<void>;
+  onExitProfMode: () => void;
+}
+
+type ProfSection = 'dashboard' | 'requests' | 'ateliers' | 'settings';
+
+export function ProfDashboardView({
+  schools,
+  requests,
+  students,
+  lessons,
+  results,
+  ateliers,
+  onSaveSchool,
+  onAcceptRequest,
+  onRefuseRequest,
+  onPublishAtelier,
+  onDeleteAtelier,
+  onToggleProjetSemaine,
+  onExitProfMode,
+}: ProfDashboardViewProps) {
+  const [section, setSection] = useState<ProfSection>(
+    schools.length === 0 ? 'settings' : requests.length > 0 ? 'requests' : 'dashboard'
+  );
+  const [filterClasse, setFilterClasse] = useState<'Toutes' | NiveauClasse>('Toutes');
+  const [filterGroupe, setFilterGroupe] = useState<'Tous' | GroupeClasse>('Tous');
+  const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
+
+  // Paramètres École
+  const currentSchool = schools[0] ?? null;
+  const [nomEcole, setNomEcole] = useState(currentSchool?.nomEcole ?? '');
+  const [codeEcole, setCodeEcole] = useState(currentSchool?.codeEcole ?? '');
+  const [savingSchool, setSavingSchool] = useState(false);
+  const [schoolMsg, setSchoolMsg] = useState<string | null>(null);
+  const [actionBusyId, setActionBusyId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (currentSchool) {
+      setNomEcole(currentSchool.nomEcole);
+      setCodeEcole(currentSchool.codeEcole);
+    }
+  }, [currentSchool?.id, currentSchool?.nomEcole, currentSchool?.codeEcole]);
+
+  const stats = computeDashboardStats(students, ateliers, results);
+  const pendingAteliers = ateliers.filter((a) => a.statut === 'en_attente');
+  const publishedAteliers = ateliers.filter((a) => a.statut === 'publie');
+
+  const filteredStudents = students.filter((s) => {
+    if (filterClasse !== 'Toutes' && s.classe !== filterClasse) return false;
+    if (filterGroupe !== 'Tous' && s.groupe !== filterGroupe) return false;
+    return true;
+  });
+
+  const handleSaveSchool = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSchoolMsg(null);
+    if (!nomEcole.trim() || !codeEcole.trim()) {
+      setSchoolMsg('⚠️ Remplis le nom de l’école et le Code École secret.');
+      return;
+    }
+    setSavingSchool(true);
+    try {
+      await onSaveSchool(nomEcole.trim(), codeEcole.trim(), currentSchool?.id);
+      setSchoolMsg('✅ École et Code École sauvegardés dans Firestore en temps réel !');
+    } catch {
+      setSchoolMsg('⚠️ Impossible d’enregistrer dans Firestore. Vérifie les règles Firebase.');
+    } finally {
+      setSavingSchool(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* En-tête Espace Professeur */}
+      <div className="bg-white rounded-3xl border border-amber-300 p-6 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <p className="text-xs font-bold text-amber-700 mb-1">
+            🔐 Mode Professeur actif · Synchronisation Firestore temps réel
+          </p>
+          <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900">
+            Tableau de bord Professeur 🎓
+          </h1>
+          <p className="text-sm text-slate-600 mt-1">
+            {currentSchool
+              ? `École : ${currentSchool.nomEcole} · Code École : ${currentSchool.codeEcole}`
+              : 'Configure ton École dans « Paramètres École » pour commencer.'}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={onExitProfMode}
+          className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
+        >
+          <LogOut className="w-4 h-4" aria-hidden="true" />
+          <span>Quitter Mode Prof</span>
+        </button>
+      </div>
+
+      {/* Statistiques temps réel (4 colonnes) */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-white rounded-2xl border border-slate-200 p-5">
+          <p className="text-xs font-semibold text-slate-500">Total Élèves validés</p>
+          <p className="font-display text-3xl font-extrabold text-blue-600 tabular-nums mt-1">
+            {stats.totalEleves}
+          </p>
+        </div>
+        <div className="bg-white rounded-2xl border border-slate-200 p-5">
+          <p className="text-xs font-semibold text-slate-500">Total Ateliers publiés</p>
+          <p className="font-display text-3xl font-extrabold text-emerald-600 tabular-nums mt-1">
+            {stats.totalAteliersPublies}
+          </p>
+        </div>
+        <div className="bg-white rounded-2xl border border-slate-200 p-5">
+          <p className="text-xs font-semibold text-slate-500">Moyenne des scores</p>
+          <p className="font-display text-3xl font-extrabold text-slate-900 tabular-nums mt-1">
+            {stats.moyenneScores} <span className="text-base font-semibold text-slate-400">/20</span>
+          </p>
+        </div>
+        <div className="bg-white rounded-2xl border border-slate-200 p-5">
+          <p className="text-xs font-semibold text-slate-500">Validations en attente</p>
+          <p className="font-display text-3xl font-extrabold text-amber-600 tabular-nums mt-1">
+            {requests.length + pendingAteliers.length}
+          </p>
+        </div>
+      </div>
+
+      {/* Sous-navigation Espace Prof */}
+      <div
+        role="tablist"
+        aria-label="Sections Mode Prof"
+        className="flex flex-wrap items-center gap-1.5 p-1.5 bg-white border border-slate-200 rounded-2xl"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={section === 'dashboard'}
+          onClick={() => setSection('dashboard')}
+          className={`px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2 whitespace-nowrap transition-colors ${
+            section === 'dashboard'
+              ? 'bg-blue-600 text-white'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <Users className="w-4 h-4" aria-hidden="true" />
+          <span>Élèves ({students.length})</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={section === 'requests'}
+          onClick={() => setSection('requests')}
+          className={`px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2 whitespace-nowrap transition-colors ${
+            section === 'requests'
+              ? 'bg-blue-600 text-white'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <Clock className="w-4 h-4" aria-hidden="true" />
+          <span>Demandes en attente ({requests.length})</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={section === 'ateliers'}
+          onClick={() => setSection('ateliers')}
+          className={`px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2 whitespace-nowrap transition-colors ${
+            section === 'ateliers'
+              ? 'bg-blue-600 text-white'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <Wrench className="w-4 h-4" aria-hidden="true" />
+          <span>Ateliers à valider ({pendingAteliers.length})</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={section === 'settings'}
+          onClick={() => setSection('settings')}
+          className={`px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2 whitespace-nowrap transition-colors ${
+            section === 'settings'
+              ? 'bg-blue-600 text-white'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <SchoolIcon className="w-4 h-4" aria-hidden="true" />
+          <span>Paramètres École</span>
+        </button>
+      </div>
+
+      {/* SECTION 1 : LISTE DES ÉLÈVES VALIDÉS PAR CLASSE ET GROUPE */}
+      {section === 'dashboard' && (
+        <section className="bg-white rounded-3xl border border-slate-200 p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <h2 className="font-display text-xl font-extrabold text-slate-900">
+              👨‍🎓 Élèves validés
+            </h2>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <select
+                aria-label="Filtrer par classe"
+                value={filterClasse}
+                onChange={(e) => setFilterClasse(e.target.value as 'Toutes' | NiveauClasse)}
+                className="px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold text-slate-800"
+              >
+                <option value="Toutes">Toutes les classes</option>
+                {CLASSES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Filtrer par groupe"
+                value={filterGroupe}
+                onChange={(e) => setFilterGroupe(e.target.value as 'Tous' | GroupeClasse)}
+                className="px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold text-slate-800"
+              >
+                <option value="Tous">Tous les groupes</option>
+                {GROUPES.map((g) => (
+                  <option key={g} value={g}>
+                    {g}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {filteredStudents.length === 0 ? (
+            <div className="rounded-2xl bg-slate-50 border border-slate-200 p-8 text-center text-sm text-slate-500">
+              Aucun élève validé pour ce filtre. Valide les inscriptions dans « Demandes en attente ».
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 text-xs font-bold text-slate-500">
+                    <th className="py-3 pr-4">Élève</th>
+                    <th className="py-3 px-3">Classe / Groupe</th>
+                    <th className="py-3 px-3">Points Robotix</th>
+                    <th className="py-3 px-3">Badges</th>
+                    <th className="py-3 px-3">Exercices terminés</th>
+                    <th className="py-3 px-3">Dernière activité</th>
+                    <th className="py-3 pl-3 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredStudents.map((st) => (
+                    <tr key={st.id} className="hover:bg-slate-50/70">
+                      <td className="py-3.5 pr-4 font-bold text-slate-900 whitespace-nowrap">
+                        <span className="mr-2" aria-hidden="true">
+                          {getAvatarEmoji(st.avatar)}
+                        </span>
+                        {st.prenom} {st.nom}
+                      </td>
+                      <td className="py-3.5 px-3 text-slate-600 whitespace-nowrap">
+                        {st.classe} · {st.groupe}
+                      </td>
+                      <td className="py-3.5 px-3 font-mono font-bold text-blue-600 tabular-nums">
+                        {st.points} pts
+                      </td>
+                      <td className="py-3.5 px-3 font-mono font-semibold text-amber-700 tabular-nums">
+                        {st.badges.length}
+                      </td>
+                      <td className="py-3.5 px-3 font-mono text-slate-700 tabular-nums">
+                        {stats.completedByStudent[st.id] ?? 0}
+                      </td>
+                      <td className="py-3.5 px-3 text-xs text-slate-500 whitespace-nowrap">
+                        {formatShortDate(st.derniereActivite)}
+                      </td>
+                      <td className="py-3.5 pl-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedStudent(st)}
+                          className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-xs font-bold text-slate-700 inline-flex items-center gap-1 whitespace-nowrap"
+                        >
+                          <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Détail</span>
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* SECTION 2 : DEMANDES EN ATTENTE (TEMPS RÉEL) */}
+      {section === 'requests' && (
+        <section className="bg-white rounded-3xl border border-slate-200 p-6 space-y-5">
+          <div>
+            <h2 className="font-display text-xl font-extrabold text-slate-900">
+              📩 Demandes d&apos;accès en attente
+            </h2>
+            <p className="text-sm text-slate-500 mt-1">
+              Dès qu&apos;un élève envoie son inscription, elle apparaît ici instantanément.
+            </p>
+          </div>
+
+          {requests.length === 0 ? (
+            <div className="rounded-2xl bg-slate-50 border border-slate-200 p-8 text-center">
+              <div className="text-4xl mb-2">✅</div>
+              <p className="font-bold text-slate-800">Aucune demande en attente</p>
+              <p className="text-sm text-slate-500 mt-1">
+                Toutes les demandes d&apos;inscription ont été traitées !
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {requests.map((req) => (
+                <div
+                  key={req.id}
+                  className="rounded-2xl border border-slate-200 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4 bg-slate-50/50"
+                >
+                  <div className="flex items-center gap-4">
+                    <div className="w-12 h-12 rounded-2xl bg-white border border-slate-200 flex items-center justify-center text-3xl shrink-0">
+                      {getAvatarEmoji(req.avatar)}
+                    </div>
+                    <div>
+                      <p className="font-display text-lg font-extrabold text-slate-900">
+                        {req.prenom} {req.nom}
+                      </p>
+                      <p className="text-xs text-slate-600">
+                        {req.classe} · {req.groupe} · Code saisi :{' '}
+                        <span className="font-mono font-bold">{req.codeEcole}</span>
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      disabled={actionBusyId === req.id}
+                      onClick={async () => {
+                        setActionBusyId(req.id);
+                        try {
+                          await onAcceptRequest(req);
+                        } finally {
+                          setActionBusyId(null);
+                        }
+                      }}
+                      className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
+                    >
+                      <Check className="w-4 h-4" aria-hidden="true" />
+                      <span>Accepter</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={actionBusyId === req.id}
+                      onClick={async () => {
+                        setActionBusyId(req.id);
+                        try {
+                          await onRefuseRequest(req.id);
+                        } finally {
+                          setActionBusyId(null);
+                        }
+                      }}
+                      className="px-4 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
+                    >
+                      <X className="w-4 h-4" aria-hidden="true" />
+                      <span>Refuser</span>
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* SECTION 3 : ATELIERS À VALIDER & GESTION DE TOUS LES ATELIERS */}
+      {section === 'ateliers' && (
+        <div className="space-y-6">
+          <section className="bg-white rounded-3xl border border-slate-200 p-6 space-y-4">
+            <h2 className="font-display text-xl font-extrabold text-slate-900">
+              🕒 Ateliers à valider ({pendingAteliers.length})
+            </h2>
+
+            {pendingAteliers.length === 0 ? (
+              <p className="text-sm text-slate-500 py-4">
+                Aucun projet en attente de validation.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {pendingAteliers.map((item) => (
+                  <div
+                    key={item.id}
+                    className="rounded-2xl border border-amber-200 bg-amber-50/30 overflow-hidden flex flex-col justify-between"
+                  >
+                    <div>
+                      <div className="aspect-[16/10] bg-slate-100 overflow-hidden">
+                        <img
+                          src={item.photo_URL}
+                          alt={item.titre}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <div className="p-4">
+                        <p className="text-xs text-slate-500">
+                          {item.prenom} {item.nom} · {item.classe} · {item.groupe}
+                        </p>
+                        <h3 className="font-display text-lg font-extrabold text-slate-900 mt-1">
+                          {item.titre}
+                        </h3>
+                        <p className="text-sm text-slate-600 mt-1">{item.description}</p>
+                      </div>
+                    </div>
+                    <div className="p-4 border-t border-amber-100 flex items-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => onPublishAtelier(item)}
+                        className="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5"
+                      >
+                        <Check className="w-4 h-4" aria-hidden="true" />
+                        <span>Publier</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteAtelier(item.id)}
+                        className="flex-1 py-2 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold inline-flex items-center justify-center gap-1.5"
+                      >
+                        <X className="w-4 h-4" aria-hidden="true" />
+                        <span>Refuser</span>
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="bg-white rounded-3xl border border-slate-200 p-6 space-y-4">
+            <h2 className="font-display text-xl font-extrabold text-slate-900">
+              🌟 Tous les ateliers publiés ({publishedAteliers.length})
+            </h2>
+
+            {publishedAteliers.length === 0 ? (
+              <p className="text-sm text-slate-500 py-2">Aucun atelier publié pour l&apos;instant.</p>
+            ) : (
+              <div className="space-y-3">
+                {publishedAteliers.map((item) => (
+                  <div
+                    key={item.id}
+                    className="rounded-2xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-4"
+                  >
+                    <div className="flex items-center gap-4 min-w-0">
+                      <img
+                        src={item.photo_URL}
+                        alt={item.titre}
+                        referrerPolicy="no-referrer"
+                        className="w-16 h-16 rounded-xl object-cover border border-slate-200 shrink-0 bg-slate-100"
+                      />
+                      <div className="min-w-0">
+                        <p className="font-bold text-slate-900 truncate">
+                          {item.projetSemaine ? '⭐ ' : ''}
+                          {item.titre}
+                        </p>
+                        <p className="text-xs text-slate-500">
+                          {item.prenom} {item.nom} · {item.classe} · {item.groupe} · ❤️ {item.likes}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onToggleProjetSemaine(item)}
+                        className={`px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap ${
+                          item.projetSemaine
+                            ? 'bg-amber-400 text-slate-950'
+                            : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200'
+                        }`}
+                      >
+                        <Star className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>
+                          {item.projetSemaine ? 'Projet semaine ⭐' : 'Élire Projet semaine'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteAtelier(item.id)}
+                        className="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Supprimer ce projet</span>
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {/* SECTION 4 : PARAMÈTRES ÉCOLE (Firestore "schools") */}
+      {section === 'settings' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+          <section className="lg:col-span-7 bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 space-y-5">
+            <div>
+              <h2 className="font-display text-xl font-extrabold text-slate-900">
+                🏫 Paramètres de mon École
+              </h2>
+              <p className="text-sm text-slate-600 mt-1">
+                Crée ton École et définis ton Code École secret (tu peux le modifier à tout moment).
+                Partage ce code avec tes élèves pour qu&apos;ils puissent s&apos;identifier.
+              </p>
+            </div>
+
+            {schoolMsg && (
+              <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-sm font-semibold text-slate-800">
+                {schoolMsg}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveSchool} className="space-y-4">
+              <div>
+                <label htmlFor="prof-school-name" className="block text-sm font-bold text-slate-700 mb-1.5">
+                  Nom de l&apos;école
+                </label>
+                <input
+                  id="prof-school-name"
+                  type="text"
+                  required
+                  value={nomEcole}
+                  onChange={(e) => setNomEcole(e.target.value)}
+                  placeholder="Ex : École Primaire Al Amal - Fès"
+                  className="w-full px-4 py-3 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-blue-500 outline-none text-sm font-semibold"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="prof-school-code" className="block text-sm font-bold text-slate-700 mb-1.5">
+                  Code École secret
+                </label>
+                <input
+                  id="prof-school-code"
+                  type="text"
+                  required
+                  value={codeEcole}
+                  onChange={(e) => setCodeEcole(e.target.value)}
+                  placeholder="Ex : ROBOTIX-FEZ-2026"
+                  className="w-full px-4 py-3 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-blue-500 outline-none font-mono uppercase tracking-wider text-sm font-bold"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={savingSchool}
+                className="px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-bold inline-flex items-center gap-2 shadow-sm"
+              >
+                <Save className="w-4 h-4" aria-hidden="true" />
+                <span>{savingSchool ? 'Sauvegarde…' : 'Enregistrer dans Firestore'}</span>
+              </button>
+            </form>
+          </section>
+
+          <aside className="lg:col-span-5 bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 flex flex-col justify-between space-y-5">
+            <div>
+              <h3 className="font-display text-lg font-extrabold text-slate-900 mb-3">
+                🚀 Guide rapide Professeur
+              </h3>
+              <ol className="space-y-3 text-sm text-slate-600">
+                <li className="flex items-start gap-2.5">
+                  <span className="font-mono font-bold text-blue-600">01.</span>
+                  <span>
+                    Enregistre ton <strong>Nom d&apos;école</strong> et ton{' '}
+                    <strong>Code École secret</strong> pour ouvrir les inscriptions élèves.
+                  </span>
+                </li>
+                <li className="flex items-start gap-2.5">
+                  <span className="font-mono font-bold text-blue-600">02.</span>
+                  <span>
+                    Valide les nouveaux élèves en un clic dans{' '}
+                    <strong>Demandes en attente</strong> : ils accèdent aussitôt à ROBOTIX.
+                  </span>
+                </li>
+                <li className="flex items-start gap-2.5">
+                  <span className="font-mono font-bold text-blue-600">03.</span>
+                  <span>
+                    Ouvre l&apos;onglet <strong>Leçons</strong> pour créer des cours (CP à 6ème),
+                    générer des résumés ou quiz avec Gemini IA en brouillon, puis publier !
+                  </span>
+                </li>
+              </ol>
+            </div>
+
+            <div className="rounded-2xl bg-blue-50 border border-blue-200 p-4">
+              <p className="text-xs font-semibold text-blue-700 mb-1">
+                Code École actuellement actif
+              </p>
+              <p className="font-mono text-lg font-extrabold text-blue-950 tracking-wider">
+                {currentSchool?.codeEcole || 'Non configuré'}
+              </p>
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* MODAL DÉTAIL ÉLÈVE */}
+      {selectedStudent && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="student-detail-title"
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+        >
+          <div className="bg-white rounded-3xl border border-slate-200 max-w-xl w-full p-6 sm:p-7 space-y-5 shadow-xl my-8">
+            <div className="flex items-start justify-between gap-4">
+              <div className="flex items-center gap-4">
+                <div className="w-14 h-14 rounded-2xl bg-blue-50 border border-blue-200 flex items-center justify-center text-4xl">
+                  {getAvatarEmoji(selectedStudent.avatar)}
+                </div>
+                <div>
+                  <h3
+                    id="student-detail-title"
+                    className="font-display text-xl font-extrabold text-slate-900"
+                  >
+                    {selectedStudent.prenom} {selectedStudent.nom}
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    {selectedStudent.classe} · {selectedStudent.groupe} ·{' '}
+                    {getRobotixLevel(selectedStudent.points).emoji}{' '}
+                    {getRobotixLevel(selectedStudent.points).nom}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="Fermer le détail"
+                onClick={() => setSelectedStudent(null)}
+                className="p-2 rounded-xl hover:bg-slate-100 text-slate-500"
+              >
+                <X className="w-5 h-5" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-3 text-center">
+              <div className="rounded-2xl bg-blue-50 p-3">
+                <p className="text-[11px] font-semibold text-blue-700">Points</p>
+                <p className="font-display text-2xl font-extrabold text-blue-700 tabular-nums">
+                  {selectedStudent.points}
+                </p>
+              </div>
+              <div className="rounded-2xl bg-amber-50 p-3">
+                <p className="text-[11px] font-semibold text-amber-800">Badges</p>
+                <p className="font-display text-2xl font-extrabold text-amber-700 tabular-nums">
+                  {selectedStudent.badges.length}
+                </p>
+              </div>
+              <div className="rounded-2xl bg-emerald-50 p-3">
+                <p className="text-[11px] font-semibold text-emerald-800">Moyenne</p>
+                <p className="font-display text-2xl font-extrabold text-emerald-700 tabular-nums">
+                  {stats.avgByStudent[selectedStudent.id] ?? 0}/20
+                </p>
+              </div>
+            </div>
+
+            <div>
+              <h4 className="text-xs font-bold text-slate-600 mb-2">Badges obtenus</h4>
+              {selectedStudent.badges.length === 0 ? (
+                <p className="text-xs text-slate-500">Aucun badge encore gagné.</p>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {selectedStudent.badges.map((bid) => {
+                    const def = BADGE_CATALOG.find((b) => b.id === bid);
+                    return (
+                      <span
+                        key={bid}
+                        className="px-2.5 py-1 rounded-lg bg-slate-100 text-xs font-bold text-slate-800"
+                      >
+                        {def ? `${def.emoji} ${def.nom}` : bid}
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div>
+              <h4 className="text-xs font-bold text-slate-600 mb-2">Historique des notes</h4>
+              {results.filter((r) => r.studentId === selectedStudent.id).length === 0 ? (
+                <p className="text-xs text-slate-500">Aucun exercice complété pour l&apos;instant.</p>
+              ) : (
+                <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                  {results
+                    .filter((r) => r.studentId === selectedStudent.id)
+                    .map((r) => (
+                      <div
+                        key={r.id}
+                        className="flex items-center justify-between text-xs p-2.5 rounded-xl bg-slate-50 border border-slate-100"
+                      >
+                        <span className="font-semibold text-slate-800 truncate pr-2">
+                          {lessons.find((l) => l.id === r.lessonId)?.titre ?? 'Leçon'} (
+                          {r.type === 'evaluation' ? 'Éval' : 'Exo'})
+                        </span>
+                        <span className="font-mono font-bold text-blue-600 shrink-0 tabular-nums">
+                          {r.score}/20 · {formatShortDate(r.date)}
+                        </span>
+                      </div>
+                    ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
