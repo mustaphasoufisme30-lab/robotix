@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowRight, BookOpen, Wrench, Trophy, Heart, Star } from 'lucide-react';
+import { ArrowRight, BookOpen, Wrench, Trophy, Heart, Star, FileText } from 'lucide-react';
 import type { ActiveTab, Atelier, Lesson, School, Student } from '../types';
 import {
   filterLessonsForStudent,
@@ -233,12 +233,21 @@ export function HomeView({
             {featuredAtelier ? (
               <div>
                 <div className="rounded-2xl overflow-hidden bg-slate-100 aspect-[16/10] mb-4 border border-slate-200">
-                  <img
-                    src={featuredAtelier.photo_URL}
-                    alt={featuredAtelier.titre}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
+                  {featuredAtelier.photo_URL ? (
+                    <img
+                      src={featuredAtelier.photo_URL}
+                      alt={featuredAtelier.titre}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <div className="w-full h-full bg-gradient-to-br from-blue-50 to-indigo-100 flex flex-col items-center justify-center p-4 text-center">
+                      <FileText className="w-10 h-10 text-blue-600 mb-1.5" aria-hidden="true" />
+                      <p className="text-xs font-bold text-slate-700 truncate max-w-full">
+                        {featuredAtelier.fichier_nom || 'Fichier du projet'}
+                      </p>
+                    </div>
+                  )}
                 </div>
                 <h3 className="font-display text-lg font-bold text-slate-900">
                   {featuredAtelier.titre}

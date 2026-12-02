@@ -96,6 +96,9 @@ export interface Result {
 export interface Atelier {
   id: string;
   photo_URL: string;
+  fichier_URL?: string;
+  fichier_nom?: string;
+  fichier_taille_ko?: number;
   titre: string;
   description: string;
   nom: string;

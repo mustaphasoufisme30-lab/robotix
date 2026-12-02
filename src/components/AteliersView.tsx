@@ -8,10 +8,13 @@ import {
   Link as LinkIcon,
   X,
   CheckCircle2,
+  FileUp,
+  FileText,
+  Download,
 } from 'lucide-react';
 import type { Atelier, NiveauClasse, Student } from '../types';
 import { CLASSES, formatShortDate } from '../utils/robotixLogic';
-import { compressImageToBase64 } from '../utils/mediaAndPdf';
+import { compressImageToBase64, readProjectFileAsDataUrl } from '../utils/mediaAndPdf';
 
 interface AteliersViewProps {
   ateliers: Atelier[];
@@ -19,6 +22,9 @@ interface AteliersViewProps {
   isProfMode: boolean;
   onCreateAtelier: (payload: {
     photo_URL: string;
+    fichier_URL?: string;
+    fichier_nom?: string;
+    fichier_taille_ko?: number;
     titre: string;
     description: string;
     student: Student;
@@ -47,6 +53,9 @@ export function AteliersView({
   const [photoDataUrl, setPhotoDataUrl] = useState('');
   const [photoUrlInput, setPhotoUrlInput] = useState('');
   const [photoSizeKb, setPhotoSizeKb] = useState<number | null>(null);
+  const [fileDataUrl, setFileDataUrl] = useState('');
+  const [fileName, setFileName] = useState('');
+  const [fileSizeKb, setFileSizeKb] = useState<number | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submittedNotice, setSubmittedNotice] = useState<string | null>(null);
@@ -70,6 +79,25 @@ export function AteliersView({
       setPhotoSizeKb(sizeKb);
     } catch (err) {
       setFormError(err instanceof Error ? err.message : "Impossible de lire l'image.");
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleProjectFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setFormError(null);
+    try {
+      const { dataUrl, fileName: loadedName, sizeKb } = await readProjectFileAsDataUrl(
+        file,
+        Boolean(photoDataUrl)
+      );
+      setFileDataUrl(dataUrl);
+      setFileName(loadedName);
+      setFileSizeKb(sizeKb);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Impossible de lire le fichier.');
     } finally {
       e.target.value = '';
     }
@@ -99,8 +127,10 @@ export function AteliersView({
       return;
     }
     const finalPhoto = photoDataUrl || photoUrlInput.trim();
-    if (!finalPhoto) {
-      setFormError('Ajoute une photo depuis ton appareil ou colle une adresse URL d’image.');
+    if (!finalPhoto && !fileDataUrl) {
+      setFormError(
+        'Ajoute une photo ou un fichier de projet (Scratch .sb3, PDF, Word…) pour continuer.'
+      );
       return;
     }
     if (!titre.trim() || !description.trim()) {
@@ -112,6 +142,9 @@ export function AteliersView({
     try {
       await onCreateAtelier({
         photo_URL: finalPhoto,
+        fichier_URL: fileDataUrl || undefined,
+        fichier_nom: fileName || undefined,
+        fichier_taille_ko: fileSizeKb ?? undefined,
         titre: titre.trim(),
         description: description.trim(),
         student: effectiveAuthor,
@@ -121,6 +154,9 @@ export function AteliersView({
       setPhotoDataUrl('');
       setPhotoUrlInput('');
       setPhotoSizeKb(null);
+      setFileDataUrl('');
+      setFileName('');
+      setFileSizeKb(null);
       setShowAddModal(false);
       setSubmittedNotice(
         '🎉 Projet envoyé ! Il apparaîtra dans la galerie dès validation dans « Ateliers à valider ».'
@@ -243,12 +279,21 @@ export function AteliersView({
               >
                 <div>
                   <div className="relative aspect-[16/10] bg-slate-100 overflow-hidden">
-                    <img
-                      src={item.photo_URL}
-                      alt={item.titre}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
-                    />
+                    {item.photo_URL ? (
+                      <img
+                        src={item.photo_URL}
+                        alt={item.titre}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="w-full h-full bg-gradient-to-br from-blue-50 to-indigo-100 flex flex-col items-center justify-center p-6 text-center">
+                        <FileText className="w-12 h-12 text-blue-600 mb-2" aria-hidden="true" />
+                        <p className="text-sm font-bold text-slate-800 truncate max-w-full">
+                          {item.fichier_nom || 'Fichier du projet'}
+                        </p>
+                      </div>
+                    )}
                     {item.projetSemaine && (
                       <div className="absolute top-3 left-3 px-3 py-1.5 rounded-xl bg-amber-400 text-slate-950 text-xs font-extrabold shadow-sm flex items-center gap-1.5">
                         <Star className="w-3.5 h-3.5 fill-slate-950" aria-hidden="true" />
@@ -268,6 +313,24 @@ export function AteliersView({
                     <p className="text-sm text-slate-600 leading-relaxed whitespace-pre-line">
                       {item.description}
                     </p>
+
+                    {item.fichier_URL && (
+                      <a
+                        href={item.fichier_URL}
+                        download={item.fichier_nom || 'projet_robotix'}
+                        className="mt-4 inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 text-xs font-bold transition-colors max-w-full"
+                      >
+                        <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span className="truncate">
+                          Télécharger : {item.fichier_nom || 'Fichier du projet'}
+                        </span>
+                        {item.fichier_taille_ko ? (
+                          <span className="font-mono text-[11px] text-blue-600/80 shrink-0">
+                            ({item.fichier_taille_ko} Ko)
+                          </span>
+                        ) : null}
+                      </a>
+                    )}
                   </div>
                 </div>
 
@@ -411,6 +474,52 @@ export function AteliersView({
                         {photoSizeKb} Ko
                       </span>
                     )}
+                  </div>
+                )}
+              </div>
+
+              {/* Upload fichier de projet (Scratch .sb3, PDF, Word, PowerPoint, ZIP…) */}
+              <div className="space-y-2">
+                <span className="block text-sm font-bold text-slate-700">
+                  📎 Fichier du projet (Scratch .sb3, PDF, Word, PowerPoint…)
+                </span>
+                <label className="flex flex-col items-center justify-center p-4 rounded-2xl border-2 border-dashed border-emerald-300 bg-emerald-50/40 hover:bg-emerald-50 cursor-pointer transition-colors text-center">
+                  <FileUp className="w-5 h-5 text-emerald-600 mb-1" aria-hidden="true" />
+                  <span className="text-sm font-bold text-emerald-700">
+                    Uploader un fichier depuis mon appareil
+                  </span>
+                  <span className="text-xs text-slate-500 mt-0.5">
+                    Scratch (.sb3), PDF, Word (.docx), PowerPoint, ZIP… (≤ {photoDataUrl ? '480' : '650'} Ko)
+                  </span>
+                  <input
+                    id="atelier-project-file"
+                    type="file"
+                    onChange={handleProjectFileUpload}
+                    className="sr-only"
+                  />
+                </label>
+
+                {fileDataUrl && (
+                  <div className="flex items-center justify-between gap-3 rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 text-xs">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <FileText className="w-4 h-4 text-emerald-600 shrink-0" aria-hidden="true" />
+                      <span className="font-bold text-slate-800 truncate">{fileName}</span>
+                      {fileSizeKb !== null && (
+                        <span className="font-mono text-slate-500 shrink-0">({fileSizeKb} Ko)</span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      aria-label="Retirer le fichier joint"
+                      onClick={() => {
+                        setFileDataUrl('');
+                        setFileName('');
+                        setFileSizeKb(null);
+                      }}
+                      className="p-1 rounded-lg hover:bg-emerald-100 text-slate-600 shrink-0"
+                    >
+                      <X className="w-4 h-4" aria-hidden="true" />
+                    </button>
                   </div>
                 )}
               </div>

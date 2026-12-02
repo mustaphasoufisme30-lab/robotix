@@ -13,6 +13,7 @@ import {
   isLessonVisibleForStudent,
   mergeStudentBadges,
   normalizeQuestionPointsTo20,
+  validateProjectFileSize,
   verifySchoolCode,
 } from './robotixLogic';
 import type {
@@ -419,4 +420,22 @@ test('filterResultsForProf filters evaluation and exercise results by classe, gr
     ['r3']
   );
   assert.deepEqual(filterResultsForProf(results, students, 'CE2', 'Groupe A'), []);
+});
+
+test('validateProjectFileSize enforces Firestore document size limits with and without photo', () => {
+  const okWithPhoto = validateProjectFileSize(300 * 1024, true);
+  assert.equal(okWithPhoto.ok, true);
+  assert.equal(okWithPhoto.maxKb, 480);
+
+  const tooBigWithPhoto = validateProjectFileSize(520 * 1024, true);
+  assert.equal(tooBigWithPhoto.ok, false);
+  assert.ok(tooBigWithPhoto.error?.includes('480 Ko'));
+
+  const okWithoutPhoto = validateProjectFileSize(600 * 1024, false);
+  assert.equal(okWithoutPhoto.ok, true);
+  assert.equal(okWithoutPhoto.maxKb, 650);
+
+  const tooBigWithoutPhoto = validateProjectFileSize(700 * 1024, false);
+  assert.equal(tooBigWithoutPhoto.ok, false);
+  assert.ok(tooBigWithoutPhoto.error?.includes('650 Ko'));
 });

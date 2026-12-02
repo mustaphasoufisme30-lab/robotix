@@ -233,6 +233,10 @@ export function useRobotixData() {
           return {
             id: d.id,
             photo_URL: String(data.photo_URL ?? ''),
+            fichier_URL: typeof data.fichier_URL === 'string' ? data.fichier_URL : '',
+            fichier_nom: typeof data.fichier_nom === 'string' ? data.fichier_nom : '',
+            fichier_taille_ko:
+              typeof data.fichier_taille_ko === 'number' ? data.fichier_taille_ko : undefined,
             titre: String(data.titre ?? ''),
             description: String(data.description ?? ''),
             nom: String(data.nom ?? ''),
@@ -487,6 +491,9 @@ export function useRobotixData() {
   const createAtelier = useCallback(
     async (payload: {
       photo_URL: string;
+      fichier_URL?: string;
+      fichier_nom?: string;
+      fichier_taille_ko?: number;
       titre: string;
       description: string;
       student: Student;
@@ -494,6 +501,9 @@ export function useRobotixData() {
       try {
         await addDoc(collection(db, 'ateliers'), {
           photo_URL: payload.photo_URL,
+          fichier_URL: payload.fichier_URL ?? '',
+          fichier_nom: payload.fichier_nom ?? '',
+          fichier_taille_ko: payload.fichier_taille_ko ?? 0,
           titre: payload.titre.trim(),
           description: payload.description.trim(),
           nom: payload.student.nom,

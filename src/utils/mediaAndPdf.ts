@@ -1,6 +1,6 @@
 import { jsPDF } from 'jspdf';
 import type { ExerciseQuestion, NiveauClasse, Student } from '../types';
-import { isAnswerCorrect } from './robotixLogic';
+import { isAnswerCorrect, validateProjectFileSize } from './robotixLogic';
 
 /**
  * Compresse une image côté navigateur en base64 JPEG (adapté à la limite 1 Mo de Firestore, sans Firebase Storage).
@@ -78,6 +78,32 @@ export function readSmallPdfAsDataUrl(file: File): Promise<{ dataUrl: string; si
       resolve({
         dataUrl: String(reader.result),
         sizeKb,
+      });
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+/**
+ * Lit un fichier de projet élève (Scratch .sb3, PDF, Word, PowerPoint, ZIP, etc.) en base64 Data URL pour Firestore.
+ */
+export function readProjectFileAsDataUrl(
+  file: File,
+  hasBase64Photo: boolean
+): Promise<{ dataUrl: string; fileName: string; sizeKb: number }> {
+  return new Promise((resolve, reject) => {
+    const check = validateProjectFileSize(file.size, hasBase64Photo);
+    if (!check.ok) {
+      reject(new Error(check.error || 'Fichier trop volumineux pour Firestore.'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Impossible de lire le fichier sélectionné.'));
+    reader.onload = () => {
+      resolve({
+        dataUrl: String(reader.result),
+        fileName: file.name,
+        sizeKb: check.sizeKb,
       });
     };
     reader.readAsDataURL(file);

@@ -510,6 +510,23 @@ export function formatShortDate(isoDate?: string): string {
   });
 }
 
+export function validateProjectFileSize(
+  sizeBytes: number,
+  hasBase64Photo: boolean
+): { ok: boolean; sizeKb: number; maxKb: number; error?: string } {
+  const sizeKb = Math.max(1, Math.round(sizeBytes / 1024));
+  const maxKb = hasBase64Photo ? 480 : 650;
+  if (sizeBytes > maxKb * 1024) {
+    return {
+      ok: false,
+      sizeKb,
+      maxKb,
+      error: `Ce fichier pèse ${sizeKb} Ko (limite Firestore gratuite : ${maxKb} Ko). Choisis un fichier plus léger !`,
+    };
+  }
+  return { ok: true, sizeKb, maxKb };
+}
+
 export function generateUid(prefix = 'id'): string {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 }
