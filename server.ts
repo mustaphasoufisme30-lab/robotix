@@ -189,7 +189,7 @@ Si un bloc n'est pas demandé, laisse une chaîne vide "" pour resumeText ou un 
 
   app.post('/api/ai/generate-quiz', async (req, res) => {
     try {
-      const { titre, niveau, type, nombreQuestions, difficulte } = req.body as {
+      const { titre, niveau, nombreQuestions } = req.body as {
         titre?: string;
         niveau?: string;
         type?: 'exercice' | 'evaluation';
@@ -198,21 +198,12 @@ Si un bloc n'est pas demandé, laisse une chaîne vide "" pour resumeText ou un 
       };
 
       const count = nombreQuestions === 10 ? 10 : 5;
-      const pointsPerQ = 20 / count;
+      const cleanTitre = (titre ?? '').trim() || 'Scratch : Découverte';
+      const cleanNiveau = (niveau ?? '').trim() || 'CE2';
       const ai = getAiClient();
 
-      const prompt = `Tu es un enseignant de robotique et Scratch dans une école primaire au Maroc (ROBOTIX).
-Génère ${type === 'evaluation' ? "une ÉVALUATION notée sur 20" : "une série d'EXERCICES ludiques notés sur 20"} pour la leçon suivante :
-- Titre de la leçon : "${titre || 'Scratch : Découverte'}"
-- Niveau : ${niveau || 'CE2'} (CP à 6ème)
-- Nombre exact de questions : ${count}
-- Difficulté : ${difficulte || 'Moyen'}
-
-Règles strictes :
-- Langage français très clair, bienveillant, adapté à l'âge d'un enfant de ${niveau || 'CE2'}.
-- Utilise un mélange amusant de types : "QCM" (3 ou 4 choix courts), "Vrai/Faux" (choix: ["Vrai", "Faux"]), et "Compléter" (choix: [], réponse en 1 ou 2 mots simples).
-- Chaque question vaut ${pointsPerQ} points pour un total exact de 20 points.
-- Ajoute pour chaque question une explication courte, positive et claire avec un emoji.`;
+      // Prompt exact demandé pour la génération d'exercices avec Gemini
+      const prompt = `Tu es un prof d'informatique au Maroc. Crée un exercice de ${count} questions sur la leçon : ${cleanTitre}, Niveau : ${cleanNiveau}. Réponds UNIQUEMENT en JSON valide, sans texte avant, sans texte après, sans \`\`\`json. Format exact : {"questions": [{"question": "...", "options": ["A","B","C","D"], "bonneReponse": 0, "explication": "..."}]}`;
 
       const response = await ai.models.generateContent({
         model: MODEL_NAME,
@@ -224,7 +215,19 @@ Règles strictes :
             properties: {
               questions: {
                 type: Type.ARRAY,
-                items: questionSchema,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    question: { type: Type.STRING },
+                    options: {
+                      type: Type.ARRAY,
+                      items: { type: Type.STRING },
+                    },
+                    bonneReponse: { type: Type.INTEGER },
+                    explication: { type: Type.STRING },
+                  },
+                  required: ['question', 'options', 'bonneReponse', 'explication'],
+                },
               },
             },
             required: ['questions'],
@@ -232,10 +235,44 @@ Règles strictes :
         },
       });
 
-      const parsed = parseJsonSafe<{ questions: unknown[] }>(response.text, { questions: [] });
-      res.json(parsed);
+      const rawText = (response.text ?? '').trim();
+      const cleaned = rawText
+        .replace(/^```json\s*/i, '')
+        .replace(/^```\s*/i, '')
+        .replace(/```$/i, '')
+        .trim();
+
+      if (!cleaned.startsWith('{') && !cleaned.startsWith('[')) {
+        res.status(502).json({
+          error: `Gemini a renvoyé du texte, pas du JSON. Réponse reçue : ${rawText.slice(0, 300)}`,
+        });
+        return;
+      }
+
+      let parsed: { questions?: unknown[] };
+      try {
+        parsed = JSON.parse(cleaned) as { questions?: unknown[] };
+      } catch {
+        res.status(502).json({
+          error: `Gemini a renvoyé du texte, pas du JSON. Réponse reçue : ${rawText.slice(0, 300)}`,
+        });
+        return;
+      }
+
+      const questions = Array.isArray(parsed?.questions) ? parsed.questions : [];
+      if (questions.length === 0) {
+        res.status(502).json({
+          error: 'Gemini n’a renvoyé aucune question exploitable.',
+        });
+        return;
+      }
+
+      res.json({ questions });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Erreur lors de la génération des questions.';
+      const message =
+        error instanceof Error
+          ? error.message
+          : 'Erreur lors de la génération des questions.';
       console.error('Error in /api/ai/generate-quiz:', message);
       res.status(500).json({ error: message });
     }

@@ -823,3 +823,210 @@ export function getParentScopedChildData(params: {
   };
 }
 
+export type SafeGeminiParseResult =
+  | { ok: true; data: Record<string, unknown> | unknown[] }
+  | { ok: false; error: string };
+
+/**
+ * Lit et valide de façon sécurisée une réponse texte venant de l'API Gemini.
+ * Ne appelle JAMAIS JSON.parse si la réponse HTTP échoue ou ne commence pas par '{' ou '['.
+ */
+export function parseSafeGeminiResponse(
+  status: number,
+  ok: boolean,
+  rawText: string
+): SafeGeminiParseResult {
+  const safeText = typeof rawText === 'string' ? rawText : '';
+  if (!ok) {
+    return {
+      ok: false,
+      error: `Erreur Gemini : ${status} - ${safeText.slice(0, 200)}`,
+    };
+  }
+
+  const trimmed = safeText.trim();
+  if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) {
+    return {
+      ok: false,
+      error: `Gemini a renvoyé du texte, pas du JSON. Réponse reçue : ${safeText.slice(0, 300)}`,
+    };
+  }
+
+  try {
+    const parsed = JSON.parse(trimmed) as Record<string, unknown> | unknown[];
+    return { ok: true, data: parsed };
+  } catch {
+    return {
+      ok: false,
+      error: `Gemini a renvoyé du texte, pas du JSON. Réponse reçue : ${safeText.slice(0, 300)}`,
+    };
+  }
+}
+
+/**
+ * Convertit les questions renvoyées par Gemini (format {"question","options","bonneReponse":0,"explication"}
+ * ou format étendu avec "choix"/"type") en ExerciseQuestion[] normalisées sur 20 points.
+ */
+export function mapGeminiQuestionsToExerciseQuestions(
+  rawQuestions: unknown[]
+): ExerciseQuestion[] {
+  if (!Array.isArray(rawQuestions) || rawQuestions.length === 0) {
+    return [];
+  }
+
+  const mapped: ExerciseQuestion[] = [];
+
+  for (const item of rawQuestions) {
+    if (!item || typeof item !== 'object') continue;
+    const q = item as Record<string, unknown>;
+    const questionText = String(q.question ?? '').trim();
+    if (!questionText) continue;
+
+    const rawOptions = Array.isArray(q.options)
+      ? q.options
+      : Array.isArray(q.choix)
+        ? q.choix
+        : [];
+    const choix = rawOptions
+      .map((opt) => String(opt ?? '').trim())
+      .filter((opt) => opt.length > 0);
+
+    const rawType = q.type;
+    const type: ExerciseQuestion['type'] =
+      rawType === 'Vrai/Faux' || rawType === 'Compléter' ? rawType : 'QCM';
+
+    let bonneReponse = '';
+    if (typeof q.bonneReponse === 'number' && Number.isFinite(q.bonneReponse)) {
+      const idx = Math.floor(q.bonneReponse);
+      bonneReponse =
+        idx >= 0 && idx < choix.length ? choix[idx] : (choix[0] ?? '');
+    } else if (typeof q.bonneReponse === 'string') {
+      const trimmedAnswer = q.bonneReponse.trim();
+      const asIndex = Number(trimmedAnswer);
+      if (
+        trimmedAnswer !== '' &&
+        Number.isInteger(asIndex) &&
+        choix.length > 0 &&
+        asIndex >= 0 &&
+        asIndex < choix.length &&
+        !choix.includes(trimmedAnswer)
+      ) {
+        bonneReponse = choix[asIndex];
+      } else {
+        bonneReponse = trimmedAnswer || (choix[0] ?? '');
+      }
+    } else {
+      bonneReponse = choix[0] ?? '';
+    }
+
+    if (type === 'QCM' && choix.length > 0 && !choix.includes(bonneReponse)) {
+      bonneReponse = choix[0];
+    }
+
+    const explication =
+      String(q.explication ?? '').trim() ||
+      `La bonne réponse est « ${bonneReponse} » !`;
+
+    const rawPoints = Number(q.points);
+    mapped.push({
+      id: generateUid('q'),
+      question: questionText,
+      type,
+      choix: type === 'Vrai/Faux' && choix.length === 0 ? ['Vrai', 'Faux'] : choix,
+      bonneReponse,
+      explication,
+      points: Number.isFinite(rawPoints) && rawPoints > 0 ? rawPoints : 4,
+    });
+  }
+
+  return normalizeQuestionPointsTo20(mapped);
+}
+
+/**
+ * Génère 5 questions simples hors-ligne (Mode Secours) basées sur le titre de la leçon et le niveau,
+ * afin que le Prof ne soit jamais bloqué si Gemini échoue.
+ */
+export function buildOfflineFallbackQuestions(
+  titre: string,
+  niveau: NiveauClasse
+): ExerciseQuestion[] {
+  const cleanTitre = (titre ?? '').trim() || 'Informatique et Scratch';
+  const cleanNiveau = niveau || 'CE2';
+
+  const fallback: ExerciseQuestion[] = [
+    {
+      id: generateUid('q'),
+      question: `Dans la leçon « ${cleanTitre} » (${cleanNiveau}), par quel bloc démarre-t-on généralement un programme Scratch ?`,
+      type: 'QCM',
+      choix: [
+        'Quand le drapeau vert est cliqué',
+        'Arrêter tout',
+        'Supprimer le lutin',
+        'Fermer le navigateur',
+      ],
+      bonneReponse: 'Quand le drapeau vert est cliqué',
+      explication:
+        'Le bloc « Quand le drapeau vert est cliqué » lance le programme dans Scratch !',
+      points: 4,
+    },
+    {
+      id: generateUid('q'),
+      question: `Pour réussir un exercice sur « ${cleanTitre} », quelle est la bonne méthode ?`,
+      type: 'QCM',
+      choix: [
+        'Lire la consigne puis tester étape par étape',
+        'Cliquer au hasard sans lire',
+        'Effacer tout le travail dès la première erreur',
+        'Ne jamais tester son programme',
+      ],
+      bonneReponse: 'Lire la consigne puis tester étape par étape',
+      explication:
+        'En informatique, on réfléchit par étapes et on teste régulièrement pour corriger ses erreurs.',
+      points: 4,
+    },
+    {
+      id: generateUid('q'),
+      question: `Dans un programme étudié en ${cleanNiveau} (« ${cleanTitre} »), qu'est-ce qu'une suite d'instructions dans l'ordre ?`,
+      type: 'QCM',
+      choix: ['Un algorithme', 'Un clavier', 'Un écran', 'Une imprimante'],
+      bonneReponse: 'Un algorithme',
+      explication:
+        'Un algorithme est une suite ordonnée d’instructions permettant de résoudre un problème.',
+      points: 4,
+    },
+    {
+      id: generateUid('q'),
+      question: `Dans Scratch, à quoi sert un bloc de répétition (« Répéter 10 fois ») lors de la leçon « ${cleanTitre} » ?`,
+      type: 'QCM',
+      choix: [
+        'À répéter automatiquement une action plusieurs fois',
+        'À éteindre l’ordinateur',
+        'À changer la couleur de l’écran uniquement',
+        'À effacer tous les blocs',
+      ],
+      bonneReponse: 'À répéter automatiquement une action plusieurs fois',
+      explication:
+        'Une boucle évite de recopier les mêmes blocs et rend le programme plus propre !',
+      points: 4,
+    },
+    {
+      id: generateUid('q'),
+      question: `Quand ton programme sur « ${cleanTitre} » ne fait pas ce que tu veux, que dois-tu faire ?`,
+      type: 'QCM',
+      choix: [
+        'Vérifier chaque bloc et corriger le bug',
+        'Abandonner immédiatement',
+        'Fermer l’application sans sauvegarder',
+        'Débrancher la souris',
+      ],
+      bonneReponse: 'Vérifier chaque bloc et corriger le bug',
+      explication:
+        'Corriger une erreur (déboguer) fait partie du travail de tout vrai roboticien !',
+      points: 4,
+    },
+  ];
+
+  return normalizeQuestionPointsTo20(fallback);
+}
+
+

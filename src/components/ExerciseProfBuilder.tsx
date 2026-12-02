@@ -28,9 +28,12 @@ import type {
 import {
   CLASSES,
   TARGET_GROUPES,
+  buildOfflineFallbackQuestions,
   formatTargetGroupLabel,
   generateUid,
+  mapGeminiQuestionsToExerciseQuestions,
   normalizeQuestionPointsTo20,
+  parseSafeGeminiResponse,
 } from '../utils/robotixLogic';
 import {
   compressImageToBase64,
@@ -116,6 +119,8 @@ export function ExerciseProfBuilder({
   const [aiDifficulty, setAiDifficulty] = useState<'Facile' | 'Moyen' | 'Difficile'>('Moyen');
   const [generating, setGenerating] = useState(false);
   const [regenId, setRegenId] = useState<string | null>(null);
+  const [geminiFailCount, setGeminiFailCount] = useState(0);
+  const [lastErrorFromAi, setLastErrorFromAi] = useState(false);
 
   // Formulaire ajout manuel d'une question
   const [newQText, setNewQText] = useState('');
@@ -283,10 +288,10 @@ export function ExerciseProfBuilder({
     setSuccessMsg('Question ajoutée au brouillon ! Pense à sauvegarder ou publier.');
   };
 
-  const handleGenerateAiQuiz = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const runGenerateAiQuiz = async () => {
     setErrorMsg(null);
     setSuccessMsg(null);
+    setLastErrorFromAi(false);
     setGenerating(true);
 
     try {
@@ -301,29 +306,34 @@ export function ExerciseProfBuilder({
           difficulte: aiDifficulty,
         }),
       });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.error || 'Erreur lors de la génération par Gemini.');
+
+      const text = await response.text();
+      const parsedResult = parseSafeGeminiResponse(response.status, response.ok, text);
+      if (!parsedResult.ok) {
+        setGeminiFailCount((prev) => prev + 1);
+        setLastErrorFromAi(true);
+        setErrorMsg(parsedResult.error);
+        return;
       }
 
-      const rawList = Array.isArray(data.questions) ? data.questions : [];
-      if (rawList.length === 0) {
-        throw new Error('Aucune question générée par Gemini. Réessaie.');
+      const payload = parsedResult.data;
+      const rawList =
+        !Array.isArray(payload) && Array.isArray(payload.questions)
+          ? payload.questions
+          : Array.isArray(payload)
+            ? payload
+            : [];
+
+      const formatted = mapGeminiQuestionsToExerciseQuestions(rawList);
+      if (formatted.length === 0) {
+        setGeminiFailCount((prev) => prev + 1);
+        setLastErrorFromAi(true);
+        setErrorMsg('Aucune question valide générée par Gemini. Réessaie ou utilise le Mode Secours.');
+        return;
       }
 
-      const formatted: ExerciseQuestion[] = normalizeQuestionPointsTo20(
-        rawList.map((q: Partial<ExerciseQuestion>) => ({
-          id: generateUid('q'),
-          question: String(q.question ?? ''),
-          type:
-            q.type === 'Vrai/Faux' || q.type === 'Compléter' ? q.type : 'QCM',
-          choix: Array.isArray(q.choix) ? q.choix.map(String) : [],
-          bonneReponse: String(q.bonneReponse ?? ''),
-          explication: String(q.explication ?? ''),
-          points: Number(q.points ?? 20 / rawList.length),
-        }))
-      );
-
+      setGeminiFailCount(0);
+      setLastErrorFromAi(false);
       setQuestions(formatted);
       await onSaveExercise(lesson.id, type, formatted, 'brouillon', {
         codeEcole: lesson.codeEcole || school?.codeEcole || '',
@@ -335,11 +345,56 @@ export function ExerciseProfBuilder({
         fichier_type: existingExercise?.fichier_type ?? '',
       });
       setMode('manual');
+      setSuccessMsg('Brouillon généré avec succès !');
+    } catch (err) {
+      setGeminiFailCount((prev) => prev + 1);
+      setLastErrorFromAi(true);
+      setErrorMsg(
+        err instanceof Error
+          ? `Erreur Gemini : ${err.message}`
+          : 'Erreur inattendue lors de la génération avec Gemini.'
+      );
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const handleGenerateAiQuiz = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await runGenerateAiQuiz();
+  };
+
+  const handleGenerateOfflineFallback = async () => {
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    setGenerating(true);
+    try {
+      const fallbackQuestions = buildOfflineFallbackQuestions(
+        aiTitle || lesson.titre,
+        aiNiveau || targetClasse
+      );
+      setQuestions(fallbackQuestions);
+      await onSaveExercise(lesson.id, type, fallbackQuestions, 'brouillon', {
+        codeEcole: lesson.codeEcole || school?.codeEcole || '',
+        classe: targetClasse,
+        groupe: targetGroupe,
+        titre: lesson.titre,
+        fichier_URL: existingExercise?.fichier_URL ?? '',
+        fichier_nom: existingExercise?.fichier_nom ?? '',
+        fichier_type: existingExercise?.fichier_type ?? '',
+      });
+      setLastErrorFromAi(false);
+      setGeminiFailCount(0);
+      setMode('manual');
       setSuccessMsg(
-        `✨ ${formatted.length} questions générées en Mode Brouillon (Total /20) ! Modifie ou régénère si besoin, puis clique sur « Publier ».`
+        'Brouillon généré avec succès ! (Mode Secours hors-ligne — 5 questions prêtes à modifier)'
       );
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Erreur inattendue.');
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : "Impossible d'enregistrer le brouillon en Mode Secours."
+      );
     } finally {
       setGenerating(false);
     }
@@ -348,6 +403,7 @@ export function ExerciseProfBuilder({
   const handleRegenerateSingleQuestion = async (target: ExerciseQuestion) => {
     setRegenId(target.id);
     setErrorMsg(null);
+    setLastErrorFromAi(false);
     try {
       const response = await fetch('/api/ai/regenerate-question', {
         method: 'POST',
@@ -360,11 +416,14 @@ export function ExerciseProfBuilder({
           points: target.points,
         }),
       });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.error || 'Erreur lors de la régénération.');
+      const text = await response.text();
+      const parsedResult = parseSafeGeminiResponse(response.status, response.ok, text);
+      if (!parsedResult.ok) {
+        setErrorMsg(parsedResult.error);
+        return;
       }
-      const fresh = data.question as Partial<ExerciseQuestion>;
+      const data = parsedResult.data as { question?: Partial<ExerciseQuestion> };
+      const fresh = (data.question ?? {}) as Partial<ExerciseQuestion>;
       setQuestions((prev) =>
         prev.map((q) =>
           q.id === target.id
@@ -673,13 +732,55 @@ export function ExerciseProfBuilder({
       )}
 
       {errorMsg && (
-        <div role="alert" className="rounded-xl bg-rose-50 border border-rose-200 p-3.5 text-sm font-medium text-rose-700">
-          ⚠️ {errorMsg}
+        <div
+          role="alert"
+          className="rounded-2xl bg-rose-50 border border-rose-300 p-4 space-y-3 text-sm text-rose-800"
+        >
+          <p className="font-semibold break-words">⚠️ {errorMsg}</p>
+          {(lastErrorFromAi || mode === 'ai') && (
+            <div className="space-y-2.5 pt-1">
+              {geminiFailCount >= 2 && (
+                <p className="text-xs font-bold text-amber-900 bg-amber-100 border border-amber-300 rounded-xl px-3 py-2">
+                  Gemini a échoué {geminiFailCount} fois. Utilise le bouton « Générer sans Gemini
+                  (Mode Secours) » pour créer immédiatement 5 questions simples en brouillon.
+                </p>
+              )}
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  disabled={generating}
+                  onClick={runGenerateAiQuiz}
+                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${generating ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                  <span>Réessayer la génération</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={generating}
+                  onClick={handleGenerateOfflineFallback}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-colors disabled:opacity-60 ${
+                    geminiFailCount >= 2
+                      ? 'bg-amber-500 hover:bg-amber-600 text-slate-950 shadow-sm'
+                      : 'bg-white hover:bg-amber-50 text-amber-900 border border-amber-300'
+                  }`}
+                >
+                  <span>🛠️ Générer sans Gemini (Mode Secours)</span>
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
       {successMsg && (
-        <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3.5 text-sm font-medium text-emerald-800">
-          {successMsg}
+        <div
+          role="status"
+          className="rounded-xl bg-emerald-50 border border-emerald-300 p-3.5 text-sm font-bold text-emerald-800"
+        >
+          ✅ {successMsg}
         </div>
       )}
 
@@ -808,7 +909,7 @@ export function ExerciseProfBuilder({
               <Sparkles className="w-4 h-4" aria-hidden="true" />
             )}
             <span>
-              {generating ? 'Création du brouillon…' : 'Générer en Mode Brouillon'}
+              {generating ? 'Génération en cours...' : 'Générer en Mode Brouillon'}
             </span>
           </button>
         </form>

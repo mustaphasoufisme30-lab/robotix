@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   AVATARS,
+  buildOfflineFallbackQuestions,
   buildParentShareMessage,
   buildTurboWarpEmbedUrl,
   computeDashboardStats,
@@ -18,12 +19,14 @@ import {
   getRobotixLevel,
   isExerciseVisibleForStudent,
   isLessonVisibleForStudent,
+  mapGeminiQuestionsToExerciseQuestions,
   mergeStudentBadges,
   normaliserClasse,
   normaliserCodeEcole,
   normaliserGroupe,
   normalizeQuestionPointsTo20,
   normalizeScratchProjectUrl,
+  parseSafeGeminiResponse,
   SCRATCH_EDITOR_EMBED_URL,
   validateProfCodeChange,
   validateProjectFileSize,
@@ -840,3 +843,79 @@ test('normaliserClasse, normaliserCodeEcole, and filterScratchExercisesForStuden
   };
   assert.deepEqual(filterScratchExercisesForStudent(exercises, eleveSansEcole), []);
 });
+
+test('parseSafeGeminiResponse handles non-OK HTTP HTML errors and plain-text 200 responses without JSON.parse crashes', () => {
+  const htmlError = parseSafeGeminiResponse(
+    500,
+    false,
+    'The page could not be found or an internal server error occurred.'
+  );
+  assert.equal(htmlError.ok, false);
+  if (!htmlError.ok) {
+    assert.ok(htmlError.error.startsWith('Erreur Gemini : 500 - The page could not be found'));
+  }
+
+  const plainText200 = parseSafeGeminiResponse(
+    200,
+    true,
+    'The page is temporarily unavailable please try again later'
+  );
+  assert.equal(plainText200.ok, false);
+  if (!plainText200.ok) {
+    assert.ok(
+      plainText200.error.startsWith(
+        'Gemini a renvoyé du texte, pas du JSON. Réponse reçue : The page is temporarily unavailable'
+      )
+    );
+  }
+
+  const validJson = parseSafeGeminiResponse(
+    200,
+    true,
+    '{"questions":[{"question":"Test ?","options":["A","B","C","D"],"bonneReponse":1,"explication":"Bravo"}]}'
+  );
+  assert.equal(validJson.ok, true);
+  if (validJson.ok && !Array.isArray(validJson.data)) {
+    assert.ok(Array.isArray(validJson.data.questions));
+  }
+});
+
+test('mapGeminiQuestionsToExerciseQuestions converts exact Gemini index format and balances points to 20', () => {
+  const mapped = mapGeminiQuestionsToExerciseQuestions([
+    {
+      question: 'Quel bloc démarre Scratch ?',
+      options: ['Drapeau vert', 'Carré rouge', 'Rond bleu', 'Triangle'],
+      bonneReponse: 0,
+      explication: 'Le drapeau vert démarre le script.',
+    },
+    {
+      question: 'Quel bloc fait bouger le lutin ?',
+      options: ['Attendre', 'Avancer de 10 pas', 'Dire bonjour', 'Jouer un son'],
+      bonneReponse: 1,
+      explication: 'Avancer de 10 pas déplace le lutin.',
+    },
+  ]);
+
+  assert.equal(mapped.length, 2);
+  assert.equal(mapped[0].bonneReponse, 'Drapeau vert');
+  assert.equal(mapped[1].bonneReponse, 'Avancer de 10 pas');
+  assert.deepEqual(mapped[0].choix, ['Drapeau vert', 'Carré rouge', 'Rond bleu', 'Triangle']);
+  const total = mapped.reduce((acc, q) => acc + q.points, 0);
+  assert.equal(total, 20);
+});
+
+test('buildOfflineFallbackQuestions produces 5 ready-to-edit QCM questions totaling 20 points', () => {
+  const fallback = buildOfflineFallbackQuestions('Les boucles en Scratch', '6ème');
+  assert.equal(fallback.length, 5);
+  assert.equal(
+    fallback.reduce((acc, q) => acc + q.points, 0),
+    20
+  );
+  for (const q of fallback) {
+    assert.equal(q.type, 'QCM');
+    assert.equal(q.choix.length, 4);
+    assert.ok(q.choix.includes(q.bonneReponse));
+    assert.ok(q.question.includes('Les boucles en Scratch'));
+  }
+});
+
