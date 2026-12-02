@@ -13,6 +13,7 @@ export interface School {
   id: string;
   nomEcole: string;
   codeEcole: string;
+  codeProf?: string;
 }
 
 export interface StudentRequest {

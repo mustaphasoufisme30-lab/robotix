@@ -612,3 +612,29 @@ export function filterScratchProjectsForProf(
     return true;
   });
 }
+
+export function validateProfCodeChange(params: {
+  currentInput: string;
+  expectedCode: string;
+  newCode: string;
+  confirmCode: string;
+}): { ok: boolean; nextCode?: string; error?: string } {
+  const current = params.currentInput.trim();
+  const expected = (params.expectedCode || '1234').trim();
+  const next = params.newCode.trim();
+  const confirm = params.confirmCode.trim();
+
+  if (current !== expected) {
+    return { ok: false, error: 'Le code Professeur actuel est incorrect.' };
+  }
+  if (next.length < 4) {
+    return {
+      ok: false,
+      error: 'Le nouveau code doit contenir au moins 4 caractères ou chiffres.',
+    };
+  }
+  if (next !== confirm) {
+    return { ok: false, error: 'La confirmation ne correspond pas au nouveau code.' };
+  }
+  return { ok: true, nextCode: next };
+}

@@ -19,6 +19,7 @@ import {
   normalizeQuestionPointsTo20,
   normalizeScratchProjectUrl,
   SCRATCH_EDITOR_EMBED_URL,
+  validateProfCodeChange,
   validateProjectFileSize,
   verifySchoolCode,
 } from './robotixLogic';
@@ -569,4 +570,42 @@ test('filterScratchExercisesForStudent and filterScratchProjectsForProf isolate 
     filterScratchProjectsForProf(projects, 'ROBOTIX_2026', 'CE2').map((p) => p.id),
     ['p1']
   );
+});
+
+test('validateProfCodeChange verifies current code, minimum length, and confirmation', () => {
+  assert.equal(
+    validateProfCodeChange({
+      currentInput: '0000',
+      expectedCode: '1234',
+      newCode: '5678',
+      confirmCode: '5678',
+    }).ok,
+    false
+  );
+  assert.equal(
+    validateProfCodeChange({
+      currentInput: '1234',
+      expectedCode: '1234',
+      newCode: '12',
+      confirmCode: '12',
+    }).ok,
+    false
+  );
+  assert.equal(
+    validateProfCodeChange({
+      currentInput: '1234',
+      expectedCode: '1234',
+      newCode: '5678',
+      confirmCode: '9999',
+    }).ok,
+    false
+  );
+  const valid = validateProfCodeChange({
+    currentInput: ' 1234 ',
+    expectedCode: '1234',
+    newCode: ' 2026 ',
+    confirmCode: '2026',
+  });
+  assert.equal(valid.ok, true);
+  assert.equal(valid.nextCode, '2026');
 });

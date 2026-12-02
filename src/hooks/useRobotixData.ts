@@ -96,6 +96,10 @@ export function useRobotixData() {
             id: d.id,
             nomEcole: String(d.data().nomEcole ?? ''),
             codeEcole: String(d.data().codeEcole ?? ''),
+            codeProf:
+              typeof d.data().codeProf === 'string' && d.data().codeProf.trim()
+                ? d.data().codeProf.trim()
+                : undefined,
           }))
         );
         setLoadedFlags((prev) => ({ ...prev, schools: true }));
@@ -353,10 +357,30 @@ export function useRobotixData() {
   const saveSchool = useCallback(async (nomEcole: string, codeEcole: string, existingId?: string) => {
     const id = existingId || 'ecole_principale';
     try {
-      await setDoc(doc(db, 'schools', id), {
-        nomEcole: nomEcole.trim(),
-        codeEcole: codeEcole.trim().toUpperCase(),
-      });
+      await setDoc(
+        doc(db, 'schools', id),
+        {
+          nomEcole: nomEcole.trim(),
+          codeEcole: codeEcole.trim().toUpperCase(),
+        },
+        { merge: true }
+      );
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, `schools/${id}`);
+      throw error;
+    }
+  }, []);
+
+  const saveProfCode = useCallback(async (newCode: string, existingSchool?: School | null) => {
+    const id = existingSchool?.id || 'ecole_principale';
+    try {
+      await setDoc(
+        doc(db, 'schools', id),
+        {
+          codeProf: newCode.trim(),
+        },
+        { merge: true }
+      );
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, `schools/${id}`);
       throw error;
@@ -808,6 +832,7 @@ export function useRobotixData() {
     loading,
     firestoreWarning,
     saveSchool,
+    saveProfCode,
     createStudentRequest,
     acceptStudentRequest,
     refuseStudentRequest,

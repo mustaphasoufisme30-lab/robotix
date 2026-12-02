@@ -39,6 +39,7 @@ export default function App() {
   const pendingRequest =
     data.requests.find((r) => r.id === pendingRequestId) ?? null;
   const primarySchool = data.schools[0] ?? null;
+  const activeProfCode = primarySchool?.codeProf?.trim() || '1234';
 
   // Synchronisation temps réel : dès que le Prof accepte la demande dans Firestore,
   // l'élève apparaît dans `students` avec le même ID et entre immédiatement !
@@ -140,8 +141,10 @@ export default function App() {
         />
         {showPinModal && (
           <ProfPinModal
+            currentCode={activeProfCode}
             onSuccess={handleUnlockProf}
             onClose={() => setShowPinModal(false)}
+            onChangeProfCode={(newCode) => data.saveProfCode(newCode, primarySchool)}
           />
         )}
       </>
@@ -280,14 +283,16 @@ export default function App() {
           <span>
             🤖 ROBOTIX · {primarySchool?.nomEcole || 'École Primaire au Maroc'} (CP à 6ème)
           </span>
-          <span>Robotique &amp; Scratch · Synchronisé avec Firebase Firestore</span>
+          <span>Robotique &amp; Scratch · Copyright@Mahfoud2026</span>
         </div>
       </footer>
 
       {showPinModal && (
         <ProfPinModal
+          currentCode={activeProfCode}
           onSuccess={handleUnlockProf}
           onClose={() => setShowPinModal(false)}
+          onChangeProfCode={(newCode) => data.saveProfCode(newCode, primarySchool)}
         />
       )}
     </div>
