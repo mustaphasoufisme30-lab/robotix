@@ -25,11 +25,20 @@ import type {
   PublicationStatut,
   Result,
   School,
+  ScratchDifficulty,
+  ScratchExercise,
+  ScratchFeedbackStatus,
+  ScratchProject,
   Student,
   StudentRequest,
   TargetGroupe,
 } from '../types';
-import { mergeStudentBadges, normalizeTargetGroup } from '../utils/robotixLogic';
+import {
+  extractScratchProjectId,
+  mergeStudentBadges,
+  normalizeScratchProjectUrl,
+  normalizeTargetGroup,
+} from '../utils/robotixLogic';
 
 export interface RobotixDataState {
   schools: School[];
@@ -39,6 +48,8 @@ export interface RobotixDataState {
   exercises: Exercise[];
   results: Result[];
   ateliers: Atelier[];
+  scratchExercises: ScratchExercise[];
+  scratchProjects: ScratchProject[];
   loading: boolean;
   firestoreWarning: string | null;
 }
@@ -51,6 +62,8 @@ export function useRobotixData() {
   const [exercises, setExercises] = useState<Exercise[]>([]);
   const [results, setResults] = useState<Result[]>([]);
   const [ateliers, setAteliers] = useState<Atelier[]>([]);
+  const [scratchExercises, setScratchExercises] = useState<ScratchExercise[]>([]);
+  const [scratchProjects, setScratchProjects] = useState<ScratchProject[]>([]);
   const [loadedFlags, setLoadedFlags] = useState({
     schools: false,
     students: false,
@@ -263,6 +276,64 @@ export function useRobotixData() {
       handleSnapError('ateliers')
     );
 
+    const unsubScratchExercises = onSnapshot(
+      collection(db, 'exercices_scratch'),
+      (snap) => {
+        const list: ScratchExercise[] = snap.docs.map((d) => {
+          const data = d.data();
+          const rawNiveau = String(data.niveau ?? 'Facile');
+          const niveau: ScratchDifficulty =
+            rawNiveau === 'Moyen' || rawNiveau === 'Difficile' ? rawNiveau : 'Facile';
+          return {
+            id: d.id,
+            titre: String(data.titre ?? ''),
+            consigne: String(data.consigne ?? ''),
+            classe: (data.classe as NiveauClasse) ?? 'CP',
+            groupe: normalizeTargetGroup(typeof data.groupe === 'string' ? data.groupe : 'Tous'),
+            codeEcole: String(data.codeEcole ?? ''),
+            lienExempleScratch: String(data.lienExempleScratch ?? ''),
+            niveau,
+            createdAt: String(data.createdAt ?? ''),
+          };
+        });
+        list.sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
+        setScratchExercises(list);
+      },
+      handleSnapError('exercices_scratch')
+    );
+
+    const unsubScratchProjects = onSnapshot(
+      collection(db, 'projets_scratch'),
+      (snap) => {
+        const list: ScratchProject[] = snap.docs.map((d) => {
+          const data = d.data();
+          const rawStatut = String(data.statutEvaluation ?? '');
+          const statutEvaluation: ScratchFeedbackStatus =
+            rawStatut === 'bravo' || rawStatut === 'a_refaire' ? rawStatut : '';
+          return {
+            id: d.id,
+            eleveId: String(data.eleveId ?? ''),
+            elevePrenom: String(data.elevePrenom ?? ''),
+            eleveNom: typeof data.eleveNom === 'string' ? data.eleveNom : '',
+            classe: (data.classe as NiveauClasse) ?? 'CP',
+            groupe: (data.groupe as GroupeClasse | undefined) ?? undefined,
+            codeEcole: String(data.codeEcole ?? ''),
+            titre: String(data.titre ?? ''),
+            lienProjet: String(data.lienProjet ?? ''),
+            dateCreation: String(data.dateCreation ?? ''),
+            exerciceId: typeof data.exerciceId === 'string' ? data.exerciceId : undefined,
+            note: typeof data.note === 'string' ? data.note : '',
+            statutEvaluation,
+            commentaireProf:
+              typeof data.commentaireProf === 'string' ? data.commentaireProf : '',
+          };
+        });
+        list.sort((a, b) => (b.dateCreation ?? '').localeCompare(a.dateCreation ?? ''));
+        setScratchProjects(list);
+      },
+      handleSnapError('projets_scratch')
+    );
+
     return () => {
       active = false;
       unsubSchools();
@@ -272,6 +343,8 @@ export function useRobotixData() {
       unsubExercises();
       unsubResults();
       unsubAteliers();
+      unsubScratchExercises();
+      unsubScratchProjects();
     };
   }, []);
 
@@ -616,6 +689,110 @@ export function useRobotixData() {
     []
   );
 
+  const createScratchExercise = useCallback(
+    async (payload: {
+      titre: string;
+      consigne: string;
+      classe: NiveauClasse;
+      groupe: TargetGroupe;
+      codeEcole: string;
+      lienExempleScratch: string;
+      niveau: ScratchDifficulty;
+    }) => {
+      try {
+        const cleanId = extractScratchProjectId(payload.lienExempleScratch);
+        await addDoc(collection(db, 'exercices_scratch'), {
+          titre: payload.titre.trim(),
+          consigne: payload.consigne.trim(),
+          classe: payload.classe,
+          groupe: normalizeTargetGroup(payload.groupe),
+          codeEcole: payload.codeEcole.trim().toUpperCase(),
+          lienExempleScratch: cleanId ?? payload.lienExempleScratch.trim(),
+          niveau: payload.niveau,
+          createdAt: new Date().toISOString(),
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.CREATE, 'exercices_scratch');
+        throw error;
+      }
+    },
+    []
+  );
+
+  const deleteScratchExercise = useCallback(async (exerciseId: string) => {
+    try {
+      await deleteDoc(doc(db, 'exercices_scratch', exerciseId));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `exercices_scratch/${exerciseId}`);
+      throw error;
+    }
+  }, []);
+
+  const saveScratchProject = useCallback(
+    async (payload: {
+      student: Student;
+      codeEcole: string;
+      titre: string;
+      lienProjet: string;
+      exerciceId?: string;
+    }) => {
+      try {
+        const normalizedUrl = normalizeScratchProjectUrl(payload.lienProjet);
+        await addDoc(collection(db, 'projets_scratch'), {
+          eleveId: payload.student.id,
+          elevePrenom: payload.student.prenom,
+          eleveNom: payload.student.nom,
+          classe: payload.student.classe,
+          groupe: payload.student.groupe,
+          codeEcole: (payload.student.codeEcole || payload.codeEcole || '').trim().toUpperCase(),
+          titre: payload.titre.trim(),
+          lienProjet: normalizedUrl,
+          dateCreation: new Date().toISOString(),
+          exerciceId: payload.exerciceId ?? '',
+          note: '',
+          statutEvaluation: '',
+          commentaireProf: '',
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.CREATE, 'projets_scratch');
+        throw error;
+      }
+    },
+    []
+  );
+
+  const reviewScratchProject = useCallback(
+    async (
+      projectId: string,
+      review: {
+        note: string;
+        statutEvaluation: ScratchFeedbackStatus;
+        commentaireProf: string;
+      }
+    ) => {
+      try {
+        await updateDoc(doc(db, 'projets_scratch', projectId), {
+          note: review.note.trim(),
+          statutEvaluation: review.statutEvaluation,
+          commentaireProf: review.commentaireProf.trim(),
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, `projets_scratch/${projectId}`);
+        throw error;
+      }
+    },
+    []
+  );
+
+  const deleteScratchProject = useCallback(async (projectId: string) => {
+    try {
+      await deleteDoc(doc(db, 'projets_scratch', projectId));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `projets_scratch/${projectId}`);
+      throw error;
+    }
+  }, []);
+
   const loading = !(loadedFlags.schools && loadedFlags.students && loadedFlags.requests);
 
   return {
@@ -626,6 +803,8 @@ export function useRobotixData() {
     exercises,
     results,
     ateliers,
+    scratchExercises,
+    scratchProjects,
     loading,
     firestoreWarning,
     saveSchool,
@@ -642,5 +821,10 @@ export function useRobotixData() {
     deleteAtelier,
     toggleAtelierLike,
     toggleProjetSemaine,
+    createScratchExercise,
+    deleteScratchExercise,
+    saveScratchProject,
+    reviewScratchProject,
+    deleteScratchProject,
   };
 }

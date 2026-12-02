@@ -12,6 +12,7 @@ import { IdentificationView } from './components/IdentificationView';
 import { TopNav } from './components/TopNav';
 import { HomeView } from './components/HomeView';
 import { LessonsView } from './components/LessonsView';
+import { StudioScratchView } from './components/StudioScratchView';
 import { AteliersView } from './components/AteliersView';
 import { ProfileView } from './components/ProfileView';
 import { ProfDashboardView } from './components/ProfDashboardView';
@@ -201,6 +202,19 @@ export default function App() {
           />
         )}
 
+        {activeTab === 'scratch' && (
+          <StudioScratchView
+            scratchExercises={data.scratchExercises}
+            scratchProjects={data.scratchProjects}
+            student={activeStudent}
+            school={primarySchool}
+            isProfMode={isProfMode}
+            onSaveProject={data.saveScratchProject}
+            onCreateScratchExercise={data.createScratchExercise}
+            onDeleteScratchExercise={data.deleteScratchExercise}
+          />
+        )}
+
         {activeTab === 'ateliers' && (
           <AteliersView
             ateliers={data.ateliers}
@@ -237,6 +251,8 @@ export default function App() {
             lessons={data.lessons}
             results={data.results}
             ateliers={data.ateliers}
+            scratchExercises={data.scratchExercises}
+            scratchProjects={data.scratchProjects}
             onSaveSchool={data.saveSchool}
             onAcceptRequest={data.acceptStudentRequest}
             onRefuseRequest={data.refuseStudentRequest}
@@ -247,6 +263,10 @@ export default function App() {
             onToggleProjetSemaine={(atelier) =>
               data.toggleProjetSemaine(atelier, data.students)
             }
+            onCreateScratchExercise={data.createScratchExercise}
+            onDeleteScratchExercise={data.deleteScratchExercise}
+            onReviewScratchProject={data.reviewScratchProject}
+            onDeleteScratchProject={data.deleteScratchProject}
             onExitProfMode={() => {
               setIsProfMode(false);
               setActiveTab('accueil');

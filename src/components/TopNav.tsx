@@ -9,12 +9,27 @@ interface TopNavProps {
   onClickModeProf: () => void;
 }
 
-const NAV_ITEMS: { id: Exclude<ActiveTab, 'prof'>; label: string; emoji: string }[] = [
+const NAV_ITEMS: { id: Exclude<ActiveTab, 'prof'>; label: string; mobileLabel?: string; emoji?: string; isScratch?: boolean }[] = [
   { id: 'accueil', label: 'Accueil', emoji: '🏠' },
   { id: 'lecons', label: 'Leçons', emoji: '📚' },
+  { id: 'scratch', label: 'Studio Scratch', mobileLabel: 'Scratch', isScratch: true },
   { id: 'ateliers', label: 'Ateliers', emoji: '🔧' },
-  { id: 'profil', label: 'Mon Profil', emoji: '🏅' },
+  { id: 'profil', label: 'Mon Profil', mobileLabel: 'Profil', emoji: '🏅' },
 ];
+
+function OrangeScratchCatIcon() {
+  return (
+    <svg viewBox="0 0 28 28" fill="none" aria-hidden="true" className="w-4 h-4 shrink-0">
+      <path d="M5 12L7.2 4L12.5 8.5Z" fill="#FF8C1A" stroke="#C25E00" strokeWidth="1.2" strokeLinejoin="round" />
+      <path d="M23 12L20.8 4L15.5 8.5Z" fill="#FF8C1A" stroke="#C25E00" strokeWidth="1.2" strokeLinejoin="round" />
+      <ellipse cx="14" cy="15.5" rx="9.2" ry="8.2" fill="#FF9F1C" stroke="#C25E00" strokeWidth="1.2" />
+      <ellipse cx="14" cy="19" rx="5.6" ry="3.5" fill="#FFFFFF" />
+      <circle cx="10.8" cy="14.2" r="1.4" fill="#0F172A" />
+      <circle cx="17.2" cy="14.2" r="1.4" fill="#0F172A" />
+      <polygon points="12.8,17.2 15.2,17.2 14,18.7" fill="#1E293B" />
+    </svg>
+  );
+}
 
 export function TopNav({
   activeTab,
@@ -25,7 +40,7 @@ export function TopNav({
 }: TopNavProps) {
   return (
     <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-6">
         {/* Zone 1: Brand wordmark single-line */}
         <button
           type="button"
@@ -36,10 +51,10 @@ export function TopNav({
           <span>ROBOTIX</span>
         </button>
 
-        {/* Zone 2: 4 primary navigation tabs */}
+        {/* Zone 2: 5 primary navigation tabs */}
         <nav
           aria-label="Navigation principale"
-          className="hidden md:flex items-center gap-6"
+          className="hidden md:flex items-center gap-5"
         >
           {NAV_ITEMS.map((item) => {
             const isActive = activeTab === item.id;
@@ -50,15 +65,25 @@ export function TopNav({
                 onClick={() => onSelectTab(item.id)}
                 className={`relative py-2 text-sm font-semibold transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-md px-1 ${
                   isActive
-                    ? 'text-blue-600'
+                    ? item.isScratch
+                      ? 'text-orange-600'
+                      : 'text-blue-600'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
                 aria-current={isActive ? 'page' : undefined}
               >
-                <span aria-hidden="true">{item.emoji}</span>
+                {item.isScratch ? (
+                  <OrangeScratchCatIcon />
+                ) : (
+                  <span aria-hidden="true">{item.emoji}</span>
+                )}
                 <span>{item.label}</span>
                 {isActive && (
-                  <span className="absolute bottom-0 left-1 right-1 h-0.5 bg-blue-600 rounded-full" />
+                  <span
+                    className={`absolute bottom-0 left-1 right-1 h-0.5 rounded-full ${
+                      item.isScratch ? 'bg-orange-500' : 'bg-blue-600'
+                    }`}
+                  />
                 )}
               </button>
             );
@@ -89,10 +114,10 @@ export function TopNav({
         </div>
       </div>
 
-      {/* Mobile navigation row (compact, stays well within 15% mobile sticky cap) */}
+      {/* Mobile navigation row */}
       <nav
         aria-label="Navigation mobile"
-        className="md:hidden border-t border-slate-100 bg-white px-2 py-1.5 flex items-center justify-around gap-1"
+        className="md:hidden border-t border-slate-100 bg-white px-1.5 py-1.5 grid grid-cols-5 gap-1"
       >
         {NAV_ITEMS.map((item) => {
           const isActive = activeTab === item.id;
@@ -101,15 +126,21 @@ export function TopNav({
               key={item.id}
               type="button"
               onClick={() => onSelectTab(item.id)}
-              className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap flex items-center justify-center gap-1 ${
+              className={`py-1.5 px-1 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap flex flex-col items-center justify-center gap-0.5 min-w-0 ${
                 isActive
-                  ? 'bg-blue-50 text-blue-700'
+                  ? item.isScratch
+                    ? 'bg-orange-50 text-orange-700'
+                    : 'bg-blue-50 text-blue-700'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
               aria-current={isActive ? 'page' : undefined}
             >
-              <span aria-hidden="true">{item.emoji}</span>
-              <span>{item.label}</span>
+              {item.isScratch ? (
+                <OrangeScratchCatIcon />
+              ) : (
+                <span aria-hidden="true" className="text-sm leading-none">{item.emoji}</span>
+              )}
+              <span className="truncate max-w-full">{item.mobileLabel ?? item.label}</span>
             </button>
           );
         })}

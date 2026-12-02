@@ -8,6 +8,8 @@ import type {
   NiveauClasse,
   Result,
   School,
+  ScratchExercise,
+  ScratchProject,
   Student,
   TargetGroupe,
 } from '../types';
@@ -529,4 +531,84 @@ export function validateProjectFileSize(
 
 export function generateUid(prefix = 'id'): string {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/**
+ * Extrait l'ID numérique d'un projet Scratch depuis un ID brut, un lien scratch.mit.edu ou turbowarp.org.
+ */
+export function extractScratchProjectId(input: string): string | null {
+  const trimmed = (input ?? '').trim();
+  if (!trimmed) return null;
+  if (/^\d{4,15}$/.test(trimmed)) return trimmed;
+
+  const scratchMatch = trimmed.match(/scratch\.mit\.edu\/projects\/(\d+)/i);
+  if (scratchMatch?.[1]) return scratchMatch[1];
+
+  const turboMatch = trimmed.match(/turbowarp\.org\/(\d+)/i);
+  if (turboMatch?.[1]) return turboMatch[1];
+
+  const fallbackDigits = trimmed.match(/\/projects\/(\d+)/i);
+  if (fallbackDigits?.[1]) return fallbackDigits[1];
+
+  return null;
+}
+
+export const SCRATCH_EDITOR_EMBED_URL = 'https://sheeptester.github.io/scratch-gui/';
+
+export function buildTurboWarpEmbedUrl(input: string): string {
+  const id = extractScratchProjectId(input);
+  return id ? `https://turbowarp.org/${id}/embed` : SCRATCH_EDITOR_EMBED_URL;
+}
+
+export function normalizeScratchProjectUrl(input: string): string {
+  const trimmed = (input ?? '').trim();
+  if (!trimmed) return '';
+  const id = extractScratchProjectId(trimmed);
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (id) return `https://scratch.mit.edu/projects/${id}`;
+  return `https://${trimmed}`;
+}
+
+export function isScratchExerciseVisibleForStudent(
+  exercise: ScratchExercise,
+  student: Student,
+  fallbackSchoolCode?: string | null
+): boolean {
+  if (!codesEcoleMatch(exercise.codeEcole, student.codeEcole, fallbackSchoolCode)) {
+    return false;
+  }
+  if (exercise.classe !== student.classe) {
+    return false;
+  }
+  const exGroupe = normalizeTargetGroup(exercise.groupe);
+  const stGroupe = normalizeTargetGroup(student.groupe);
+  return exGroupe === 'Tous' || exGroupe === stGroupe;
+}
+
+export function filterScratchExercisesForStudent(
+  exercises: ScratchExercise[],
+  student: Student,
+  fallbackSchoolCode?: string | null
+): ScratchExercise[] {
+  return exercises.filter((ex) =>
+    isScratchExerciseVisibleForStudent(ex, student, fallbackSchoolCode)
+  );
+}
+
+export function filterScratchProjectsForProf(
+  projects: ScratchProject[],
+  schoolCode: string | null | undefined,
+  filterClasse: 'Toutes' | NiveauClasse
+): ScratchProject[] {
+  const normalizedSchool = (schoolCode ?? '').trim().toUpperCase();
+  return projects.filter((proj) => {
+    const projSchool = (proj.codeEcole ?? '').trim().toUpperCase();
+    if (normalizedSchool && projSchool && projSchool !== normalizedSchool) {
+      return false;
+    }
+    if (filterClasse !== 'Toutes' && proj.classe !== filterClasse) {
+      return false;
+    }
+    return true;
+  });
 }

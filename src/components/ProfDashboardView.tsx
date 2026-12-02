@@ -22,8 +22,13 @@ import type {
   NiveauClasse,
   Result,
   School,
+  ScratchDifficulty,
+  ScratchExercise,
+  ScratchFeedbackStatus,
+  ScratchProject,
   Student,
   StudentRequest,
+  TargetGroupe,
 } from '../types';
 import {
   BADGE_CATALOG,
@@ -35,6 +40,7 @@ import {
   getAvatarEmoji,
   getRobotixLevel,
 } from '../utils/robotixLogic';
+import { ProfScratchSection } from './ProfScratchSection';
 
 interface ProfDashboardViewProps {
   schools: School[];
@@ -43,16 +49,37 @@ interface ProfDashboardViewProps {
   lessons: Lesson[];
   results: Result[];
   ateliers: Atelier[];
+  scratchExercises: ScratchExercise[];
+  scratchProjects: ScratchProject[];
   onSaveSchool: (nomEcole: string, codeEcole: string, existingId?: string) => Promise<void>;
   onAcceptRequest: (req: StudentRequest) => Promise<void>;
   onRefuseRequest: (reqId: string) => Promise<void>;
   onPublishAtelier: (atelier: Atelier) => Promise<void>;
   onDeleteAtelier: (atelierId: string) => Promise<void>;
   onToggleProjetSemaine: (atelier: Atelier) => Promise<void>;
+  onCreateScratchExercise: (payload: {
+    titre: string;
+    consigne: string;
+    classe: NiveauClasse;
+    groupe: TargetGroupe;
+    codeEcole: string;
+    lienExempleScratch: string;
+    niveau: ScratchDifficulty;
+  }) => Promise<void>;
+  onDeleteScratchExercise: (exerciseId: string) => Promise<void>;
+  onReviewScratchProject: (
+    projectId: string,
+    review: {
+      note: string;
+      statutEvaluation: ScratchFeedbackStatus;
+      commentaireProf: string;
+    }
+  ) => Promise<void>;
+  onDeleteScratchProject: (projectId: string) => Promise<void>;
   onExitProfMode: () => void;
 }
 
-type ProfSection = 'dashboard' | 'results' | 'requests' | 'ateliers' | 'settings';
+type ProfSection = 'dashboard' | 'results' | 'scratch' | 'requests' | 'ateliers' | 'settings';
 
 export function ProfDashboardView({
   schools,
@@ -61,12 +88,18 @@ export function ProfDashboardView({
   lessons,
   results,
   ateliers,
+  scratchExercises,
+  scratchProjects,
   onSaveSchool,
   onAcceptRequest,
   onRefuseRequest,
   onPublishAtelier,
   onDeleteAtelier,
   onToggleProjetSemaine,
+  onCreateScratchExercise,
+  onDeleteScratchExercise,
+  onReviewScratchProject,
+  onDeleteScratchProject,
   onExitProfMode,
 }: ProfDashboardViewProps) {
   const [section, setSection] = useState<ProfSection>(
@@ -227,6 +260,20 @@ export function ProfDashboardView({
         >
           <ClipboardList className="w-4 h-4" aria-hidden="true" />
           <span>Résultats ({results.length})</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={section === 'scratch'}
+          onClick={() => setSection('scratch')}
+          className={`px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2 whitespace-nowrap transition-colors ${
+            section === 'scratch'
+              ? 'bg-orange-500 text-white'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <span aria-hidden="true">🐱</span>
+          <span>Projets Scratch ({scratchProjects.length})</span>
         </button>
         <button
           type="button"
@@ -493,6 +540,19 @@ export function ProfDashboardView({
             </div>
           )}
         </section>
+      )}
+
+      {/* SECTION 1C : PROJETS SCRATCH & EXERCICES SCRATCH */}
+      {section === 'scratch' && (
+        <ProfScratchSection
+          school={currentSchool}
+          scratchExercises={scratchExercises}
+          scratchProjects={scratchProjects}
+          onCreateScratchExercise={onCreateScratchExercise}
+          onDeleteScratchExercise={onDeleteScratchExercise}
+          onReviewScratchProject={onReviewScratchProject}
+          onDeleteScratchProject={onDeleteScratchProject}
+        />
       )}
 
       {/* SECTION 2 : DEMANDES EN ATTENTE (TEMPS RÉEL) */}

@@ -2,10 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   AVATARS,
+  buildTurboWarpEmbedUrl,
   computeDashboardStats,
   evaluateQuiz,
+  extractScratchProjectId,
   filterLessonsForStudent,
   filterResultsForProf,
+  filterScratchExercisesForStudent,
+  filterScratchProjectsForProf,
   findStudentByNomPrenom,
   getAvatarEmoji,
   getRobotixLevel,
@@ -13,6 +17,8 @@ import {
   isLessonVisibleForStudent,
   mergeStudentBadges,
   normalizeQuestionPointsTo20,
+  normalizeScratchProjectUrl,
+  SCRATCH_EDITOR_EMBED_URL,
   validateProjectFileSize,
   verifySchoolCode,
 } from './robotixLogic';
@@ -23,6 +29,8 @@ import type {
   Lesson,
   Result,
   School,
+  ScratchExercise,
+  ScratchProject,
   Student,
 } from '../types';
 
@@ -438,4 +446,127 @@ test('validateProjectFileSize enforces Firestore document size limits with and w
   const tooBigWithoutPhoto = validateProjectFileSize(700 * 1024, false);
   assert.equal(tooBigWithoutPhoto.ok, false);
   assert.ok(tooBigWithoutPhoto.error?.includes('650 Ko'));
+});
+
+test('extractScratchProjectId and buildTurboWarpEmbedUrl parse raw IDs, Scratch URLs, and TurboWarp URLs', () => {
+  assert.equal(extractScratchProjectId('12345678'), '12345678');
+  assert.equal(extractScratchProjectId('https://scratch.mit.edu/projects/123456/'), '123456');
+  assert.equal(extractScratchProjectId('scratch.mit.edu/projects/987654321/editor'), '987654321');
+  assert.equal(extractScratchProjectId('https://turbowarp.org/55544433/embed'), '55544433');
+  assert.equal(extractScratchProjectId('not-a-project'), null);
+
+  assert.equal(
+    buildTurboWarpEmbedUrl('https://scratch.mit.edu/projects/123456'),
+    'https://turbowarp.org/123456/embed'
+  );
+  assert.equal(buildTurboWarpEmbedUrl(''), SCRATCH_EDITOR_EMBED_URL);
+  assert.equal(
+    normalizeScratchProjectUrl('123456'),
+    'https://scratch.mit.edu/projects/123456'
+  );
+});
+
+test('filterScratchExercisesForStudent and filterScratchProjectsForProf isolate by school, class, and group', () => {
+  const youssefCE2A: Student = {
+    id: 'st-youssef',
+    nom: 'El Amrani',
+    prenom: 'Youssef',
+    classe: 'CE2',
+    groupe: 'Groupe A',
+    codeEcole: 'ROBOTIX_2026',
+    avatar: 'garcon',
+    points: 40,
+    badges: [],
+    derniereActivite: '2026-12-01',
+  };
+
+  const scratchExercises: ScratchExercise[] = [
+    {
+      id: 'se1',
+      titre: 'Faire avancer le chat',
+      consigne: 'Utilise le bloc Avancer de 10 pas',
+      classe: 'CE2',
+      groupe: 'A',
+      codeEcole: 'ROBOTIX_2026',
+      lienExempleScratch: '123456',
+      niveau: 'Facile',
+    },
+    {
+      id: 'se2',
+      titre: 'Défi CE2 Tous',
+      consigne: 'Ajoute un son miaou',
+      classe: 'CE2',
+      groupe: 'Tous',
+      codeEcole: 'ROBOTIX_2026',
+      lienExempleScratch: '654321',
+      niveau: 'Moyen',
+    },
+    {
+      id: 'se3',
+      titre: 'Défi CE2 Groupe B',
+      consigne: 'Uniquement B',
+      classe: 'CE2',
+      groupe: 'B',
+      codeEcole: 'ROBOTIX_2026',
+      lienExempleScratch: '111222',
+      niveau: 'Moyen',
+    },
+    {
+      id: 'se4',
+      titre: 'Défi CM1',
+      consigne: 'Autre classe',
+      classe: 'CM1',
+      groupe: 'Tous',
+      codeEcole: 'ROBOTIX_2026',
+      lienExempleScratch: '999888',
+      niveau: 'Difficile',
+    },
+  ];
+
+  assert.deepEqual(
+    filterScratchExercisesForStudent(scratchExercises, youssefCE2A, 'ROBOTIX_2026').map((e) => e.id),
+    ['se1', 'se2']
+  );
+
+  const projects: ScratchProject[] = [
+    {
+      id: 'p1',
+      eleveId: 'st-youssef',
+      elevePrenom: 'Youssef',
+      classe: 'CE2',
+      codeEcole: 'ROBOTIX_2026',
+      titre: 'Mon chat qui danse',
+      lienProjet: 'https://scratch.mit.edu/projects/123456',
+      dateCreation: '2026-12-01',
+    },
+    {
+      id: 'p2',
+      eleveId: 'st-driss',
+      elevePrenom: 'Driss',
+      classe: 'CP',
+      codeEcole: 'ROBOTIX_2026',
+      titre: 'Mon jeu CP',
+      lienProjet: 'https://scratch.mit.edu/projects/222333',
+      dateCreation: '2026-12-01',
+    },
+    {
+      id: 'p3',
+      eleveId: 'st-autre',
+      elevePrenom: 'Sami',
+      classe: 'CE2',
+      codeEcole: 'AUTRE_ECOLE',
+      titre: 'Autre école',
+      lienProjet: 'https://scratch.mit.edu/projects/444555',
+      dateCreation: '2026-12-01',
+    },
+  ];
+
+  assert.deepEqual(
+    filterScratchProjectsForProf(projects, 'ROBOTIX_2026', 'Toutes').map((p) => p.id),
+    ['p1', 'p2']
+  );
+  assert.deepEqual(
+    filterScratchProjectsForProf(projects, 'ROBOTIX_2026', 'CE2').map((p) => p.id),
+    ['p1']
+  );
 });
