@@ -8,6 +8,7 @@ interface TopNavProps {
   onLogoutStudent?: () => void;
   isProfMode: boolean;
   pendingCount: number;
+  scratchCount?: number;
   onClickModeProf: () => void;
 }
 
@@ -40,6 +41,7 @@ export function TopNav({
   onLogoutStudent,
   isProfMode,
   pendingCount,
+  scratchCount = 0,
   onClickModeProf,
 }: TopNavProps) {
   return (
@@ -58,7 +60,7 @@ export function TopNav({
         {/* Zone 2: 5 primary navigation tabs */}
         <nav
           aria-label="Navigation principale"
-          className="hidden md:flex items-center gap-4 lg:gap-5"
+          className="hidden md:flex items-center gap-3 lg:gap-5"
         >
           {NAV_ITEMS.map((item) => {
             const isActive = activeTab === item.id;
@@ -67,12 +69,14 @@ export function TopNav({
                 key={item.id}
                 type="button"
                 onClick={() => onSelectTab(item.id)}
-                className={`relative py-2 text-sm font-semibold transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-md px-1 ${
+                className={`relative py-2 text-sm font-semibold transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg px-2 ${
                   isActive
                     ? item.isScratch
-                      ? 'text-orange-600'
+                      ? 'text-orange-700 bg-orange-50'
                       : 'text-blue-600'
-                    : 'text-slate-600 hover:text-slate-900'
+                    : item.isScratch
+                      ? 'text-orange-700 hover:text-orange-800 hover:bg-orange-50/70'
+                      : 'text-slate-600 hover:text-slate-900'
                 }`}
                 aria-current={isActive ? 'page' : undefined}
               >
@@ -82,6 +86,11 @@ export function TopNav({
                   <span aria-hidden="true">{item.emoji}</span>
                 )}
                 <span>{item.label}</span>
+                {item.isScratch && scratchCount > 0 && (
+                  <span className="ml-0.5 px-1.5 py-0.5 rounded-md bg-orange-500 text-white font-mono text-[10px] font-extrabold leading-none">
+                    {scratchCount}
+                  </span>
+                )}
                 {isActive && (
                   <span
                     className={`absolute bottom-0 left-1 right-1 h-0.5 rounded-full ${
@@ -141,12 +150,14 @@ export function TopNav({
               key={item.id}
               type="button"
               onClick={() => onSelectTab(item.id)}
-              className={`py-1.5 px-1 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap flex flex-col items-center justify-center gap-0.5 min-w-0 ${
+              className={`relative py-1.5 px-1 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap flex flex-col items-center justify-center gap-0.5 min-w-0 ${
                 isActive
                   ? item.isScratch
-                    ? 'bg-orange-50 text-orange-700'
+                    ? 'bg-orange-500 text-white shadow-xs'
                     : 'bg-blue-50 text-blue-700'
-                  : 'text-slate-600 hover:text-slate-900'
+                  : item.isScratch
+                    ? 'bg-orange-50/80 text-orange-700 hover:bg-orange-100'
+                    : 'text-slate-600 hover:text-slate-900'
               }`}
               aria-current={isActive ? 'page' : undefined}
             >
@@ -156,6 +167,15 @@ export function TopNav({
                 <span aria-hidden="true" className="text-sm leading-none">{item.emoji}</span>
               )}
               <span className="truncate max-w-full">{item.mobileLabel ?? item.label}</span>
+              {item.isScratch && scratchCount > 0 && (
+                <span
+                  className={`absolute top-0.5 right-1 px-1 rounded font-mono text-[9px] font-extrabold leading-tight ${
+                    isActive ? 'bg-white text-orange-600' : 'bg-orange-500 text-white'
+                  }`}
+                >
+                  {scratchCount}
+                </span>
+              )}
             </button>
           );
         })}

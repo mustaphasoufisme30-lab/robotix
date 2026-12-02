@@ -141,6 +141,7 @@ export interface ScratchExercise {
   codeEcole: string;
   lienExempleScratch: string;
   niveau: ScratchDifficulty;
+  nomProf?: string;
   createdAt?: string;
 }
 

@@ -337,6 +337,10 @@ export function useRobotixData() {
             codeEcole: String(data.codeEcole ?? ''),
             lienExempleScratch: String(data.lienExempleScratch ?? ''),
             niveau,
+            nomProf:
+              typeof data.nomProf === 'string' && data.nomProf.trim()
+                ? data.nomProf.trim()
+                : undefined,
             createdAt: String(data.createdAt ?? ''),
           };
         });
@@ -843,6 +847,7 @@ export function useRobotixData() {
       codeEcole: string;
       lienExempleScratch: string;
       niveau: ScratchDifficulty;
+      nomProf?: string;
     }) => {
       try {
         const cleanId = extractScratchProjectId(payload.lienExempleScratch);
@@ -854,6 +859,7 @@ export function useRobotixData() {
           codeEcole: payload.codeEcole.trim().toUpperCase(),
           lienExempleScratch: cleanId ?? payload.lienExempleScratch.trim(),
           niveau: payload.niveau,
+          nomProf: payload.nomProf?.trim() || 'Prof. Mahfoud',
           createdAt: new Date().toISOString(),
         });
       } catch (error) {

@@ -15,6 +15,9 @@ import {
   Play,
   Code2,
   X,
+  FileText,
+  ArrowLeft,
+  Eye,
 } from 'lucide-react';
 import type {
   NiveauClasse,
@@ -42,6 +45,8 @@ interface StudioScratchViewProps {
   student: Student | null;
   school: School | null;
   isProfMode: boolean;
+  previewClasse?: NiveauClasse | null;
+  onExitStudentPreview?: () => void;
   onSaveProject: (payload: {
     student: Student;
     codeEcole: string;
@@ -57,6 +62,7 @@ interface StudioScratchViewProps {
     codeEcole: string;
     lienExempleScratch: string;
     niveau: ScratchDifficulty;
+    nomProf?: string;
   }) => Promise<void>;
   onDeleteScratchExercise: (exerciseId: string) => Promise<void>;
 }
@@ -102,12 +108,15 @@ export function StudioScratchView({
   student,
   school,
   isProfMode,
+  previewClasse = null,
+  onExitStudentPreview,
   onSaveProject,
   onCreateScratchExercise,
   onDeleteScratchExercise,
 }: StudioScratchViewProps) {
-  const [activeSubTab, setActiveSubTab] = useState<'exercices' | 'libre'>('libre');
+  const [activeSubTab, setActiveSubTab] = useState<'exercices' | 'libre'>('exercices');
   const [selectedExerciseId, setSelectedExerciseId] = useState<string | null>(null);
+  const [expandedConsigneIds, setExpandedConsigneIds] = useState<Record<string, boolean>>({});
   const [exerciseViewMode, setExerciseViewMode] = useState<'exemple' | 'editeur'>('exemple');
 
   // Simulateur : Plein écran & Nouveau Projet
@@ -135,12 +144,28 @@ export function StudioScratchView({
   const [creatingEx, setCreatingEx] = useState(false);
   const [createExError, setCreateExError] = useState<string | null>(null);
 
-  const isStudentOnly = !isProfMode && Boolean(student);
+  const isPreviewAsStudent = Boolean(previewClasse);
+  const effectiveStudent: Student | null = isPreviewAsStudent && previewClasse
+    ? {
+        id: `preview_${previewClasse}`,
+        nom: 'Aperçu',
+        prenom: `Élève ${previewClasse}`,
+        classe: previewClasse,
+        groupe: '' as unknown as Student['groupe'],
+        codeEcole: school?.codeEcole ?? '',
+        avatar: 'garcon',
+        points: 0,
+        badges: [],
+        derniereActivite: '',
+      }
+    : student;
 
-  // Filtrage strict côté élève (codeEcole + classe + groupe), tout visible côté Prof
+  const isStudentOnly = isPreviewAsStudent || (!isProfMode && Boolean(student));
+
+  // Filtrage strict côté élève (normaliserCodeEcole + normaliserClasse + groupe), tout visible côté Prof
   const visibleExercises: ScratchExercise[] =
-    isStudentOnly && student
-      ? filterScratchExercisesForStudent(scratchExercises, student, school?.codeEcole)
+    isStudentOnly && effectiveStudent
+      ? filterScratchExercisesForStudent(scratchExercises, effectiveStudent, school?.codeEcole)
       : scratchExercises.filter(
           (ex) => profClassFilter === 'Toutes' || ex.classe === profClassFilter
         );
@@ -151,6 +176,20 @@ export function StudioScratchView({
   const studentOwnProjects = student
     ? scratchProjects.filter((p) => p.eleveId === student.id)
     : [];
+
+  const toggleConsigneCard = (id: string) => {
+    setExpandedConsigneIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const handleOpenProjectCard = (ex: ScratchExercise) => {
+    const hasExampleId = Boolean(extractScratchProjectId(ex.lienExempleScratch));
+    setSelectedExerciseId(ex.id);
+    setExerciseViewMode(hasExampleId ? 'exemple' : 'editeur');
+    setSimulatorKey((k) => k + 1);
+    window.setTimeout(() => {
+      simulatorContainerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 80);
+  };
 
   const handleToggleFullscreen = () => {
     setIsFullscreen((prev) => !prev);
@@ -261,6 +300,28 @@ export function StudioScratchView({
 
   return (
     <div className="space-y-6">
+      {/* Bandeau Aperçu Élève depuis le Mode Prof */}
+      {isPreviewAsStudent && previewClasse && (
+        <div className="rounded-2xl bg-indigo-600 text-white px-4 py-3.5 sm:px-5 flex flex-wrap items-center justify-between gap-3 shadow-sm">
+          <p className="font-display text-sm sm:text-base font-extrabold flex items-center gap-2">
+            <Eye className="w-5 h-5 shrink-0" aria-hidden="true" />
+            <span>
+              Aperçu exact comme un élève de {previewClasse} (CodeÉcole : {school?.codeEcole || '—'})
+            </span>
+          </p>
+          {onExitStudentPreview && (
+            <button
+              type="button"
+              onClick={onExitStudentPreview}
+              className="px-3.5 py-1.5 rounded-xl bg-white text-indigo-700 hover:bg-indigo-50 text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Retour Espace Prof</span>
+            </button>
+          )}
+        </div>
+      )}
+
       {/* En-tête Studio Scratch */}
       <div className="bg-white rounded-3xl border border-orange-200 p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3.5">
@@ -272,12 +333,12 @@ export function StudioScratchView({
               Studio Scratch
             </h1>
             <p className="text-sm text-slate-600 mt-0.5">
-              Programme directement dans le simulateur TurboWarp, réalise tes exercices et partage tes créations !
+              Découvre les projets Scratch publiés par ton Prof, ouvre-les dans TurboWarp et partage tes créations !
             </p>
           </div>
         </div>
 
-        {/* 2 onglets en haut : "Faire un Exercice" et "Créer Libre" */}
+        {/* 2 onglets en haut : "Projets du Prof" et "Créer Libre" */}
         <div
           role="tablist"
           aria-label="Modes du Studio Scratch"
@@ -295,7 +356,7 @@ export function StudioScratchView({
             }`}
           >
             <BookOpen className="w-4 h-4" aria-hidden="true" />
-            <span>Faire un Exercice</span>
+            <span>Projets du Prof ({visibleExercises.length})</span>
           </button>
           <button
             type="button"
@@ -315,17 +376,18 @@ export function StudioScratchView({
       </div>
 
       {/* Badge classe élève (comme sur la page Leçons) */}
-      {isStudentOnly && student && (
+      {isStudentOnly && effectiveStudent && (
         <div className="rounded-2xl bg-gradient-to-r from-orange-500 to-amber-500 text-white px-4 py-3.5 sm:px-5 flex flex-wrap items-center justify-between gap-2 shadow-sm">
           <p className="font-display text-base sm:text-lg font-extrabold flex items-center gap-2">
             <GraduationCap className="w-5 h-5" aria-hidden="true" />
             <span>
-              Tu es en {student.classe} - {student.groupe}
+              Tu es en {effectiveStudent.classe}
+              {effectiveStudent.groupe ? ` - ${effectiveStudent.groupe}` : ''}
             </span>
           </p>
           <span className="font-mono text-xs font-bold bg-white/20 px-3 py-1 rounded-xl">
             {visibleExercises.length}{' '}
-            {visibleExercises.length > 1 ? 'exercices Scratch' : 'exercice Scratch'}
+            {visibleExercises.length > 1 ? 'projets Scratch' : 'projet Scratch'}
           </span>
         </div>
       )}
@@ -348,7 +410,7 @@ export function StudioScratchView({
       {activeSubTab === 'exercices' && (
         <div className="space-y-6">
           {/* Barre Prof : Filtre par classe + Bouton créer un exercice Scratch */}
-          {isProfMode && (
+          {isProfMode && !isPreviewAsStudent && (
             <div className="bg-white rounded-3xl border border-slate-200 p-4 sm:p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2">
@@ -515,21 +577,21 @@ export function StudioScratchView({
             </div>
           )}
 
-          {/* Liste des exercices Scratch disponibles */}
+          {/* Liste des projets / exercices Scratch publiés */}
           {visibleExercises.length === 0 ? (
             <div className="bg-white rounded-3xl border border-slate-200 p-8 text-center">
               <div className="flex justify-center mb-3">
                 <ScratchCatIcon className="w-12 h-12" />
               </div>
               <h2 className="font-display text-xl font-extrabold text-slate-900">
-                {isStudentOnly && student
-                  ? `Aucun exercice Scratch pour ${student.classe} - ${student.groupe} pour le moment`
-                  : 'Aucun exercice Scratch créé pour le moment'}
+                {isStudentOnly
+                  ? "Aucun projet Scratch publié pour ta classe pour le moment. Demande à ton Prof d'en publier un."
+                  : 'Aucun projet Scratch créé pour le moment'}
               </h2>
               <p className="text-sm text-slate-500 mt-1.5 max-w-md mx-auto">
-                {isProfMode
-                  ? 'Clique sur « Créer un Exercice Scratch » pour publier un premier défi avec un lien exemple Scratch.'
-                  : 'En attendant les défis de ton Professeur, passe sur l’onglet « Créer Libre » pour coder ton propre projet !'}
+                {isProfMode && !isPreviewAsStudent
+                  ? 'Clique sur « Créer un Exercice Scratch » pour publier un premier projet avec un lien exemple Scratch.'
+                  : 'En attendant les projets de ton Professeur, passe sur l’onglet « Créer Libre » pour coder ton propre projet !'}
               </p>
               <button
                 type="button"
@@ -544,8 +606,10 @@ export function StudioScratchView({
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {visibleExercises.map((ex) => {
                 const isSelected = selectedExercise?.id === ex.id;
+                const showConsigne = Boolean(expandedConsigneIds[ex.id]);
+                const hasConsigne = Boolean(ex.consigne && ex.consigne.trim());
                 return (
-                  <div
+                  <article
                     key={ex.id}
                     className={`rounded-3xl border-2 p-5 transition-all bg-white flex flex-col justify-between gap-4 ${
                       isSelected
@@ -553,11 +617,11 @@ export function StudioScratchView({
                         : 'border-slate-200 hover:border-orange-300'
                     }`}
                   >
-                    <div>
-                      <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                    <div className="space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="px-2.5 py-0.5 rounded-lg bg-blue-50 border border-blue-200 text-xs font-extrabold text-blue-700">
-                            {ex.classe}
+                            Classe : {ex.classe}
                           </span>
                           <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-xs font-bold text-slate-700">
                             {formatTargetGroupLabel(ex.groupe)}
@@ -571,45 +635,66 @@ export function StudioScratchView({
                           {ex.niveau}
                         </span>
                       </div>
-                      <h3 className="font-display text-lg font-extrabold text-slate-900">
-                        {ex.titre}
-                      </h3>
-                      <p className="text-sm text-slate-600 mt-1.5 line-clamp-3">
-                        {ex.consigne}
-                      </p>
+
+                      <div>
+                        <h3 className="font-display text-lg font-extrabold text-slate-900">
+                          {ex.titre}
+                        </h3>
+                        <p className="text-xs font-semibold text-slate-500 mt-1">
+                          👨‍🏫 Publié par : <strong className="text-slate-700">{ex.nomProf || 'Prof. Mahfoud'}</strong>
+                        </p>
+                      </div>
+
+                      {hasConsigne && showConsigne && (
+                        <div className="rounded-2xl bg-amber-50/80 border border-amber-200 p-3.5 text-xs text-slate-800 whitespace-pre-wrap leading-relaxed">
+                          <p className="font-extrabold text-amber-900 mb-1">📋 Consigne du Prof :</p>
+                          {ex.consigne}
+                        </div>
+                      )}
                     </div>
 
-                    <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-100">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedExerciseId(ex.id);
-                          setExerciseViewMode('exemple');
-                          setSimulatorKey((k) => k + 1);
-                        }}
-                        className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition-colors ${
-                          isSelected
-                            ? 'bg-orange-500 text-white'
-                            : 'bg-slate-900 hover:bg-orange-500 text-white'
-                        }`}
-                      >
-                        {isSelected ? 'Exercice ouvert ✅' : "Ouvrir l'exercice →"}
-                      </button>
-                      {isProfMode && (
+                    <div className="space-y-2 pt-3 border-t border-slate-100">
+                      <div className="flex items-center gap-2">
                         <button
                           type="button"
-                          aria-label={`Supprimer l'exercice ${ex.titre}`}
-                          onClick={() => {
-                            if (selectedExerciseId === ex.id) setSelectedExerciseId(null);
-                            onDeleteScratchExercise(ex.id);
-                          }}
-                          className="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200"
+                          onClick={() => handleOpenProjectCard(ex)}
+                          className={`flex-1 py-2.5 px-3.5 rounded-xl text-xs font-extrabold tracking-wide transition-colors shadow-xs inline-flex items-center justify-center gap-1.5 ${
+                            isSelected
+                              ? 'bg-orange-600 text-white'
+                              : 'bg-orange-500 hover:bg-orange-600 text-white'
+                          }`}
                         >
-                          <Trash2 className="w-4 h-4" aria-hidden="true" />
+                          <Play className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>{isSelected ? 'PROJET OUVERT ✅' : 'OUVRIR LE PROJET'}</span>
+                        </button>
+                        {isProfMode && !isPreviewAsStudent && (
+                          <button
+                            type="button"
+                            aria-label={`Supprimer l'exercice ${ex.titre}`}
+                            onClick={() => {
+                              if (selectedExerciseId === ex.id) setSelectedExerciseId(null);
+                              onDeleteScratchExercise(ex.id);
+                            }}
+                            className="p-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200"
+                          >
+                            <Trash2 className="w-4 h-4" aria-hidden="true" />
+                          </button>
+                        )}
+                      </div>
+
+                      {hasConsigne && (
+                        <button
+                          type="button"
+                          onClick={() => toggleConsigneCard(ex.id)}
+                          aria-expanded={showConsigne}
+                          className="w-full py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
+                        >
+                          <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>{showConsigne ? 'Masquer la consigne' : 'Voir la consigne'}</span>
                         </button>
                       )}
                     </div>
-                  </div>
+                  </article>
                 );
               })}
             </div>

@@ -22,11 +22,10 @@ import type {
 import {
   CLASSES,
   TARGET_GROUPES,
-  filterLessonsForStudent,
   formatTargetGroupLabel,
-  isExerciseVisibleForStudent,
   normalizeAnswerText,
 } from '../utils/robotixLogic';
+import { getContenuPourEleve } from '../utils/studentFilter';
 import { LessonResumeTab } from './LessonResumeTab';
 import { ExerciseProfBuilder } from './ExerciseProfBuilder';
 import { QuizPlayer } from './QuizPlayer';
@@ -120,15 +119,24 @@ export function LessonsView({
 
   const isStudentOnly = !isProfMode && Boolean(student);
 
-  // CÔTÉ ÉLÈVE : pré-filtrage strict (codeEcole + classe + groupe A/B/Tous) avant tout affichage ou recherche
+  // CÔTÉ ÉLÈVE : filtrage obligatoire via la fonction unique verrouillée getContenuPourEleve
   const authorizedLessons: Lesson[] =
     isStudentOnly && student
-      ? filterLessonsForStudent(lessons, student, school?.codeEcole)
+      ? getContenuPourEleve(student, lessons, school?.codeEcole)
       : lessons;
+
+  const hiddenOtherClassesCount =
+    isStudentOnly && student ? Math.max(0, lessons.length - authorizedLessons.length) : 0;
 
   const displayedLessons: Lesson[] =
     isStudentOnly && student
-      ? filterLessonsForStudent(lessons, student, school?.codeEcole, searchQuery)
+      ? (() => {
+          const q = normalizeAnswerText(searchQuery);
+          if (!q) return authorizedLessons;
+          return authorizedLessons.filter((l) =>
+            normalizeAnswerText(`${l.titre} ${l.resume} ${l.contenu}`).includes(q)
+          );
+        })()
       : lessons.filter((l) => {
           if (profClassFilter !== 'Toutes' && (l.classe || l.niveau) !== profClassFilter) {
             return false;
@@ -147,6 +155,21 @@ export function LessonsView({
   // L'élève ne peut JAMAIS ouvrir une leçon qui n'est pas dans ses leçons autorisées
   const activeLesson =
     authorizedLessons.find((l) => l.id === (selectedLessonId ?? initialLessonId)) ?? null;
+
+  const filterExerciseForStudent = (
+    exercise: Exercise | undefined,
+    parentLesson: Lesson
+  ): Exercise | undefined => {
+    if (!exercise) return undefined;
+    if (!isStudentOnly || !student) return exercise;
+    const resolved = {
+      ...exercise,
+      codeEcole: exercise.codeEcole || parentLesson.codeEcole,
+      classe: exercise.classe || parentLesson.classe || parentLesson.niveau,
+      groupe: exercise.groupe || parentLesson.groupe,
+    };
+    return getContenuPourEleve(student, [resolved], school?.codeEcole)[0];
+  };
 
   const handleOpenCreateForm = () => {
     setCreateError(null);
@@ -202,20 +225,9 @@ export function LessonsView({
       (ex) => ex.lessonId === activeLesson.id && ex.type === 'evaluation'
     );
 
-    // Filtrage strict côté élève pour Exercice et Évaluation (codeEcole + classe + groupe)
-    const lessonExercice =
-      isStudentOnly && student
-        ? isExerciseVisibleForStudent(rawExercice, activeLesson, student, school?.codeEcole)
-          ? rawExercice
-          : undefined
-        : rawExercice;
-
-    const lessonEvaluation =
-      isStudentOnly && student
-        ? isExerciseVisibleForStudent(rawEvaluation, activeLesson, student, school?.codeEcole)
-          ? rawEvaluation
-          : undefined
-        : rawEvaluation;
+    // Filtrage strict côté élève pour Exercice et Évaluation via getContenuPourEleve
+    const lessonExercice = filterExerciseForStudent(rawExercice, activeLesson);
+    const lessonEvaluation = filterExerciseForStudent(rawEvaluation, activeLesson);
 
     const existingExerciceResult = student
       ? results.find(
@@ -459,32 +471,37 @@ export function LessonsView({
         )}
       </div>
 
-      {/* CÔTÉ ÉLÈVE : Badge obligatoire "Tu es en CE2 - Groupe A" (aucun accès aux autres classes) */}
+      {/* CÔTÉ ÉLÈVE : Badge obligatoire + compteur prouvant le filtrage strict */}
       {isStudentOnly && student && (
         <div
           data-testid="student-class-badge"
-          className="rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 shadow-sm"
+          className="rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white p-4 sm:p-5 space-y-3 shadow-sm"
         >
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-xl bg-white/15 flex items-center justify-center text-2xl shrink-0">
-              {LEVEL_EMOJIS[student.classe]}
-            </div>
-            <div>
-              <p className="font-display text-lg sm:text-xl font-extrabold flex items-center gap-2">
-                <GraduationCap className="w-5 h-5" aria-hidden="true" />
-                <span>
-                  Tu es en {student.classe} - {student.groupe}
-                </span>
-              </p>
-              <p className="text-xs text-blue-100 mt-0.5">
-                Seules les leçons et évaluations de ta classe ({student.classe}) et de ton groupe s&apos;affichent ici.
-              </p>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-xl bg-white/15 flex items-center justify-center text-2xl shrink-0">
+                {LEVEL_EMOJIS[student.classe]}
+              </div>
+              <div>
+                <p className="font-display text-lg sm:text-xl font-extrabold flex items-center gap-2">
+                  <GraduationCap className="w-5 h-5" aria-hidden="true" />
+                  <span>
+                    Tu es en {student.classe} - {student.groupe}
+                  </span>
+                </p>
+                <p className="text-xs text-blue-100 mt-0.5">
+                  Seules les leçons et évaluations de ta classe ({student.classe}) et de ton groupe s&apos;affichent ici.
+                </p>
+              </div>
             </div>
           </div>
-          <span className="font-mono text-xs font-bold bg-white/15 px-3 py-1.5 rounded-xl whitespace-nowrap">
-            {authorizedLessons.length}{' '}
-            {authorizedLessons.length > 1 ? 'leçons disponibles' : 'leçon disponible'}
-          </span>
+          <div
+            data-testid="student-lessons-filter-counter"
+            className="rounded-xl bg-white/15 border border-white/25 px-3.5 py-2 text-xs sm:text-sm font-bold text-white"
+          >
+            Leçons trouvées : {authorizedLessons.length} pour ta classe {student.classe} - Leçons
+            cachées des autres classes : {hiddenOtherClassesCount}
+          </div>
         </div>
       )}
 
@@ -713,17 +730,12 @@ export function LessonsView({
             const rawEv = exercises.find(
               (ex) => ex.lessonId === lesson.id && ex.type === 'evaluation'
             );
+            const visibleEx = filterExerciseForStudent(rawEx, lesson);
+            const visibleEv = filterExerciseForStudent(rawEv, lesson);
             const hasPublishedEx =
-              rawEx?.statut === 'publie' &&
-              (rawEx.questions.length > 0 || Boolean(rawEx.fichier_URL)) &&
-              (!isStudentOnly ||
-                !student ||
-                isExerciseVisibleForStudent(rawEx, lesson, student, school?.codeEcole));
-            const hasPublishedEval =
-              rawEv?.statut === 'publie' &&
-              (!isStudentOnly ||
-                !student ||
-                isExerciseVisibleForStudent(rawEv, lesson, student, school?.codeEcole));
+              visibleEx?.statut === 'publie' &&
+              (visibleEx.questions.length > 0 || Boolean(visibleEx.fichier_URL));
+            const hasPublishedEval = visibleEv?.statut === 'publie';
 
             return (
               <button

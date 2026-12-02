@@ -19,6 +19,9 @@ import {
   isExerciseVisibleForStudent,
   isLessonVisibleForStudent,
   mergeStudentBadges,
+  normaliserClasse,
+  normaliserCodeEcole,
+  normaliserGroupe,
   normalizeQuestionPointsTo20,
   normalizeScratchProjectUrl,
   SCRATCH_EDITOR_EMBED_URL,
@@ -731,4 +734,109 @@ test('verifyParentChildLink validates codeEcole + codeEleve and isolates only th
     scoped.scratchProjects.map((p) => p.id),
     ['p1']
   );
+});
+
+test('normaliserClasse, normaliserCodeEcole, and filterScratchExercisesForStudent match normalized values strictly', () => {
+  assert.equal(normaliserClasse('6ème'), '6EME');
+  assert.equal(normaliserClasse('6eme'), '6EME');
+  assert.equal(normaliserClasse(' 6e '), '6EME');
+  assert.equal(normaliserClasse('Sixième'), '6EME');
+  assert.equal(normaliserClasse('ce1'), 'CE1');
+  assert.equal(normaliserClasse(' CE 2 '), 'CE2');
+  assert.equal(normaliserClasse('5e'), '5EME');
+  assert.equal(normaliserClasse('4ème'), '4EME');
+  assert.equal(normaliserClasse('3e'), '3EME');
+  assert.equal(normaliserCodeEcole('  ecole-a  '), 'ECOLE-A');
+  assert.equal(normaliserGroupe('Groupe A'), 'A');
+  assert.equal(normaliserGroupe('Tous'), 'TOUS');
+  assert.equal(normaliserGroupe(''), '');
+
+  const eleve6eme: Student = {
+    id: 'st-6eme',
+    nom: 'Alaoui',
+    prenom: 'Hiba',
+    classe: '6ème',
+    groupe: 'Groupe A',
+    codeEcole: ' robotix_2026 ',
+    avatar: 'fille',
+    points: 0,
+    badges: [],
+    derniereActivite: '',
+  };
+
+  const eleveCE1: Student = {
+    ...eleve6eme,
+    id: 'st-ce1',
+    prenom: 'Sami',
+    classe: 'CE1',
+  };
+
+  const exercises: ScratchExercise[] = [
+    {
+      id: 'ex-6eme-variant',
+      titre: 'TEST-6EME',
+      consigne: 'Dessiner un carré',
+      classe: '6eme' as unknown as ScratchExercise['classe'],
+      groupe: 'Tous',
+      codeEcole: 'ROBOTIX_2026',
+      lienExempleScratch: '123456',
+      niveau: 'Facile',
+      nomProf: 'Prof. Mahfoud',
+    },
+    {
+      id: 'ex-6eme-empty-grp',
+      titre: 'Projet sans groupe',
+      consigne: 'Consigne libre',
+      classe: '6e' as unknown as ScratchExercise['classe'],
+      groupe: '' as unknown as ScratchExercise['groupe'],
+      codeEcole: 'ROBOTIX_2026 ',
+      lienExempleScratch: '',
+      niveau: 'Moyen',
+    },
+    {
+      id: 'ex-6eme-groupe-b',
+      titre: 'Projet Groupe B uniquement',
+      consigne: 'B only',
+      classe: '6ème',
+      groupe: 'B',
+      codeEcole: 'ROBOTIX_2026',
+      lienExempleScratch: '',
+      niveau: 'Difficile',
+    },
+    {
+      id: 'ex-autre-ecole',
+      titre: 'Autre école 6ème',
+      consigne: 'Ne doit pas apparaître',
+      classe: '6ème',
+      groupe: 'Tous',
+      codeEcole: 'AUTRE_ECOLE',
+      lienExempleScratch: '',
+      niveau: 'Facile',
+    },
+  ];
+
+  assert.deepEqual(
+    filterScratchExercisesForStudent(exercises, eleve6eme).map((e) => e.id),
+    ['ex-6eme-variant', 'ex-6eme-empty-grp']
+  );
+
+  // Un élève de CE1 ne doit JAMAIS voir les projets 6ème
+  assert.deepEqual(filterScratchExercisesForStudent(exercises, eleveCE1), []);
+
+  // Élève avec groupe vide voit tous les projets de sa classe et son école
+  const eleveGroupeVide: Student = {
+    ...eleve6eme,
+    groupe: '' as unknown as Student['groupe'],
+  };
+  assert.deepEqual(
+    filterScratchExercisesForStudent(exercises, eleveGroupeVide).map((e) => e.id),
+    ['ex-6eme-variant', 'ex-6eme-empty-grp', 'ex-6eme-groupe-b']
+  );
+
+  // Élève avec codeEcole vide et aucun fallback ne voit rien
+  const eleveSansEcole: Student = {
+    ...eleve6eme,
+    codeEcole: '',
+  };
+  assert.deepEqual(filterScratchExercisesForStudent(exercises, eleveSansEcole), []);
 });

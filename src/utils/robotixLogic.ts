@@ -348,10 +348,68 @@ export function findStudentByNomPrenom(
   );
 }
 
+export function normaliserClasse(texte?: string | null): string {
+  const cleaned = (texte ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/\s+/g, '')
+    .trim();
+
+  if (!cleaned) return '';
+
+  const aliases: Record<string, string> = {
+    '6E': '6EME',
+    '6EME': '6EME',
+    '6': '6EME',
+    SIXIEME: '6EME',
+    '5E': '5EME',
+    '5EME': '5EME',
+    CINQUIEME: '5EME',
+    '4E': '4EME',
+    '4EME': '4EME',
+    QUATRIEME: '4EME',
+    '3E': '3EME',
+    '3EME': '3EME',
+    TROISIEME: '3EME',
+    CP: 'CP',
+    CE1: 'CE1',
+    CE2: 'CE2',
+    CM1: 'CM1',
+    CM2: 'CM2',
+  };
+
+  return aliases[cleaned] ?? cleaned;
+}
+
+export function normaliserCodeEcole(texte?: string | null): string {
+  return (texte ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toUpperCase();
+}
+
+export function normaliserGroupe(texte?: string | null): string {
+  const cleaned = (texte ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toUpperCase();
+
+  if (!cleaned) return '';
+  if (cleaned === 'TOUS' || cleaned === 'TOUS LES GROUPES' || cleaned === 'ALL') {
+    return 'TOUS';
+  }
+  if (cleaned === 'A' || cleaned === 'GROUPE A' || cleaned === 'GROUPEA') return 'A';
+  if (cleaned === 'B' || cleaned === 'GROUPE B' || cleaned === 'GROUPEB') return 'B';
+  return cleaned.replace(/^GROUPE\s*/, '');
+}
+
 export function normalizeTargetGroup(raw?: string | null): TargetGroupe {
-  const clean = (raw ?? '').trim().toUpperCase();
-  if (clean === 'A' || clean === 'GROUPE A') return 'A';
-  if (clean === 'B' || clean === 'GROUPE B') return 'B';
+  const clean = normaliserGroupe(raw);
+  if (clean === 'A') return 'A';
+  if (clean === 'B') return 'B';
   return 'Tous';
 }
 
@@ -366,10 +424,21 @@ function codesEcoleMatch(
   studentCode?: string | null,
   fallbackSchoolCode?: string | null
 ): boolean {
-  const effectiveItem = (itemCode || fallbackSchoolCode || '').trim().toUpperCase();
-  const effectiveStudent = (studentCode || fallbackSchoolCode || '').trim().toUpperCase();
-  if (!effectiveItem || !effectiveStudent) return true;
+  const effectiveItem = normaliserCodeEcole(itemCode || fallbackSchoolCode);
+  const effectiveStudent = normaliserCodeEcole(studentCode || fallbackSchoolCode);
+  if (!effectiveStudent || !effectiveItem) return false;
   return effectiveItem === effectiveStudent;
+}
+
+function groupesMatch(itemGroupe?: string | null, studentGroupe?: string | null): boolean {
+  const normItem = normaliserGroupe(itemGroupe);
+  const normStudent = normaliserGroupe(studentGroupe);
+  return (
+    normItem === 'TOUS' ||
+    normItem === '' ||
+    normStudent === '' ||
+    normItem === normStudent
+  );
 }
 
 export function isLessonVisibleForStudent(
@@ -381,14 +450,13 @@ export function isLessonVisibleForStudent(
     return false;
   }
 
-  const lessonClasse = lesson.classe || lesson.niveau;
-  if (lessonClasse !== student.classe) {
+  const lessonClasse = normaliserClasse(lesson.classe || lesson.niveau);
+  const studentClasse = normaliserClasse(student.classe);
+  if (!lessonClasse || !studentClasse || lessonClasse !== studentClasse) {
     return false;
   }
 
-  const lessonGroupe = normalizeTargetGroup(lesson.groupe);
-  const studentGroupe = normalizeTargetGroup(student.groupe);
-  return lessonGroupe === 'Tous' || lessonGroupe === studentGroupe;
+  return groupesMatch(lesson.groupe, student.groupe);
 }
 
 export function filterLessonsForStudent(
@@ -424,14 +492,15 @@ export function isExerciseVisibleForStudent(
     return false;
   }
 
-  const effectiveClasse = exercise.classe || parentLesson.classe || parentLesson.niveau;
-  if (effectiveClasse !== student.classe) {
+  const effectiveClasse = normaliserClasse(
+    exercise.classe || parentLesson.classe || parentLesson.niveau
+  );
+  const studentClasse = normaliserClasse(student.classe);
+  if (!effectiveClasse || !studentClasse || effectiveClasse !== studentClasse) {
     return false;
   }
 
-  const effectiveGroupe = normalizeTargetGroup(exercise.groupe || parentLesson.groupe);
-  const studentGroupe = normalizeTargetGroup(student.groupe);
-  return effectiveGroupe === 'Tous' || effectiveGroupe === studentGroupe;
+  return groupesMatch(exercise.groupe || parentLesson.groupe, student.groupe);
 }
 
 export function filterResultsForProf(
@@ -577,12 +646,12 @@ export function isScratchExerciseVisibleForStudent(
   if (!codesEcoleMatch(exercise.codeEcole, student.codeEcole, fallbackSchoolCode)) {
     return false;
   }
-  if (exercise.classe !== student.classe) {
+  const exClasse = normaliserClasse(exercise.classe);
+  const stClasse = normaliserClasse(student.classe);
+  if (!exClasse || !stClasse || exClasse !== stClasse) {
     return false;
   }
-  const exGroupe = normalizeTargetGroup(exercise.groupe);
-  const stGroupe = normalizeTargetGroup(student.groupe);
-  return exGroupe === 'Tous' || exGroupe === stGroupe;
+  return groupesMatch(exercise.groupe, student.groupe);
 }
 
 export function filterScratchExercisesForStudent(
@@ -600,13 +669,16 @@ export function filterScratchProjectsForProf(
   schoolCode: string | null | undefined,
   filterClasse: 'Toutes' | NiveauClasse
 ): ScratchProject[] {
-  const normalizedSchool = (schoolCode ?? '').trim().toUpperCase();
+  const normalizedSchool = normaliserCodeEcole(schoolCode);
   return projects.filter((proj) => {
-    const projSchool = (proj.codeEcole ?? '').trim().toUpperCase();
+    const projSchool = normaliserCodeEcole(proj.codeEcole);
     if (normalizedSchool && projSchool && projSchool !== normalizedSchool) {
       return false;
     }
-    if (filterClasse !== 'Toutes' && proj.classe !== filterClasse) {
+    if (
+      filterClasse !== 'Toutes' &&
+      normaliserClasse(proj.classe) !== normaliserClasse(filterClasse)
+    ) {
       return false;
     }
     return true;

@@ -10,7 +10,8 @@ import {
   saveStudentId,
 } from './firebase';
 import { useRobotixData } from './hooks/useRobotixData';
-import type { ActiveTab, Lesson } from './types';
+import type { ActiveTab, Lesson, NiveauClasse } from './types';
+import { filterScratchExercisesForStudent } from './utils/robotixLogic';
 import { IdentificationView } from './components/IdentificationView';
 import { TopNav } from './components/TopNav';
 import { HomeView } from './components/HomeView';
@@ -41,6 +42,7 @@ export default function App() {
   const [showParentModal, setShowParentModal] = useState(false);
   const [activeTab, setActiveTab] = useState<ActiveTab>('accueil');
   const [homeLessonId, setHomeLessonId] = useState<string | null>(null);
+  const [scratchPreviewClasse, setScratchPreviewClasse] = useState<NiveauClasse | null>(null);
   const generatedCodeGuardRef = useRef<Set<string>>(new Set());
 
   const activeStudent = data.students.find((s) => s.id === studentId) ?? null;
@@ -52,6 +54,14 @@ export default function App() {
   const existingStudentCodes = data.students
     .map((s) => s.codeEleve ?? '')
     .filter(Boolean);
+  const studentScratchCount =
+    activeStudent && !isProfMode
+      ? filterScratchExercisesForStudent(
+          data.scratchExercises,
+          activeStudent,
+          primarySchool?.codeEcole
+        ).length
+      : 0;
 
   // Synchronisation temps réel : dès que le Prof accepte la demande dans Firestore,
   // l'élève apparaît dans `students` avec le même ID et entre immédiatement !
@@ -121,6 +131,7 @@ export default function App() {
     setPendingRequestId(null);
     setWasRefused(false);
     setHomeLessonId(null);
+    setScratchPreviewClasse(null);
     setIsProfMode(false);
     setActiveTab('accueil');
   };
@@ -240,13 +251,18 @@ export default function App() {
         activeTab={activeTab}
         onSelectTab={(tab) => {
           setHomeLessonId(null);
+          if (tab !== 'scratch') setScratchPreviewClasse(null);
           setActiveTab(tab);
         }}
         student={activeStudent}
         onLogoutStudent={handleStudentLogout}
         isProfMode={isProfMode}
         pendingCount={totalPendingNotifications}
-        onClickModeProf={handleOpenModeProf}
+        scratchCount={studentScratchCount}
+        onClickModeProf={() => {
+          setScratchPreviewClasse(null);
+          handleOpenModeProf();
+        }}
       />
 
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
@@ -296,6 +312,11 @@ export default function App() {
             student={activeStudent}
             school={primarySchool}
             isProfMode={isProfMode}
+            previewClasse={scratchPreviewClasse}
+            onExitStudentPreview={() => {
+              setScratchPreviewClasse(null);
+              setActiveTab('prof');
+            }}
             onSaveProject={data.saveScratchProject}
             onCreateScratchExercise={data.createScratchExercise}
             onDeleteScratchExercise={data.deleteScratchExercise}
@@ -321,6 +342,8 @@ export default function App() {
             student={activeStudent}
             results={data.results}
             lessons={data.lessons}
+            scratchCount={studentScratchCount}
+            onOpenScratch={() => setActiveTab('scratch')}
             onSwitchStudent={handleStudentLogout}
           />
         )}
@@ -353,7 +376,12 @@ export default function App() {
             onDeleteScratchExercise={data.deleteScratchExercise}
             onReviewScratchProject={data.reviewScratchProject}
             onDeleteScratchProject={data.deleteScratchProject}
+            onPreviewScratchAsStudent={(classe) => {
+              setScratchPreviewClasse(classe);
+              setActiveTab('scratch');
+            }}
             onExitProfMode={() => {
+              setScratchPreviewClasse(null);
               setIsProfMode(false);
               setActiveTab('accueil');
             }}

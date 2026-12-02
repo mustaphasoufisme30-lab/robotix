@@ -97,6 +97,7 @@ interface ProfDashboardViewProps {
     codeEcole: string;
     lienExempleScratch: string;
     niveau: ScratchDifficulty;
+    nomProf?: string;
   }) => Promise<void>;
   onDeleteScratchExercise: (exerciseId: string) => Promise<void>;
   onReviewScratchProject: (
@@ -108,6 +109,7 @@ interface ProfDashboardViewProps {
     }
   ) => Promise<void>;
   onDeleteScratchProject: (projectId: string) => Promise<void>;
+  onPreviewScratchAsStudent?: (classe: NiveauClasse) => void;
   onExitProfMode: () => void;
 }
 
@@ -134,6 +136,7 @@ export function ProfDashboardView({
   onDeleteScratchExercise,
   onReviewScratchProject,
   onDeleteScratchProject,
+  onPreviewScratchAsStudent,
   onExitProfMode,
 }: ProfDashboardViewProps) {
   const [section, setSection] = useState<ProfSection>(
@@ -703,6 +706,7 @@ export function ProfDashboardView({
           onDeleteScratchExercise={onDeleteScratchExercise}
           onReviewScratchProject={onReviewScratchProject}
           onDeleteScratchProject={onDeleteScratchProject}
+          onPreviewAsStudent={onPreviewScratchAsStudent}
         />
       )}
 
@@ -1093,6 +1097,29 @@ export function ProfDashboardView({
                 <X className="w-5 h-5" aria-hidden="true" />
               </button>
             </div>
+
+            {selectedStudent.codeEleve && (
+              <div className="rounded-2xl bg-amber-50 border border-amber-300 p-3.5 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-[11px] font-bold text-amber-900">🔑 Code Secret Parent</p>
+                  <p className="font-mono text-base font-extrabold text-amber-950 tracking-wider">
+                    {selectedStudent.codeEleve}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    triggerCopy(`modal-code-${selectedStudent.id}`, selectedStudent.codeEleve!)
+                  }
+                  className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-bold inline-flex items-center gap-1"
+                >
+                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>
+                    {copiedKey === `modal-code-${selectedStudent.id}` ? 'Copié' : 'Copier'}
+                  </span>
+                </button>
+              </div>
+            )}
 
             <div className="grid grid-cols-3 gap-3 text-center">
               <div className="rounded-2xl bg-blue-50 p-3">

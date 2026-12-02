@@ -77,6 +77,14 @@ export function HomeView({
             </button>
             <button
               type="button"
+              onClick={() => onNavigate('scratch')}
+              className="px-5 py-3 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-bold text-sm transition-colors flex items-center gap-2 whitespace-nowrap shadow-sm"
+            >
+              <span aria-hidden="true">🐱</span>
+              <span>Studio Scratch</span>
+            </button>
+            <button
+              type="button"
               onClick={() => onNavigate('ateliers')}
               className="px-5 py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold text-sm transition-colors flex items-center gap-2 whitespace-nowrap"
             >

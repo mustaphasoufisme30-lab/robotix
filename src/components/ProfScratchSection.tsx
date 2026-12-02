@@ -40,6 +40,7 @@ interface ProfScratchSectionProps {
     codeEcole: string;
     lienExempleScratch: string;
     niveau: ScratchDifficulty;
+    nomProf?: string;
   }) => Promise<void>;
   onDeleteScratchExercise: (exerciseId: string) => Promise<void>;
   onReviewScratchProject: (
@@ -51,6 +52,7 @@ interface ProfScratchSectionProps {
     }
   ) => Promise<void>;
   onDeleteScratchProject: (projectId: string) => Promise<void>;
+  onPreviewAsStudent?: (classe: NiveauClasse) => void;
 }
 
 const DIFFICULTY_STYLES: Record<ScratchDifficulty, string> = {
@@ -67,6 +69,7 @@ export function ProfScratchSection({
   onDeleteScratchExercise,
   onReviewScratchProject,
   onDeleteScratchProject,
+  onPreviewAsStudent,
 }: ProfScratchSectionProps) {
   // Filtre par classe pour Projets Scratch des élèves
   const [projClassFilter, setProjClassFilter] = useState<'Toutes' | NiveauClasse>('Toutes');
@@ -80,7 +83,11 @@ export function ProfScratchSection({
   const [niveau, setNiveau] = useState<ScratchDifficulty>('Facile');
   const [lienExempleScratch, setLienExempleScratch] = useState('');
   const [creating, setCreating] = useState(false);
-  const [createMsg, setCreateMsg] = useState<string | null>(null);
+  const [lastPublishedMeta, setLastPublishedMeta] = useState<{
+    classe: NiveauClasse;
+    groupe: TargetGroupe;
+    codeEcole: string;
+  } | null>(null);
   const [createErr, setCreateErr] = useState<string | null>(null);
 
   // État local des notes / commentaires en cours d'édition par projet
@@ -103,21 +110,25 @@ export function ProfScratchSection({
   const handleCreateExercise = async (e: React.FormEvent) => {
     e.preventDefault();
     setCreateErr(null);
-    setCreateMsg(null);
+    setLastPublishedMeta(null);
     if (!titre.trim() || !consigne.trim() || !classe) {
       setCreateErr('Remplis obligatoirement le Titre, la Consigne et la Classe.');
       return;
     }
+    const effectiveSchoolCode = (school?.codeEcole ?? '').trim().toUpperCase();
+    const publishedClasse = classe;
+    const publishedGroupe = groupe;
     setCreating(true);
     try {
       await onCreateScratchExercise({
         titre: titre.trim(),
         consigne: consigne.trim(),
-        classe,
-        groupe,
-        codeEcole: school?.codeEcole ?? '',
+        classe: publishedClasse,
+        groupe: publishedGroupe,
+        codeEcole: effectiveSchoolCode,
         lienExempleScratch: lienExempleScratch.trim(),
         niveau,
+        nomProf: 'Prof. Mahfoud',
       });
       setTitre('');
       setConsigne('');
@@ -125,7 +136,11 @@ export function ProfScratchSection({
       setGroupe('Tous');
       setNiveau('Facile');
       setLienExempleScratch('');
-      setCreateMsg('✅ Exercice Scratch créé et visible immédiatement par la classe ciblée !');
+      setLastPublishedMeta({
+        classe: publishedClasse,
+        groupe: publishedGroupe,
+        codeEcole: effectiveSchoolCode || 'NON-DEFINI',
+      });
     } catch {
       setCreateErr("Impossible d'enregistrer l'exercice Scratch dans Firestore.");
     } finally {
@@ -352,15 +367,33 @@ export function ProfScratchSection({
         )}
       </section>
 
-      {/* 2. CRÉER ET GÉRER LES EXERCICES SCRATCH (exercices_scratch) */}
+      {/* 2. PUBLIER ET GÉRER LES PROJETS / EXERCICES SCRATCH (exercices_scratch) */}
       <section className="bg-white rounded-3xl border border-slate-200 p-6 space-y-5">
-        <div>
-          <h2 className="font-display text-xl font-extrabold text-slate-900">
-            🧩 Créer un Exercice Scratch
-          </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Choisis la Classe, le Groupe et colle le lien ou l&apos;ID du projet exemple Scratch à reproduire.
-          </p>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="font-display text-xl font-extrabold text-slate-900">
+              🧩 Publier un projet Scratch
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Choisis la Classe, le Groupe et colle le lien ou l&apos;ID du projet exemple Scratch à reproduire.
+            </p>
+          </div>
+          {onPreviewAsStudent && (
+            <button
+              type="button"
+              onClick={() =>
+                onPreviewAsStudent(
+                  exClassFilter !== 'Toutes' ? exClassFilter : '6ème'
+                )
+              }
+              className="px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>
+                Voir comme un élève de {exClassFilter !== 'Toutes' ? exClassFilter : '6ème'}
+              </span>
+            </button>
+          )}
         </div>
 
         {createErr && (
@@ -368,9 +401,25 @@ export function ProfScratchSection({
             ⚠️ {createErr}
           </div>
         )}
-        {createMsg && (
-          <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs font-bold text-emerald-800">
-            {createMsg}
+        {lastPublishedMeta && (
+          <div
+            role="status"
+            className="rounded-2xl bg-emerald-50 border-2 border-emerald-300 p-4 flex flex-wrap items-center justify-between gap-3"
+          >
+            <p className="text-xs sm:text-sm font-extrabold text-emerald-900">
+              ✅ Publié avec succès pour : Classe {lastPublishedMeta.classe} - Groupe{' '}
+              {lastPublishedMeta.groupe} - CodeEcole {lastPublishedMeta.codeEcole}
+            </p>
+            {onPreviewAsStudent && (
+              <button
+                type="button"
+                onClick={() => onPreviewAsStudent(lastPublishedMeta.classe)}
+                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap shadow-xs"
+              >
+                <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Voir comme un élève de {lastPublishedMeta.classe}</span>
+              </button>
+            )}
           </div>
         )}
 
@@ -523,10 +572,10 @@ export function ProfScratchSection({
                   key={ex.id}
                   className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 flex items-start justify-between gap-3"
                 >
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5 mb-1">
                       <span className="px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-[11px] font-extrabold text-blue-700">
-                        {ex.classe}
+                        Classe : {ex.classe}
                       </span>
                       <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-[11px] font-bold text-slate-700">
                         {formatTargetGroupLabel(ex.groupe)}
@@ -541,10 +590,21 @@ export function ProfScratchSection({
                     </div>
                     <p className="font-bold text-slate-900 text-sm">{ex.titre}</p>
                     <p className="text-xs text-slate-600 mt-1 line-clamp-2">{ex.consigne}</p>
-                    {ex.lienExempleScratch && (
-                      <p className="text-[11px] font-mono text-slate-500 mt-1">
-                        ID exemple : {extractScratchProjectId(ex.lienExempleScratch) ?? ex.lienExempleScratch}
-                      </p>
+                    <p className="text-[11px] font-mono text-slate-500 mt-1">
+                      CodeÉcole : {ex.codeEcole || school?.codeEcole || '—'}
+                      {ex.lienExempleScratch
+                        ? ` · ID exemple : ${extractScratchProjectId(ex.lienExempleScratch) ?? ex.lienExempleScratch}`
+                        : ''}
+                    </p>
+                    {onPreviewAsStudent && (
+                      <button
+                        type="button"
+                        onClick={() => onPreviewAsStudent(ex.classe)}
+                        className="mt-2.5 px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-bold inline-flex items-center gap-1"
+                      >
+                        <Eye className="w-3 h-3" aria-hidden="true" />
+                        <span>Voir comme un élève de {ex.classe}</span>
+                      </button>
                     )}
                   </div>
                   <button
