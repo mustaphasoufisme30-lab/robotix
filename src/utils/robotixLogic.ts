@@ -638,3 +638,116 @@ export function validateProfCodeChange(params: {
   }
   return { ok: true, nextCode: next };
 }
+
+function sanitizeCodeToken(value: string, fallback: string): string {
+  const cleaned = (value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
+  return cleaned || fallback;
+}
+
+/**
+ * Génère un code élève au format PRENOM-CLASSE-XXXX (majuscules, sans espace, sans accent).
+ * Exemple : YOUSSEF-6EME-4821, SALMA-CE2-9134
+ */
+export function generateStudentCode(
+  prenom: string,
+  classe: string,
+  existingCodes: string[] = [],
+  forcedFourDigitNumber?: number
+): string {
+  const cleanPrenom = sanitizeCodeToken(prenom, 'ELEVE');
+  const cleanClasse = sanitizeCodeToken(classe, 'CP');
+  const taken = new Set(existingCodes.map((c) => c.trim().toUpperCase()));
+
+  if (typeof forcedFourDigitNumber === 'number' && Number.isFinite(forcedFourDigitNumber)) {
+    const num = Math.max(1000, Math.min(9999, Math.floor(forcedFourDigitNumber)));
+    return `${cleanPrenom}-${cleanClasse}-${num}`;
+  }
+
+  for (let attempt = 0; attempt < 30; attempt++) {
+    const random4 = Math.floor(1000 + Math.random() * 9000);
+    const candidate = `${cleanPrenom}-${cleanClasse}-${random4}`;
+    if (!taken.has(candidate)) {
+      return candidate;
+    }
+  }
+
+  const fallback4 = Math.floor(1000 + Math.random() * 9000);
+  return `${cleanPrenom}-${cleanClasse}-${fallback4}`;
+}
+
+export function buildParentShareMessage(prenom: string, codeEleve: string): string {
+  const cleanPrenom = prenom.trim() || "votre enfant";
+  const cleanCode = codeEleve.trim().toUpperCase();
+  return `Bonjour, voici le code secret de ${cleanPrenom} : ${cleanCode}. Entrez-le dans l'Espace Parent.`;
+}
+
+export function verifyParentChildLink(params: {
+  codeEcoleInput: string;
+  codeEleveInput: string;
+  students: Student[];
+  schools: School[];
+}): { ok: boolean; student?: Student; codeEcole?: string; error?: string } {
+  const inputSchool = params.codeEcoleInput.trim().toUpperCase();
+  const inputStudentCode = params.codeEleveInput.trim().toUpperCase();
+
+  if (!inputSchool || !inputStudentCode) {
+    return { ok: false, error: 'Code incorrect, demande le code à ton Prof' };
+  }
+
+  const matchedSchool = verifySchoolCode(inputSchool, params.schools);
+  const fallbackSchoolCode = params.schools[0]?.codeEcole?.trim().toUpperCase() ?? '';
+
+  const matchedStudent = params.students.find(
+    (s) => (s.codeEleve ?? '').trim().toUpperCase() === inputStudentCode
+  );
+
+  if (!matchedStudent) {
+    return { ok: false, error: 'Code incorrect, demande le code à ton Prof' };
+  }
+
+  const studentSchoolCode =
+    (matchedStudent.codeEcole ?? '').trim().toUpperCase() || fallbackSchoolCode;
+
+  if (!studentSchoolCode || studentSchoolCode !== inputSchool) {
+    return { ok: false, error: 'Code incorrect, demande le code à ton Prof' };
+  }
+
+  if (params.schools.length > 0 && !matchedSchool && studentSchoolCode !== inputSchool) {
+    return { ok: false, error: 'Code incorrect, demande le code à ton Prof' };
+  }
+
+  return {
+    ok: true,
+    student: matchedStudent,
+    codeEcole: matchedSchool?.codeEcole ?? studentSchoolCode,
+  };
+}
+
+export function getParentScopedChildData(params: {
+  eleveId: string;
+  students: Student[];
+  results: Result[];
+  scratchProjects: ScratchProject[];
+  ateliers: Atelier[];
+}) {
+  const child = params.students.find((s) => s.id === params.eleveId) ?? null;
+  if (!child) {
+    return {
+      child: null,
+      results: [] as Result[],
+      scratchProjects: [] as ScratchProject[],
+      ateliers: [] as Atelier[],
+    };
+  }
+  return {
+    child,
+    results: params.results.filter((r) => r.studentId === child.id),
+    scratchProjects: params.scratchProjects.filter((p) => p.eleveId === child.id),
+    ateliers: params.ateliers.filter((a) => a.studentId === child.id),
+  };
+}
+

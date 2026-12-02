@@ -14,12 +14,16 @@ import {
   ClipboardList,
   Download,
   FileText,
+  Copy,
+  RefreshCw,
+  MessageSquare,
 } from 'lucide-react';
 import type {
   Atelier,
   GroupeClasse,
   Lesson,
   NiveauClasse,
+  ParentAccount,
   Result,
   School,
   ScratchDifficulty,
@@ -34,6 +38,7 @@ import {
   BADGE_CATALOG,
   CLASSES,
   GROUPES,
+  buildParentShareMessage,
   computeDashboardStats,
   filterResultsForProf,
   formatShortDate,
@@ -42,10 +47,36 @@ import {
 } from '../utils/robotixLogic';
 import { ProfScratchSection } from './ProfScratchSection';
 
+async function copyToClipboard(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fallback below
+  }
+  try {
+    const el = document.createElement('textarea');
+    el.value = text;
+    el.setAttribute('readonly', '');
+    el.style.position = 'fixed';
+    el.style.opacity = '0';
+    document.body.appendChild(el);
+    el.select();
+    document.execCommand('copy');
+    document.body.removeChild(el);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 interface ProfDashboardViewProps {
   schools: School[];
   requests: StudentRequest[];
   students: Student[];
+  parents: ParentAccount[];
   lessons: Lesson[];
   results: Result[];
   ateliers: Atelier[];
@@ -54,6 +85,7 @@ interface ProfDashboardViewProps {
   onSaveSchool: (nomEcole: string, codeEcole: string, existingId?: string) => Promise<void>;
   onAcceptRequest: (req: StudentRequest) => Promise<void>;
   onRefuseRequest: (reqId: string) => Promise<void>;
+  onRegenerateStudentCode: (student: Student) => Promise<string>;
   onPublishAtelier: (atelier: Atelier) => Promise<void>;
   onDeleteAtelier: (atelierId: string) => Promise<void>;
   onToggleProjetSemaine: (atelier: Atelier) => Promise<void>;
@@ -85,6 +117,7 @@ export function ProfDashboardView({
   schools,
   requests,
   students,
+  parents,
   lessons,
   results,
   ateliers,
@@ -93,6 +126,7 @@ export function ProfDashboardView({
   onSaveSchool,
   onAcceptRequest,
   onRefuseRequest,
+  onRegenerateStudentCode,
   onPublishAtelier,
   onDeleteAtelier,
   onToggleProjetSemaine,
@@ -111,6 +145,8 @@ export function ProfDashboardView({
     'tous'
   );
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [regenBusyId, setRegenBusyId] = useState<string | null>(null);
 
   // Paramètres École
   const currentSchool = schools[0] ?? null;
@@ -119,6 +155,20 @@ export function ProfDashboardView({
   const [savingSchool, setSavingSchool] = useState(false);
   const [schoolMsg, setSchoolMsg] = useState<string | null>(null);
   const [actionBusyId, setActionBusyId] = useState<string | null>(null);
+
+  const triggerCopy = async (key: string, text: string) => {
+    await copyToClipboard(text);
+    setCopiedKey(key);
+    window.setTimeout(() => {
+      setCopiedKey((prev) => (prev === key ? null : prev));
+    }, 2200);
+  };
+
+  const getLinkedParentName = (st: Student): string | null => {
+    if (st.parentNom && st.parentNom.trim()) return st.parentNom.trim();
+    const linked = parents.find((p) => p.eleveId === st.id || (st.parentId && p.id === st.parentId));
+    return linked?.nom?.trim() || null;
+  };
 
   useEffect(() => {
     if (currentSchool) {
@@ -365,51 +415,152 @@ export function ProfDashboardView({
               <table className="w-full text-left border-collapse text-sm">
                 <thead>
                   <tr className="border-b border-slate-200 text-xs font-bold text-slate-500">
-                    <th className="py-3 pr-4">Élève</th>
-                    <th className="py-3 px-3">Classe / Groupe</th>
-                    <th className="py-3 px-3">Points Robotix</th>
-                    <th className="py-3 px-3">Badges</th>
-                    <th className="py-3 px-3">Exercices terminés</th>
-                    <th className="py-3 px-3">Dernière activité</th>
-                    <th className="py-3 pl-3 text-right">Action</th>
+                    <th className="py-3 pr-3">Photo</th>
+                    <th className="py-3 px-3">Prénom</th>
+                    <th className="py-3 px-3">Classe</th>
+                    <th className="py-3 px-3">Groupe</th>
+                    <th className="py-3 px-3">Code Élève</th>
+                    <th className="py-3 px-3">Parent lié</th>
+                    <th className="py-3 pl-3 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredStudents.map((st) => (
-                    <tr key={st.id} className="hover:bg-slate-50/70">
-                      <td className="py-3.5 pr-4 font-bold text-slate-900 whitespace-nowrap">
-                        <span className="mr-2" aria-hidden="true">
-                          {getAvatarEmoji(st.avatar)}
-                        </span>
-                        {st.prenom} {st.nom}
-                      </td>
-                      <td className="py-3.5 px-3 text-slate-600 whitespace-nowrap">
-                        {st.classe} · {st.groupe}
-                      </td>
-                      <td className="py-3.5 px-3 font-mono font-bold text-blue-600 tabular-nums">
-                        {st.points} pts
-                      </td>
-                      <td className="py-3.5 px-3 font-mono font-semibold text-amber-700 tabular-nums">
-                        {st.badges.length}
-                      </td>
-                      <td className="py-3.5 px-3 font-mono text-slate-700 tabular-nums">
-                        {stats.completedByStudent[st.id] ?? 0}
-                      </td>
-                      <td className="py-3.5 px-3 text-xs text-slate-500 whitespace-nowrap">
-                        {formatShortDate(st.derniereActivite)}
-                      </td>
-                      <td className="py-3.5 pl-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedStudent(st)}
-                          className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-xs font-bold text-slate-700 inline-flex items-center gap-1 whitespace-nowrap"
-                        >
-                          <Eye className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Détail</span>
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
+                  {filteredStudents.map((st) => {
+                    const linkedParentName = getLinkedParentName(st);
+                    const codeCopied = copiedKey === `code-${st.id}`;
+                    const msgCopied = copiedKey === `msg-${st.id}`;
+                    const isRegenerating = regenBusyId === st.id;
+                    return (
+                      <tr key={st.id} className="hover:bg-slate-50/70 align-middle">
+                        <td className="py-3.5 pr-3">
+                          <div
+                            aria-hidden="true"
+                            className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center text-2xl shrink-0"
+                          >
+                            {getAvatarEmoji(st.avatar)}
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-3 whitespace-nowrap">
+                          <div className="font-bold text-slate-900">{st.prenom}</div>
+                          <div className="text-xs text-slate-500">
+                            {st.nom} · {st.points} pts
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-3 font-semibold text-slate-800 whitespace-nowrap">
+                          {st.classe}
+                        </td>
+                        <td className="py-3.5 px-3 text-slate-600 whitespace-nowrap">
+                          {st.groupe}
+                        </td>
+                        <td className="py-3.5 px-3 whitespace-nowrap">
+                          {st.codeEleve ? (
+                            <div className="inline-flex items-center gap-2">
+                              <span className="px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-300 font-mono text-sm sm:text-base font-extrabold text-amber-950 tracking-wider">
+                                {st.codeEleve}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => triggerCopy(`code-${st.id}`, st.codeEleve!)}
+                                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 transition-colors ${
+                                  codeCopied
+                                    ? 'bg-emerald-600 text-white'
+                                    : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                                }`}
+                              >
+                                {codeCopied ? (
+                                  <>
+                                    <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                                    <span>Copié</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                                    <span>Copier</span>
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="text-xs italic text-slate-400">
+                              À générer (prochaine connexion)
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-3 whitespace-nowrap">
+                          {linkedParentName ? (
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800">
+                              <span aria-hidden="true">👨‍👩‍👧</span>
+                              <span>{linkedParentName}</span>
+                            </span>
+                          ) : (
+                            <span className="text-xs italic text-slate-400">Pas encore lié</span>
+                          )}
+                        </td>
+                        <td className="py-3.5 pl-3 text-right">
+                          <div className="flex flex-wrap items-center justify-end gap-1.5">
+                            {st.codeEleve && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  triggerCopy(
+                                    `msg-${st.id}`,
+                                    buildParentShareMessage(st.prenom, st.codeEleve!)
+                                  )
+                                }
+                                title="Copier le message prêt à envoyer au parent"
+                                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap transition-colors ${
+                                  msgCopied
+                                    ? 'bg-emerald-600 text-white'
+                                    : 'bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200'
+                                }`}
+                              >
+                                {msgCopied ? (
+                                  <>
+                                    <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                                    <span>Message copié</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
+                                    <span>Copier le message pour le parent</span>
+                                  </>
+                                )}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={isRegenerating}
+                              onClick={async () => {
+                                setRegenBusyId(st.id);
+                                try {
+                                  await onRegenerateStudentCode(st);
+                                } finally {
+                                  setRegenBusyId(null);
+                                }
+                              }}
+                              className="px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 disabled:opacity-50 text-amber-900 border border-amber-200 text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap"
+                            >
+                              <RefreshCw
+                                className={`w-3.5 h-3.5 ${isRegenerating ? 'animate-spin' : ''}`}
+                                aria-hidden="true"
+                              />
+                              <span>
+                                {st.codeEleve ? 'Régénérer le code' : 'Générer le code'}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedStudent(st)}
+                              className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-xs font-bold text-slate-700 inline-flex items-center gap-1 whitespace-nowrap"
+                            >
+                              <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>Détail</span>
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

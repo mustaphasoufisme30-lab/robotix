@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   AVATARS,
+  buildParentShareMessage,
   buildTurboWarpEmbedUrl,
   computeDashboardStats,
   evaluateQuiz,
@@ -11,7 +12,9 @@ import {
   filterScratchExercisesForStudent,
   filterScratchProjectsForProf,
   findStudentByNomPrenom,
+  generateStudentCode,
   getAvatarEmoji,
+  getParentScopedChildData,
   getRobotixLevel,
   isExerciseVisibleForStudent,
   isLessonVisibleForStudent,
@@ -21,6 +24,7 @@ import {
   SCRATCH_EDITOR_EMBED_URL,
   validateProfCodeChange,
   validateProjectFileSize,
+  verifyParentChildLink,
   verifySchoolCode,
 } from './robotixLogic';
 import type {
@@ -608,4 +612,123 @@ test('validateProfCodeChange verifies current code, minimum length, and confirma
   });
   assert.equal(valid.ok, true);
   assert.equal(valid.nextCode, '2026');
+});
+
+test('generateStudentCode formats PRENOM-CLASSE-XXXX uppercase without accents or spaces', () => {
+  assert.equal(generateStudentCode('Youssef', '6ème', [], 4821), 'YOUSSEF-6EME-4821');
+  assert.equal(generateStudentCode('Salma', 'CE2', [], 9134), 'SALMA-CE2-9134');
+  assert.equal(generateStudentCode('Éléna Marie', 'CM1', [], 2050), 'ELENAMARIE-CM1-2050');
+
+  const randomCode = generateStudentCode('Driss', 'CP', ['DRISS-CP-1111']);
+  assert.match(randomCode, /^DRISS-CP-\d{4}$/);
+  assert.notEqual(randomCode, 'DRISS-CP-1111');
+});
+
+test('buildParentShareMessage formats exact parent share message', () => {
+  assert.equal(
+    buildParentShareMessage('Youssef', 'YOUSSEF-6EME-4821'),
+    "Bonjour, voici le code secret de Youssef : YOUSSEF-6EME-4821. Entrez-le dans l'Espace Parent."
+  );
+});
+
+test('verifyParentChildLink validates codeEcole + codeEleve and isolates only the linked child', () => {
+  const schools: School[] = [
+    { id: 's-main', nomEcole: 'École Al Amal', codeEcole: 'ROBOTIX-FEZ-2026' },
+  ];
+  const students: Student[] = [
+    {
+      id: 'st-1',
+      nom: 'El Amrani',
+      prenom: 'Youssef',
+      classe: '6ème',
+      groupe: 'Groupe A',
+      codeEcole: 'ROBOTIX-FEZ-2026',
+      codeEleve: 'YOUSSEF-6EME-4821',
+      avatar: 'garcon',
+      points: 110,
+      badges: ['badge_or'],
+      derniereActivite: '2026-12-01',
+    },
+    {
+      id: 'st-2',
+      nom: 'Bennani',
+      prenom: 'Salma',
+      classe: 'CE2',
+      groupe: 'Groupe B',
+      codeEcole: 'ROBOTIX-FEZ-2026',
+      codeEleve: 'SALMA-CE2-9134',
+      avatar: 'fille',
+      points: 75,
+      badges: [],
+      derniereActivite: '2026-12-01',
+    },
+  ];
+
+  const ok = verifyParentChildLink({
+    codeEcoleInput: ' robotix-fez-2026 ',
+    codeEleveInput: ' youssef-6eme-4821 ',
+    students,
+    schools,
+  });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.student?.id, 'st-1');
+
+  const wrongChild = verifyParentChildLink({
+    codeEcoleInput: 'ROBOTIX-FEZ-2026',
+    codeEleveInput: 'YOUSSEF-6EME-9999',
+    students,
+    schools,
+  });
+  assert.equal(wrongChild.ok, false);
+  assert.equal(wrongChild.error, 'Code incorrect, demande le code à ton Prof');
+
+  const wrongSchool = verifyParentChildLink({
+    codeEcoleInput: 'AUTRE-ECOLE',
+    codeEleveInput: 'YOUSSEF-6EME-4821',
+    students,
+    schools,
+  });
+  assert.equal(wrongSchool.ok, false);
+  assert.equal(wrongSchool.error, 'Code incorrect, demande le code à ton Prof');
+
+  const scoped = getParentScopedChildData({
+    eleveId: 'st-1',
+    students,
+    results: [
+      { id: 'r1', studentId: 'st-1', lessonId: 'l1', score: 19, date: '2026-12-01' },
+      { id: 'r2', studentId: 'st-2', lessonId: 'l1', score: 12, date: '2026-12-01' },
+    ],
+    scratchProjects: [
+      {
+        id: 'p1',
+        eleveId: 'st-1',
+        elevePrenom: 'Youssef',
+        classe: '6ème',
+        codeEcole: 'ROBOTIX-FEZ-2026',
+        titre: 'Robot Youssef',
+        lienProjet: 'https://scratch.mit.edu/projects/123456',
+        dateCreation: '2026-12-01',
+      },
+      {
+        id: 'p2',
+        eleveId: 'st-2',
+        elevePrenom: 'Salma',
+        classe: 'CE2',
+        codeEcole: 'ROBOTIX-FEZ-2026',
+        titre: 'Robot Salma',
+        lienProjet: 'https://scratch.mit.edu/projects/654321',
+        dateCreation: '2026-12-01',
+      },
+    ],
+    ateliers: [],
+  });
+  assert.equal(scoped.child?.id, 'st-1');
+  assert.deepEqual(
+    scoped.results.map((r) => r.id),
+    ['r1']
+  );
+  assert.deepEqual(
+    scoped.scratchProjects.map((p) => p.id),
+    ['p1']
+  );
 });

@@ -64,9 +64,10 @@ export async function testFirestoreConnection(): Promise<{ ok: boolean; message?
   }
 }
 
-// Mémorisation légère de la session élève via cookie (sans localStorage)
+// Mémorisation légère de la session élève et parent via cookie (sans localStorage)
 const STUDENT_COOKIE = 'robotix_student_id';
 const REQUEST_COOKIE = 'robotix_request_id';
+const PARENT_COOKIE = 'robotix_parent_id';
 
 function setCookie(name: string, value: string, days = 180): void {
   if (typeof document === 'undefined') return;
@@ -99,6 +100,7 @@ export function getSavedStudentId(): string | null {
 export function saveStudentId(studentId: string): void {
   setCookie(STUDENT_COOKIE, studentId);
   clearCookie(REQUEST_COOKIE);
+  clearCookie(PARENT_COOKIE);
 }
 
 export function clearStudentSession(): void {
@@ -112,4 +114,18 @@ export function getPendingRequestId(): string | null {
 
 export function savePendingRequestId(requestId: string): void {
   setCookie(REQUEST_COOKIE, requestId, 30);
+}
+
+export function getSavedParentId(): string | null {
+  return getCookie(PARENT_COOKIE);
+}
+
+export function saveParentId(parentId: string): void {
+  setCookie(PARENT_COOKIE, parentId);
+  clearCookie(STUDENT_COOKIE);
+  clearCookie(REQUEST_COOKIE);
+}
+
+export function clearParentSession(): void {
+  clearCookie(PARENT_COOKIE);
 }

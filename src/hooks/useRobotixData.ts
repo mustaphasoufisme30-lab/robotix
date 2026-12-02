@@ -22,6 +22,7 @@ import type {
   GroupeClasse,
   Lesson,
   NiveauClasse,
+  ParentAccount,
   PublicationStatut,
   Result,
   School,
@@ -35,6 +36,7 @@ import type {
 } from '../types';
 import {
   extractScratchProjectId,
+  generateStudentCode,
   mergeStudentBadges,
   normalizeScratchProjectUrl,
   normalizeTargetGroup,
@@ -44,6 +46,7 @@ export interface RobotixDataState {
   schools: School[];
   requests: StudentRequest[];
   students: Student[];
+  parents: ParentAccount[];
   lessons: Lesson[];
   exercises: Exercise[];
   results: Result[];
@@ -58,6 +61,7 @@ export function useRobotixData() {
   const [schools, setSchools] = useState<School[]>([]);
   const [requests, setRequests] = useState<StudentRequest[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
+  const [parents, setParents] = useState<ParentAccount[]>([]);
   const [lessons, setLessons] = useState<Lesson[]>([]);
   const [exercises, setExercises] = useState<Exercise[]>([]);
   const [results, setResults] = useState<Result[]>([]);
@@ -120,6 +124,10 @@ export function useRobotixData() {
             groupe: (data.groupe as GroupeClasse) ?? 'Groupe A',
             avatar: (data.avatar === 'fille' ? 'fille' : 'garcon') as AvatarKey,
             codeEcole: String(data.codeEcole ?? ''),
+            codeEleve:
+              typeof data.codeEleve === 'string' && data.codeEleve.trim()
+                ? data.codeEleve.trim().toUpperCase()
+                : undefined,
             createdAt: String(data.createdAt ?? new Date().toISOString()),
           };
         });
@@ -142,6 +150,18 @@ export function useRobotixData() {
             classe: (data.classe as NiveauClasse) ?? 'CP',
             groupe: (data.groupe as GroupeClasse) ?? 'Groupe A',
             codeEcole: String(data.codeEcole ?? ''),
+            codeEleve:
+              typeof data.codeEleve === 'string' && data.codeEleve.trim()
+                ? data.codeEleve.trim().toUpperCase()
+                : undefined,
+            parentId:
+              typeof data.parentId === 'string' && data.parentId.trim()
+                ? data.parentId.trim()
+                : undefined,
+            parentNom:
+              typeof data.parentNom === 'string' && data.parentNom.trim()
+                ? data.parentNom.trim()
+                : undefined,
             avatar: (data.avatar === 'fille' ? 'fille' : 'garcon') as AvatarKey,
             points: Number(data.points ?? 0),
             badges: Array.isArray(data.badges) ? data.badges.map(String) : [],
@@ -153,6 +173,26 @@ export function useRobotixData() {
         setLoadedFlags((prev) => ({ ...prev, students: true }));
       },
       handleSnapError('students')
+    );
+
+    const unsubParents = onSnapshot(
+      collection(db, 'parents'),
+      (snap) => {
+        const list: ParentAccount[] = snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            nom: String(data.nom ?? ''),
+            codeEcole: String(data.codeEcole ?? ''),
+            eleveId: String(data.eleveId ?? ''),
+            codeEleve: String(data.codeEleve ?? ''),
+            createdAt: String(data.createdAt ?? ''),
+          };
+        });
+        list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        setParents(list);
+      },
+      handleSnapError('parents')
     );
 
     const unsubLessons = onSnapshot(
@@ -343,6 +383,7 @@ export function useRobotixData() {
       unsubSchools();
       unsubRequests();
       unsubStudents();
+      unsubParents();
       unsubLessons();
       unsubExercises();
       unsubResults();
@@ -388,13 +429,15 @@ export function useRobotixData() {
   }, []);
 
   const createStudentRequest = useCallback(
-    async (payload: Omit<StudentRequest, 'id' | 'createdAt'>): Promise<string> => {
+    async (payload: Omit<StudentRequest, 'id' | 'createdAt' | 'codeEleve'>): Promise<string> => {
       try {
+        const autoCode = generateStudentCode(payload.prenom, payload.classe);
         const ref = await addDoc(collection(db, 'requests'), {
           ...payload,
           nom: payload.nom.trim(),
           prenom: payload.prenom.trim(),
           codeEcole: payload.codeEcole.trim().toUpperCase(),
+          codeEleve: autoCode,
           createdAt: new Date().toISOString(),
         });
         return ref.id;
@@ -406,26 +449,104 @@ export function useRobotixData() {
     []
   );
 
-  const acceptStudentRequest = useCallback(async (request: StudentRequest) => {
-    try {
-      // On réutilise l'ID de la demande comme studentId pour la bascule instantanée côté élève
-      await setDoc(doc(db, 'students', request.id), {
-        nom: request.nom,
-        prenom: request.prenom,
-        classe: request.classe,
-        groupe: request.groupe,
-        codeEcole: request.codeEcole,
-        avatar: request.avatar,
-        points: 0,
-        badges: [],
-        derniereActivite: new Date().toISOString(),
-      });
-      await deleteDoc(doc(db, 'requests', request.id));
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, `students/${request.id}`);
-      throw error;
-    }
-  }, []);
+  const acceptStudentRequest = useCallback(
+    async (request: StudentRequest, existingCodes: string[] = []) => {
+      try {
+        const codeEleve =
+          request.codeEleve?.trim().toUpperCase() ||
+          generateStudentCode(request.prenom, request.classe, existingCodes);
+        // On réutilise l'ID de la demande comme studentId pour la bascule instantanée côté élève
+        await setDoc(doc(db, 'students', request.id), {
+          nom: request.nom,
+          prenom: request.prenom,
+          classe: request.classe,
+          groupe: request.groupe,
+          codeEcole: request.codeEcole,
+          codeEleve,
+          points: 0,
+          badges: [],
+          avatar: request.avatar,
+          derniereActivite: new Date().toISOString(),
+        });
+        await deleteDoc(doc(db, 'requests', request.id));
+      } catch (error) {
+        handleFirestoreError(error, OperationType.WRITE, `students/${request.id}`);
+        throw error;
+      }
+    },
+    []
+  );
+
+  const ensureStudentCode = useCallback(
+    async (student: Student, existingCodes: string[] = []): Promise<string> => {
+      if (student.codeEleve && student.codeEleve.trim()) {
+        return student.codeEleve.trim().toUpperCase();
+      }
+      const nextCode = generateStudentCode(student.prenom, student.classe, existingCodes);
+      try {
+        await updateDoc(doc(db, 'students', student.id), {
+          codeEleve: nextCode,
+        });
+        return nextCode;
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, `students/${student.id}`);
+        throw error;
+      }
+    },
+    []
+  );
+
+  const regenerateStudentCode = useCallback(
+    async (student: Student, existingCodes: string[] = []): Promise<string> => {
+      const taken = [...existingCodes, student.codeEleve ?? ''].filter(Boolean);
+      const nextCode = generateStudentCode(student.prenom, student.classe, taken);
+      try {
+        await updateDoc(doc(db, 'students', student.id), {
+          codeEleve: nextCode,
+        });
+        if (student.parentId) {
+          await updateDoc(doc(db, 'parents', student.parentId), {
+            codeEleve: nextCode,
+          }).catch(() => {});
+        }
+        return nextCode;
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, `students/${student.id}`);
+        throw error;
+      }
+    },
+    []
+  );
+
+  const linkParentToStudent = useCallback(
+    async (params: {
+      parentNom: string;
+      codeEcole: string;
+      student: Student;
+    }): Promise<string> => {
+      const cleanNom = params.parentNom.trim();
+      const cleanSchool = params.codeEcole.trim().toUpperCase();
+      const cleanCodeEleve = (params.student.codeEleve ?? '').trim().toUpperCase();
+      try {
+        const parentRef = await addDoc(collection(db, 'parents'), {
+          nom: cleanNom,
+          codeEcole: cleanSchool,
+          eleveId: params.student.id,
+          codeEleve: cleanCodeEleve,
+          createdAt: new Date().toISOString(),
+        });
+        await updateDoc(doc(db, 'students', params.student.id), {
+          parentId: parentRef.id,
+          parentNom: cleanNom,
+        });
+        return parentRef.id;
+      } catch (error) {
+        handleFirestoreError(error, OperationType.WRITE, 'parents');
+        throw error;
+      }
+    },
+    []
+  );
 
   const refuseStudentRequest = useCallback(async (requestId: string) => {
     try {
@@ -823,6 +944,7 @@ export function useRobotixData() {
     schools,
     requests,
     students,
+    parents,
     lessons,
     exercises,
     results,
@@ -835,6 +957,9 @@ export function useRobotixData() {
     saveProfCode,
     createStudentRequest,
     acceptStudentRequest,
+    ensureStudentCode,
+    regenerateStudentCode,
+    linkParentToStudent,
     refuseStudentRequest,
     createLesson,
     updateLesson,

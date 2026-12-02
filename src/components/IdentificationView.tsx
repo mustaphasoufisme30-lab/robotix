@@ -36,6 +36,7 @@ interface IdentificationViewProps {
   onReconnectValidatedStudent: (studentId: string) => void;
   onResetPending: () => void;
   onOpenProfModal: () => void;
+  onOpenParentModal: () => void;
 }
 
 export function IdentificationView({
@@ -48,6 +49,7 @@ export function IdentificationView({
   onReconnectValidatedStudent,
   onResetPending,
   onOpenProfModal,
+  onOpenParentModal,
 }: IdentificationViewProps) {
   const [codeEcole, setCodeEcole] = useState('');
   const [nom, setNom] = useState('');
@@ -156,26 +158,36 @@ export function IdentificationView({
 
   return (
     <div className="min-h-screen bg-[#F7F9FC] flex flex-col">
-      {/* Top Bar minimaliste pour Identification + accès Mode Prof */}
+      {/* Top Bar minimaliste pour Identification + accès Espace Parent & Mode Prof */}
       <header className="bg-white border-b border-slate-200">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
-          <div className="font-display text-xl font-extrabold tracking-tight text-blue-600 flex items-center gap-2 whitespace-nowrap shrink-0">
+        <div className="max-w-6xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-6">
+          <div className="font-display text-lg sm:text-xl font-extrabold tracking-tight text-blue-600 flex items-center gap-1.5 sm:gap-2 whitespace-nowrap shrink-0">
             <span aria-hidden="true">🤖</span>
             <span>ROBOTIX</span>
           </div>
-          <div className="hidden sm:block text-sm text-slate-500 truncate">
+          <div className="hidden md:block text-sm text-slate-500 truncate">
             {primarySchool
               ? `🏫 ${primarySchool.nomEcole}`
               : '🇲🇦 Robotique & Scratch · CP à 6ème'}
           </div>
-          <button
-            type="button"
-            onClick={onOpenProfModal}
-            className="px-3.5 py-2 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-slate-200 transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5"
-          >
-            <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Mode Prof</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onOpenParentModal}
+              className="px-2.5 sm:px-3.5 py-2 rounded-lg text-xs font-bold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5"
+            >
+              <span aria-hidden="true">👨‍👩‍👧</span>
+              <span>Espace Parent</span>
+            </button>
+            <button
+              type="button"
+              onClick={onOpenProfModal}
+              className="px-2.5 sm:px-3.5 py-2 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-slate-200 transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5"
+            >
+              <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Mode Prof</span>
+            </button>
+          </div>
         </div>
       </header>
 
@@ -547,6 +559,25 @@ export function IdentificationView({
                       </button>
                     </form>
                   </div>
+                </div>
+
+                {/* Accès Espace Parent */}
+                <div className="mt-5 rounded-2xl bg-indigo-50/70 border border-indigo-200 p-4 flex flex-wrap items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="font-display text-sm font-extrabold text-indigo-950">
+                      👨‍👩‍👧 Vous êtes Parent ?
+                    </p>
+                    <p className="text-xs text-indigo-800/80 mt-0.5">
+                      Suivez les progrès et projets de votre enfant avec le Code École + Code Élève.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onOpenParentModal}
+                    className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold whitespace-nowrap transition-colors shadow-xs"
+                  >
+                    Accéder à l&apos;Espace Parent
+                  </button>
                 </div>
               </div>
             )}

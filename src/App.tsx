@@ -1,8 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
+  clearParentSession,
   clearStudentSession,
   getPendingRequestId,
+  getSavedParentId,
   getSavedStudentId,
+  saveParentId,
   savePendingRequestId,
   saveStudentId,
 } from './firebase';
@@ -17,11 +20,14 @@ import { AteliersView } from './components/AteliersView';
 import { ProfileView } from './components/ProfileView';
 import { ProfDashboardView } from './components/ProfDashboardView';
 import { ProfPinModal } from './components/ProfPinModal';
+import { ParentAuthModal } from './components/ParentAuthModal';
+import { ParentDashboardView } from './components/ParentDashboardView';
 
 export default function App() {
   const data = useRobotixData();
 
   const [studentId, setStudentId] = useState<string | null>(() => getSavedStudentId());
+  const [parentId, setParentId] = useState<string | null>(() => getSavedParentId());
   const [pendingRequestId, setPendingRequestId] = useState<string | null>(() =>
     getPendingRequestId()
   );
@@ -32,14 +38,20 @@ export default function App() {
     return new URLSearchParams(window.location.search).get('autostart') === '1';
   });
   const [showPinModal, setShowPinModal] = useState(false);
+  const [showParentModal, setShowParentModal] = useState(false);
   const [activeTab, setActiveTab] = useState<ActiveTab>('accueil');
   const [homeLessonId, setHomeLessonId] = useState<string | null>(null);
+  const generatedCodeGuardRef = useRef<Set<string>>(new Set());
 
   const activeStudent = data.students.find((s) => s.id === studentId) ?? null;
+  const activeParent = data.parents.find((p) => p.id === parentId) ?? null;
   const pendingRequest =
     data.requests.find((r) => r.id === pendingRequestId) ?? null;
   const primarySchool = data.schools[0] ?? null;
   const activeProfCode = primarySchool?.codeProf?.trim() || '1234';
+  const existingStudentCodes = data.students
+    .map((s) => s.codeEleve ?? '')
+    .filter(Boolean);
 
   // Synchronisation temps réel : dès que le Prof accepte la demande dans Firestore,
   // l'élève apparaît dans `students` avec le même ID et entre immédiatement !
@@ -72,6 +84,17 @@ export default function App() {
     }
   }, [studentId, data.students, data.loading]);
 
+  // Si l'élève connecté existe déjà sans codeEleve, lui générer automatiquement un code dans Firestore
+  useEffect(() => {
+    if (!activeStudent || activeStudent.codeEleve) return;
+    if (generatedCodeGuardRef.current.has(activeStudent.id)) return;
+    generatedCodeGuardRef.current.add(activeStudent.id);
+    const codes = data.students.map((s) => s.codeEleve ?? '').filter(Boolean);
+    data.ensureStudentCode(activeStudent, codes).catch(() => {
+      generatedCodeGuardRef.current.delete(activeStudent.id);
+    });
+  }, [activeStudent, data.students, data.ensureStudentCode]);
+
   const handleOpenModeProf = () => {
     if (isProfMode) {
       setActiveTab('prof');
@@ -83,6 +106,7 @@ export default function App() {
   const handleUnlockProf = () => {
     setIsProfMode(true);
     setShowPinModal(false);
+    setShowParentModal(false);
     setActiveTab('prof');
   };
 
@@ -99,6 +123,12 @@ export default function App() {
     setHomeLessonId(null);
     setIsProfMode(false);
     setActiveTab('accueil');
+  };
+
+  const handleParentLogout = () => {
+    clearParentSession();
+    setParentId(null);
+    setShowParentModal(false);
   };
 
   const isAuthenticated = Boolean(activeStudent) || isProfMode;
@@ -119,6 +149,22 @@ export default function App() {
     );
   }
 
+  // 0. ESPACE PARENT (Strictement limité à son unique enfant lié)
+  if (activeParent && !isProfMode) {
+    return (
+      <ParentDashboardView
+        parent={activeParent}
+        school={primarySchool}
+        students={data.students}
+        lessons={data.lessons}
+        results={data.results}
+        scratchProjects={data.scratchProjects}
+        ateliers={data.ateliers}
+        onLogout={handleParentLogout}
+      />
+    );
+  }
+
   // 1. IDENTIFICATION OBLIGATOIRE AU DÉBUT (tant que l'élève n'est pas validé et que Mode Prof n'est pas actif)
   if (!isAuthenticated) {
     return (
@@ -136,11 +182,20 @@ export default function App() {
             setPendingRequestId(reqId);
           }}
           onReconnectValidatedStudent={(existingId) => {
+            clearParentSession();
+            setParentId(null);
             saveStudentId(existingId);
             setStudentId(existingId);
             setPendingRequestId(null);
             setWasRefused(false);
             setActiveTab('accueil');
+            const matched = data.students.find((s) => s.id === existingId);
+            if (matched && !matched.codeEleve && !generatedCodeGuardRef.current.has(matched.id)) {
+              generatedCodeGuardRef.current.add(matched.id);
+              data.ensureStudentCode(matched, existingStudentCodes).catch(() => {
+                generatedCodeGuardRef.current.delete(matched.id);
+              });
+            }
           }}
           onResetPending={() => {
             clearStudentSession();
@@ -148,6 +203,7 @@ export default function App() {
             setWasRefused(false);
           }}
           onOpenProfModal={() => setShowPinModal(true)}
+          onOpenParentModal={() => setShowParentModal(true)}
         />
         {showPinModal && (
           <ProfPinModal
@@ -155,6 +211,22 @@ export default function App() {
             onSuccess={handleUnlockProf}
             onClose={() => setShowPinModal(false)}
             onChangeProfCode={(newCode) => data.saveProfCode(newCode, primarySchool)}
+          />
+        )}
+        {showParentModal && (
+          <ParentAuthModal
+            schools={data.schools}
+            students={data.students}
+            parents={data.parents}
+            onLinkParent={data.linkParentToStudent}
+            onParentAuthenticated={(newParentId) => {
+              saveParentId(newParentId);
+              setParentId(newParentId);
+              setStudentId(null);
+              setPendingRequestId(null);
+              setShowParentModal(false);
+            }}
+            onClose={() => setShowParentModal(false)}
           />
         )}
       </>
@@ -258,14 +330,18 @@ export default function App() {
             schools={data.schools}
             requests={data.requests}
             students={data.students}
+            parents={data.parents}
             lessons={data.lessons}
             results={data.results}
             ateliers={data.ateliers}
             scratchExercises={data.scratchExercises}
             scratchProjects={data.scratchProjects}
             onSaveSchool={data.saveSchool}
-            onAcceptRequest={data.acceptStudentRequest}
+            onAcceptRequest={(req) => data.acceptStudentRequest(req, existingStudentCodes)}
             onRefuseRequest={data.refuseStudentRequest}
+            onRegenerateStudentCode={(st) =>
+              data.regenerateStudentCode(st, existingStudentCodes)
+            }
             onPublishAtelier={(atelier) =>
               data.publishAtelier(atelier, data.students)
             }

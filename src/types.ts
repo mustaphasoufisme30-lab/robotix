@@ -24,6 +24,7 @@ export interface StudentRequest {
   groupe: GroupeClasse;
   avatar: AvatarKey;
   codeEcole: string;
+  codeEleve?: string;
   createdAt: string;
 }
 
@@ -34,10 +35,22 @@ export interface Student {
   classe: NiveauClasse;
   groupe: GroupeClasse;
   codeEcole?: string;
+  codeEleve?: string;
+  parentId?: string;
+  parentNom?: string;
   avatar: AvatarKey;
   points: number;
   badges: string[];
   derniereActivite: string;
+}
+
+export interface ParentAccount {
+  id: string;
+  nom: string;
+  codeEcole: string;
+  eleveId: string;
+  codeEleve: string;
+  createdAt: string;
 }
 
 export interface Lesson {

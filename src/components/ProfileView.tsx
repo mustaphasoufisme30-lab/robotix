@@ -1,4 +1,5 @@
-import { Lock, LogOut } from 'lucide-react';
+import { useState } from 'react';
+import { Check, Copy, Lock, LogOut } from 'lucide-react';
 import type { Lesson, Result, Student } from '../types';
 import {
   BADGE_CATALOG,
@@ -21,12 +22,39 @@ const LEVELS_GUIDE = [
   { label: 'Maître Roboticien', range: '300+ pts', emoji: '👑' },
 ];
 
+async function copyTextSafely(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fallback below
+  }
+  try {
+    const el = document.createElement('textarea');
+    el.value = text;
+    el.setAttribute('readonly', '');
+    el.style.position = 'fixed';
+    el.style.opacity = '0';
+    document.body.appendChild(el);
+    el.select();
+    document.execCommand('copy');
+    document.body.removeChild(el);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function ProfileView({
   student,
   results,
   lessons,
   onSwitchStudent,
 }: ProfileViewProps) {
+  const [copiedCode, setCopiedCode] = useState(false);
+
   if (!student) {
     return (
       <div className="bg-white rounded-3xl border border-slate-200 p-10 text-center">
@@ -54,8 +82,58 @@ export function ProfileView({
   const myResults = results.filter((r) => r.studentId === student.id);
   const earnedBadgeSet = new Set(student.badges ?? []);
 
+  const handleCopyStudentCode = async () => {
+    if (!student.codeEleve) return;
+    await copyTextSafely(student.codeEleve);
+    setCopiedCode(true);
+    window.setTimeout(() => setCopiedCode(false), 2500);
+  };
+
   return (
     <div className="space-y-8">
+      {/* Carte jaune : Code Secret pour les Parents */}
+      <section className="bg-amber-50 rounded-3xl border-2 border-amber-300 p-5 sm:p-6 shadow-xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1.5">
+            <h2 className="font-display text-lg sm:text-xl font-extrabold text-amber-950 flex items-center gap-2">
+              <span aria-hidden="true">🔑</span>
+              <span>Ton Code Secret pour tes Parents</span>
+            </h2>
+            <p className="text-xs sm:text-sm font-semibold text-amber-800">
+              Ne le donne qu&apos;à tes parents ! Ils pourront suivre tes progrès dans l&apos;Espace Parent.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="px-4 py-2.5 rounded-2xl bg-white border-2 border-amber-300 font-mono text-lg sm:text-xl font-extrabold tracking-wider text-amber-950 select-all">
+              {student.codeEleve || 'Génération…'}
+            </div>
+            <button
+              type="button"
+              disabled={!student.codeEleve}
+              onClick={handleCopyStudentCode}
+              className={`px-4 py-2.5 rounded-xl text-sm font-bold inline-flex items-center gap-2 transition-colors whitespace-nowrap shadow-xs ${
+                copiedCode
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-amber-500 hover:bg-amber-600 text-slate-950 disabled:opacity-50'
+              }`}
+            >
+              {copiedCode ? (
+                <>
+                  <Check className="w-4 h-4" aria-hidden="true" />
+                  <span>Copié !</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-4 h-4" aria-hidden="true" />
+                  <span>Copier</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      </section>
+
       {/* Carte Identité & Progression */}
       <section className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
