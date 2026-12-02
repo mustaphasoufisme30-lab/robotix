@@ -1042,7 +1042,7 @@ export function ProfDashboardView({
                   <span className="font-mono font-bold text-blue-600">03.</span>
                   <span>
                     Ouvre l&apos;onglet <strong>Leçons</strong> pour créer des cours (CP à 6ème),
-                    générer des résumés ou quiz avec Gemini IA en brouillon, puis publier !
+                    générer des résumés ou quiz automatiquement en brouillon, puis publier !
                   </span>
                 </li>
               </ol>

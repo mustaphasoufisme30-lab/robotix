@@ -24,11 +24,12 @@ import {
   downloadResumePdf,
   readSmallPdfAsDataUrl,
 } from '../utils/mediaAndPdf';
+import { generateUid } from '../utils/robotixLogic';
 import {
-  generateUid,
-  mapGeminiQuestionsToExerciseQuestions,
-} from '../utils/robotixLogic';
-import { callGoogleGemini, type GeminiPart } from '../utils/geminiClient';
+  generateLocalEvaluationQuestions,
+  generateLocalLessonResume,
+  generateLocalQcmQuestions,
+} from '../utils/localGenerator';
 
 interface LessonResumeTabProps {
   lesson: Lesson;
@@ -220,119 +221,64 @@ export function LessonResumeTab({
       return;
     }
 
-    if (aiPhotos.length === 0 && !aiSourceText.trim()) {
-      setAiError('Ajoute au moins une photo de cours ou colle un texte pour lancer la génération IA.');
-      return;
-    }
-
     setGeneratingAi(true);
     try {
-      const parts: GeminiPart[] = [];
-      for (const img of aiPhotos.slice(0, 6)) {
-        if (img.dataUrl && img.mimeType) {
-          const cleanBase64 = img.dataUrl.includes(',')
-            ? img.dataUrl.split(',')[1]
-            : img.dataUrl;
-          parts.push({
-            inlineData: {
-              mimeType: img.mimeType,
-              data: cleanBase64,
-            },
-          });
-        }
-      }
-
-      const requested: string[] = [];
-      if (optResume) {
-        requested.push(
-          `"resumeText": résumé simple en français pour niveau ${lesson.niveau} avec emojis et exemple Scratch`
-        );
-      }
-      if (optExercices) {
-        requested.push(
-          `"exercicesQuestions": tableau de 5 questions au format {"question":"...","options":["A","B","C","D"],"bonneReponse":0,"explication":"..."}`
-        );
-      }
-      if (optEvaluation) {
-        requested.push(
-          `"evaluationQuestions": tableau de 6 questions au format {"question":"...","options":["A","B","C","D"],"bonneReponse":0,"explication":"..."}`
-        );
-      }
-
-      parts.push({
-        text: `Réponds UNIQUEMENT en JSON valide, sans \`\`\`, sans texte avant. Format : {"resumeText": "", "exercicesQuestions": [], "evaluationQuestions": []}. Leçon : ${lesson.titre}, Niveau : ${lesson.niveau}. Contenu source : ${aiSourceText.trim() || '(voir les images jointes)'}. Génère uniquement : ${requested.join(' ; ')}.`,
-      });
-
-      const parsedResult = await callGoogleGemini(parts);
-      if (!parsedResult.ok) {
-        setAiError(parsedResult.error);
-        return;
-      }
-
-      const data = (!Array.isArray(parsedResult.data)
-        ? parsedResult.data
-        : {}) as {
-        resumeText?: string;
-        exercicesQuestions?: unknown[];
-        evaluationQuestions?: unknown[];
-      };
-
       const generatedParts: string[] = [];
 
-      if (optResume && typeof data.resumeText === 'string' && data.resumeText.trim()) {
-        setDraftText(data.resumeText);
-        await onUpdateLesson(lesson.id, { resumeBrouillon: data.resumeText });
+      if (optResume) {
+        const localResume = generateLocalLessonResume({
+          titre: lesson.titre,
+          niveau: lesson.classe || lesson.niveau,
+          sourceText: aiSourceText,
+        });
+        setDraftText(localResume);
+        await onUpdateLesson(lesson.id, { resumeBrouillon: localResume });
         generatedParts.push('Résumé (brouillon)');
       }
 
-      if (optExercices && Array.isArray(data.exercicesQuestions) && data.exercicesQuestions.length > 0) {
-        const formatted = mapGeminiQuestionsToExerciseQuestions(data.exercicesQuestions);
-        if (formatted.length > 0) {
-          setDraftExercices(formatted);
-          await onSaveExercise(lesson.id, 'exercice', formatted, 'brouillon', {
-            codeEcole: lesson.codeEcole || school?.codeEcole || '',
-            classe: lesson.classe || lesson.niveau,
-            groupe: lesson.groupe || 'Tous',
-            titre: lesson.titre,
-            fichier_URL: existingExercice?.fichier_URL ?? '',
-            fichier_nom: existingExercice?.fichier_nom ?? '',
-            fichier_type: existingExercice?.fichier_type ?? '',
-          });
-          generatedParts.push(`${formatted.length} Exercices (brouillon)`);
-        }
+      if (optExercices) {
+        const formatted = generateLocalQcmQuestions({
+          titre: lesson.titre,
+          niveau: lesson.classe || lesson.niveau,
+          nombre: 5,
+        });
+        setDraftExercices(formatted);
+        await onSaveExercise(lesson.id, 'exercice', formatted, 'brouillon', {
+          codeEcole: lesson.codeEcole || school?.codeEcole || '',
+          classe: lesson.classe || lesson.niveau,
+          groupe: lesson.groupe || 'Tous',
+          titre: lesson.titre,
+          fichier_URL: existingExercice?.fichier_URL ?? '',
+          fichier_nom: existingExercice?.fichier_nom ?? '',
+          fichier_type: existingExercice?.fichier_type ?? '',
+        });
+        generatedParts.push(`${formatted.length} QCM (brouillon)`);
       }
 
-      if (optEvaluation && Array.isArray(data.evaluationQuestions) && data.evaluationQuestions.length > 0) {
-        const formatted = mapGeminiQuestionsToExerciseQuestions(data.evaluationQuestions);
-        if (formatted.length > 0) {
-          setDraftEvaluation(formatted);
-          await onSaveExercise(lesson.id, 'evaluation', formatted, 'brouillon', {
-            codeEcole: lesson.codeEcole || school?.codeEcole || '',
-            classe: lesson.classe || lesson.niveau,
-            groupe: lesson.groupe || 'Tous',
-            titre: lesson.titre,
-            fichier_URL: existingEvaluation?.fichier_URL ?? '',
-            fichier_nom: existingEvaluation?.fichier_nom ?? '',
-            fichier_type: existingEvaluation?.fichier_type ?? '',
-          });
-          generatedParts.push(`${formatted.length} questions d'Évaluation (brouillon)`);
-        }
-      }
-
-      if (generatedParts.length === 0) {
-        setAiError('Erreur Google - Code : 200 - Aucun contenu exploitable renvoyé par Gemini.');
-        return;
+      if (optEvaluation) {
+        const formatted = generateLocalEvaluationQuestions({
+          titre: lesson.titre,
+          niveau: lesson.classe || lesson.niveau,
+          nombre: 5,
+        });
+        setDraftEvaluation(formatted);
+        await onSaveExercise(lesson.id, 'evaluation', formatted, 'brouillon', {
+          codeEcole: lesson.codeEcole || school?.codeEcole || '',
+          classe: lesson.classe || lesson.niveau,
+          groupe: lesson.groupe || 'Tous',
+          titre: lesson.titre,
+          fichier_URL: existingEvaluation?.fichier_URL ?? '',
+          fichier_nom: existingEvaluation?.fichier_nom ?? '',
+          fichier_type: existingEvaluation?.fichier_type ?? '',
+        });
+        generatedParts.push(`${formatted.length} questions d'Évaluation (brouillon)`);
       }
 
       setAiNotice(
-        `Génération terminée en Mode Brouillon : ${generatedParts.join(', ')}. Relis et modifie avant de publier !`
+        `Brouillon généré avec succès ! (${generatedParts.join(', ')}). Relis et modifie avant de publier.`
       );
-    } catch (err) {
-      setAiError(
-        err instanceof Error
-          ? `Erreur Google - Code : 0 - ${err.message}`
-          : 'Erreur inattendue avec Gemini.'
-      );
+    } catch {
+      setAiError("Impossible d'enregistrer le brouillon pour le moment.");
     } finally {
       setGeneratingAi(false);
     }
@@ -576,16 +522,17 @@ export function LessonResumeTab({
             </div>
           </section>
 
-          {/* 2. Section Générer avec l'IA (Vision Photos + Texte + 3 options) */}
+          {/* 2. Section Générateur Local (Résumé, QCM & Évaluation en Mode Brouillon) */}
           <section className="bg-white rounded-3xl border border-blue-200 p-6 sm:p-8 space-y-6">
             <div>
               <h3 className="font-display text-xl font-extrabold text-slate-900 flex items-center gap-2">
                 <Sparkles className="w-5 h-5 text-blue-600" aria-hidden="true" />
-                <span>Générer avec l&apos;IA (Gemini Vision)</span>
+                <span>Générateur de Résumé, QCM &amp; Évaluation</span>
               </h3>
               <p className="text-sm text-slate-600 mt-1">
-                Ajoute une ou plusieurs photos de ton cahier / tableau, ou colle un texte libre.
-                Tout est d&apos;abord affiché en <strong>Mode Brouillon</strong> pour que tu puisses modifier avant de publier.
+                Fabrique instantanément un résumé, 5 QCM et 5 questions d&apos;évaluation à partir du titre
+                et du niveau de la leçon (avec ou sans texte ajouté). Tout est créé en{' '}
+                <strong>Mode Brouillon</strong> pour que tu puisses modifier avant de publier.
               </p>
             </div>
 
@@ -716,21 +663,8 @@ export function LessonResumeTab({
                 ) : (
                   <Sparkles className="w-4 h-4" aria-hidden="true" />
                 )}
-                <span>
-                  {generatingAi ? 'Génération IA en cours…' : "Générer avec l'IA"}
-                </span>
+                <span>Générer en Mode Brouillon</span>
               </button>
-              {draftText.trim() && (
-                <button
-                  type="button"
-                  disabled={generatingAi}
-                  onClick={handleGenerateWithAi}
-                  className="px-4 py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-sm transition-colors inline-flex items-center gap-1.5"
-                >
-                  <RefreshCw className="w-4 h-4" aria-hidden="true" />
-                  <span>Régénérer</span>
-                </button>
-              )}
             </div>
 
             {/* ÉDITEUR MODE BROUILLON DU RÉSUMÉ */}

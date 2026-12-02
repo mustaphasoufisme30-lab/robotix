@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   AVATARS,
-  buildGeminiQuizPrompt,
   buildParentShareMessage,
   buildTurboWarpEmbedUrl,
   computeDashboardStats,
@@ -19,20 +18,24 @@ import {
   getRobotixLevel,
   isExerciseVisibleForStudent,
   isLessonVisibleForStudent,
-  mapGeminiQuestionsToExerciseQuestions,
   mergeStudentBadges,
   normaliserClasse,
   normaliserCodeEcole,
   normaliserGroupe,
   normalizeQuestionPointsTo20,
   normalizeScratchProjectUrl,
-  parseGoogleGeminiHttpResponse,
   SCRATCH_EDITOR_EMBED_URL,
   validateProfCodeChange,
   validateProjectFileSize,
   verifyParentChildLink,
   verifySchoolCode,
 } from './robotixLogic';
+import {
+  generateLocalEvaluationQuestions,
+  generateLocalLessonResume,
+  generateLocalQcmQuestions,
+  regenerateLocalSingleQuestion,
+} from './localGenerator';
 import type {
   Atelier,
   Exercise,
@@ -844,81 +847,64 @@ test('normaliserClasse, normaliserCodeEcole, and filterScratchExercisesForStuden
   assert.deepEqual(filterScratchExercisesForStudent(exercises, eleveSansEcole), []);
 });
 
-test('buildGeminiQuizPrompt formats exact Google Gemini JSON prompt', () => {
-  const prompt = buildGeminiQuizPrompt('Les touches du clavier', 'CE1', 5);
-  assert.equal(
-    prompt,
-    'Réponds UNIQUEMENT en JSON valide, sans ```, sans texte avant. Format : {"questions": [{"question": "...", "options": ["A","B","C","D"], "bonneReponse": 0, "explication": "..."}]} Leçon : Les touches du clavier, Niveau : CE1, Nombre : 5'
-  );
-});
-
-test('parseGoogleGeminiHttpResponse formats Google HTTP errors and extracts candidate JSON cleanly', () => {
-  const err404 = parseGoogleGeminiHttpResponse(
-    404,
-    false,
-    'The page could not be found NOT_FOUND'
-  );
-  assert.equal(err404.ok, false);
-  if (!err404.ok) {
-    assert.equal(
-      err404.error,
-      'Erreur Google - Code : 404 - The page could not be found NOT_FOUND'
-    );
-  }
-
-  const badText = parseGoogleGeminiHttpResponse(
-    200,
-    true,
-    'The page returned plain text instead of JSON'
-  );
-  assert.equal(badText.ok, false);
-  if (!badText.ok) {
-    assert.ok(badText.error.startsWith('Erreur Google - Code : 200 -'));
-  }
-
-  const googleEnvelope = JSON.stringify({
-    candidates: [
-      {
-        content: {
-          parts: [
-            {
-              text: '```json\n{"questions":[{"question":"Quelle touche efface ?","options":["Entrée","Retour arrière","Espace","Maj"],"bonneReponse":1,"explication":"Retour arrière efface le caractère précédent."}]}\n```',
-            },
-          ],
-        },
-      },
-    ],
+test('generateLocalQcmQuestions generates 5 varied 4-choice QCM totaling 20 points offline', () => {
+  const clavierQcm = generateLocalQcmQuestions({
+    titre: 'Les touches du clavier',
+    niveau: 'CE1',
+    matiere: 'Informatique',
+    nombre: 5,
   });
-
-  const parsed = parseGoogleGeminiHttpResponse(200, true, googleEnvelope);
-  assert.equal(parsed.ok, true);
-  if (parsed.ok && !Array.isArray(parsed.data)) {
-    assert.ok(Array.isArray(parsed.data.questions));
-    assert.equal(parsed.data.questions.length, 1);
+  assert.equal(clavierQcm.length, 5);
+  assert.equal(
+    clavierQcm.reduce((acc, q) => acc + q.points, 0),
+    20
+  );
+  for (const q of clavierQcm) {
+    assert.equal(q.type, 'QCM');
+    assert.equal(q.choix.length, 4);
+    assert.ok(q.choix.includes(q.bonneReponse));
   }
+  assert.ok(clavierQcm.some((q) => /touche/i.test(q.question)));
+
+  const regenerated = regenerateLocalSingleQuestion({
+    titre: 'Les touches du clavier',
+    niveau: 'CE1',
+    currentQuestion: clavierQcm[0].question,
+    existingQuestions: clavierQcm,
+    points: 4,
+  });
+  assert.notEqual(regenerated.question, clavierQcm[0].question);
+  assert.equal(regenerated.choix.length, 4);
 });
 
-test('mapGeminiQuestionsToExerciseQuestions converts exact Gemini index format and balances points to 20', () => {
-  const mapped = mapGeminiQuestionsToExerciseQuestions([
-    {
-      question: 'Quel bloc démarre Scratch ?',
-      options: ['Drapeau vert', 'Carré rouge', 'Rond bleu', 'Triangle'],
-      bonneReponse: 0,
-      explication: 'Le drapeau vert démarre le script.',
-    },
-    {
-      question: 'Quel bloc fait bouger le lutin ?',
-      options: ['Attendre', 'Avancer de 10 pas', 'Dire bonjour', 'Jouer un son'],
-      bonneReponse: 1,
-      explication: 'Avancer de 10 pas déplace le lutin.',
-    },
-  ]);
+test('generateLocalLessonResume generates a 5-6 line summary with required pedagogical phrases', () => {
+  const resume = generateLocalLessonResume({
+    titre: 'Les touches du clavier',
+    niveau: 'CE1',
+    matiere: 'Informatique',
+  });
+  const lines = resume.split('\n').filter(Boolean);
+  assert.ok(lines.length >= 5 && lines.length <= 6);
+  assert.ok(resume.includes('Dans cette leçon, on découvre'));
+  assert.ok(resume.includes('On apprend à'));
+  assert.ok(resume.includes("À la fin, l'élève sait"));
+});
 
-  assert.equal(mapped.length, 2);
-  assert.equal(mapped[0].bonneReponse, 'Drapeau vert');
-  assert.equal(mapped[1].bonneReponse, 'Avancer de 10 pas');
-  assert.deepEqual(mapped[0].choix, ['Drapeau vert', 'Carré rouge', 'Rond bleu', 'Triangle']);
-  const total = mapped.reduce((acc, q) => acc + q.points, 0);
-  assert.equal(total, 20);
+test('generateLocalEvaluationQuestions generates 5 evaluation questions totaling 20 points', () => {
+  const evalQuestions = generateLocalEvaluationQuestions({
+    titre: 'Les boucles en Scratch',
+    niveau: '6ème',
+    nombre: 5,
+  });
+  assert.equal(evalQuestions.length, 5);
+  assert.equal(
+    evalQuestions.reduce((acc, q) => acc + q.points, 0),
+    20
+  );
+  for (const q of evalQuestions) {
+    assert.equal(q.type, 'QCM');
+    assert.equal(q.choix.length, 4);
+    assert.ok(q.choix.includes(q.bonneReponse));
+  }
 });
 

@@ -28,13 +28,16 @@ import type {
 import {
   CLASSES,
   TARGET_GROUPES,
-  buildGeminiQuizPrompt,
   formatTargetGroupLabel,
   generateUid,
-  mapGeminiQuestionsToExerciseQuestions,
   normalizeQuestionPointsTo20,
 } from '../utils/robotixLogic';
-import { callGoogleGemini } from '../utils/geminiClient';
+import {
+  generateLocalEvaluationQuestions,
+  generateLocalQcmQuestions,
+  inferLessonSubject,
+  regenerateLocalSingleQuestion,
+} from '../utils/localGenerator';
 import {
   compressImageToBase64,
   downloadExercisePdf,
@@ -112,14 +115,14 @@ export function ExerciseProfBuilder({
     }
   }, [lesson.id, type, existingExercise?.updatedAt]);
 
-  // Formulaire IA
+  // Formulaire Générateur local
   const [aiTitle, setAiTitle] = useState(lesson.titre);
   const [aiNiveau, setAiNiveau] = useState<NiveauClasse>(lesson.classe ?? lesson.niveau);
+  const [aiMatiere, setAiMatiere] = useState(() => inferLessonSubject(lesson.titre));
   const [aiCount, setAiCount] = useState<5 | 10>(5);
   const [aiDifficulty, setAiDifficulty] = useState<'Facile' | 'Moyen' | 'Difficile'>('Moyen');
   const [generating, setGenerating] = useState(false);
   const [regenId, setRegenId] = useState<string | null>(null);
-  const [lastErrorFromAi, setLastErrorFromAi] = useState(false);
 
   // Formulaire ajout manuel d'une question
   const [newQText, setNewQText] = useState('');
@@ -287,38 +290,26 @@ export function ExerciseProfBuilder({
     setSuccessMsg('Question ajoutée au brouillon ! Pense à sauvegarder ou publier.');
   };
 
-  const runGenerateAiQuiz = async () => {
+  const handleGenerateLocalQuiz = async (e: React.FormEvent) => {
+    e.preventDefault();
     setErrorMsg(null);
     setSuccessMsg(null);
-    setLastErrorFromAi(false);
     setGenerating(true);
 
     try {
-      const prompt = buildGeminiQuizPrompt(aiTitle, aiNiveau, aiCount);
-      const parsedResult = await callGoogleGemini([{ text: prompt }]);
+      const options = {
+        titre: aiTitle || lesson.titre,
+        niveau: aiNiveau || targetClasse,
+        matiere: aiMatiere,
+        nombre: aiCount,
+        difficulte: aiDifficulty,
+      };
 
-      if (!parsedResult.ok) {
-        setLastErrorFromAi(true);
-        setErrorMsg(parsedResult.error);
-        return;
-      }
+      const formatted =
+        type === 'evaluation'
+          ? generateLocalEvaluationQuestions(options)
+          : generateLocalQcmQuestions(options);
 
-      const payload = parsedResult.data;
-      const rawList =
-        !Array.isArray(payload) && Array.isArray(payload.questions)
-          ? payload.questions
-          : Array.isArray(payload)
-            ? payload
-            : [];
-
-      const formatted = mapGeminiQuestionsToExerciseQuestions(rawList);
-      if (formatted.length === 0) {
-        setLastErrorFromAi(true);
-        setErrorMsg('Erreur Google - Code : 200 - Aucune question valide renvoyée par Gemini.');
-        return;
-      }
-
-      setLastErrorFromAi(false);
       setQuestions(formatted);
       await onSaveExercise(lesson.id, type, formatted, 'brouillon', {
         codeEcole: lesson.codeEcole || school?.codeEcole || '',
@@ -331,68 +322,29 @@ export function ExerciseProfBuilder({
       });
       setMode('manual');
       setSuccessMsg('Brouillon généré avec succès !');
-    } catch (err) {
-      setLastErrorFromAi(true);
-      setErrorMsg(
-        err instanceof Error
-          ? `Erreur Google - Code : 0 - ${err.message}`
-          : 'Erreur Google - Code : 0 - Erreur inattendue lors de la génération.'
-      );
+    } catch {
+      setErrorMsg("Impossible d'enregistrer le brouillon pour le moment.");
     } finally {
       setGenerating(false);
     }
   };
 
-  const handleGenerateAiQuiz = async (e: React.FormEvent) => {
-    e.preventDefault();
-    await runGenerateAiQuiz();
-  };
-
-  const handleRegenerateSingleQuestion = async (target: ExerciseQuestion) => {
+  const handleRegenerateSingleQuestion = (target: ExerciseQuestion) => {
     setRegenId(target.id);
     setErrorMsg(null);
-    setLastErrorFromAi(false);
-    try {
-      const prompt = `Réponds UNIQUEMENT en JSON valide, sans \`\`\`, sans texte avant. Format : {"questions": [{"question": "...", "options": ["A","B","C","D"], "bonneReponse": 0, "explication": "..."}]} Crée 1 nouvelle question différente de "${target.question}". Leçon : ${lesson.titre}, Niveau : ${lesson.niveau}, Nombre : 1`;
-      const parsedResult = await callGoogleGemini([{ text: prompt }]);
-      if (!parsedResult.ok) {
-        setErrorMsg(parsedResult.error);
-        return;
-      }
-      const payload = parsedResult.data;
-      const rawList =
-        !Array.isArray(payload) && Array.isArray(payload.questions)
-          ? payload.questions
-          : Array.isArray(payload)
-            ? payload
-            : [payload];
-      const formatted = mapGeminiQuestionsToExerciseQuestions(rawList);
-      const fresh = formatted[0];
-      if (!fresh) {
-        setErrorMsg('Erreur Google - Code : 200 - Impossible de régénérer la question.');
-        return;
-      }
-      setQuestions((prev) =>
-        prev.map((q) =>
-          q.id === target.id
-            ? {
-                ...fresh,
-                id: q.id,
-                points: q.points,
-              }
-            : q
-        )
-      );
-      setSuccessMsg('Question régénérée !');
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? `Erreur Google - Code : 0 - ${err.message}`
-          : 'Erreur lors de la régénération.'
-      );
-    } finally {
-      setRegenId(null);
-    }
+    const fresh = regenerateLocalSingleQuestion({
+      titre: aiTitle || lesson.titre,
+      niveau: aiNiveau || lesson.niveau,
+      matiere: aiMatiere,
+      currentQuestion: target.question,
+      existingQuestions: questions,
+      points: target.points,
+    });
+    setQuestions((prev) =>
+      prev.map((q) => (q.id === target.id ? { ...fresh, id: q.id, points: q.points } : q))
+    );
+    setSuccessMsg('Question régénérée !');
+    setRegenId(null);
   };
 
   const moveQuestion = (index: number, direction: -1 | 1) => {
@@ -679,25 +631,9 @@ export function ExerciseProfBuilder({
       {errorMsg && (
         <div
           role="alert"
-          className="rounded-2xl bg-rose-50 border border-rose-300 p-4 space-y-3 text-sm text-rose-800"
+          className="rounded-2xl bg-rose-50 border border-rose-300 p-4 text-sm font-semibold text-rose-800"
         >
-          <p className="font-semibold break-words">⚠️ {errorMsg}</p>
-          {(lastErrorFromAi || mode === 'ai') && (
-            <div className="pt-1">
-              <button
-                type="button"
-                disabled={generating}
-                onClick={runGenerateAiQuiz}
-                className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
-              >
-                <RefreshCw
-                  className={`w-3.5 h-3.5 ${generating ? 'animate-spin' : ''}`}
-                  aria-hidden="true"
-                />
-                <span>Réessayer</span>
-              </button>
-            </div>
-          )}
+          ⚠️ {errorMsg}
         </div>
       )}
       {successMsg && (
@@ -718,7 +654,8 @@ export function ExerciseProfBuilder({
           </p>
           <p className="text-sm text-slate-600 mt-1 max-w-md mx-auto mb-6">
             Choisis « Créer moi-même » pour écrire tes propres questions une par une, ou « Générer
-            avec l&apos;IA » pour obtenir automatiquement un brouillon adapté au niveau {lesson.niveau}.
+            en Mode Brouillon » pour obtenir automatiquement des questions adaptées au niveau{' '}
+            {lesson.niveau}.
           </p>
           <div className="flex flex-wrap items-center justify-center gap-3">
             <button
@@ -733,22 +670,22 @@ export function ExerciseProfBuilder({
               onClick={() => setMode('ai')}
               className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold"
             >
-              ✨ Générer avec l&apos;IA
+              ✨ Générer automatiquement
             </button>
           </div>
         </div>
       )}
 
-      {/* Mode Génération IA */}
+      {/* Mode Générateur Local */}
       {mode === 'ai' && (
         <form
-          onSubmit={handleGenerateAiQuiz}
+          onSubmit={handleGenerateLocalQuiz}
           className="rounded-2xl bg-blue-50/50 border border-blue-200 p-5 sm:p-6 space-y-4"
         >
           <h4 className="font-display text-base font-extrabold text-slate-900">
-            ✨ Générer {type === 'evaluation' ? 'une Évaluation' : 'un Exercice'} avec Gemini
+            ✨ Générer {type === 'evaluation' ? 'une Évaluation' : 'un Exercice'} en Mode Brouillon
           </h4>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label htmlFor="ai-quiz-title" className="block text-xs font-bold text-slate-700 mb-1">
                 Titre de la leçon
@@ -759,6 +696,19 @@ export function ExerciseProfBuilder({
                 required
                 value={aiTitle}
                 onChange={(e) => setAiTitle(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm"
+              />
+            </div>
+            <div>
+              <label htmlFor="ai-quiz-matiere" className="block text-xs font-bold text-slate-700 mb-1">
+                Matière
+              </label>
+              <input
+                id="ai-quiz-matiere"
+                type="text"
+                value={aiMatiere}
+                onChange={(e) => setAiMatiere(e.target.value)}
+                placeholder="Informatique, Scratch, Robotique..."
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm"
               />
             </div>
@@ -779,6 +729,9 @@ export function ExerciseProfBuilder({
                 ))}
               </select>
             </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <span className="block text-xs font-bold text-slate-700 mb-1">
                 Nombre de questions
@@ -833,9 +786,7 @@ export function ExerciseProfBuilder({
             ) : (
               <Sparkles className="w-4 h-4" aria-hidden="true" />
             )}
-            <span>
-              {generating ? 'Génération en cours...' : 'Générer en Mode Brouillon'}
-            </span>
+            <span>Générer en Mode Brouillon</span>
           </button>
         </form>
       )}
