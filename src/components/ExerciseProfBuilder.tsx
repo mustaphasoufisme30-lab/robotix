@@ -28,13 +28,13 @@ import type {
 import {
   CLASSES,
   TARGET_GROUPES,
-  buildOfflineFallbackQuestions,
+  buildGeminiQuizPrompt,
   formatTargetGroupLabel,
   generateUid,
   mapGeminiQuestionsToExerciseQuestions,
   normalizeQuestionPointsTo20,
-  parseSafeGeminiResponse,
 } from '../utils/robotixLogic';
+import { callGoogleGemini } from '../utils/geminiClient';
 import {
   compressImageToBase64,
   downloadExercisePdf,
@@ -119,7 +119,6 @@ export function ExerciseProfBuilder({
   const [aiDifficulty, setAiDifficulty] = useState<'Facile' | 'Moyen' | 'Difficile'>('Moyen');
   const [generating, setGenerating] = useState(false);
   const [regenId, setRegenId] = useState<string | null>(null);
-  const [geminiFailCount, setGeminiFailCount] = useState(0);
   const [lastErrorFromAi, setLastErrorFromAi] = useState(false);
 
   // Formulaire ajout manuel d'une question
@@ -295,22 +294,10 @@ export function ExerciseProfBuilder({
     setGenerating(true);
 
     try {
-      const response = await fetch('/api/ai/generate-quiz', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          titre: aiTitle,
-          niveau: aiNiveau,
-          type,
-          nombreQuestions: aiCount,
-          difficulte: aiDifficulty,
-        }),
-      });
+      const prompt = buildGeminiQuizPrompt(aiTitle, aiNiveau, aiCount);
+      const parsedResult = await callGoogleGemini([{ text: prompt }]);
 
-      const text = await response.text();
-      const parsedResult = parseSafeGeminiResponse(response.status, response.ok, text);
       if (!parsedResult.ok) {
-        setGeminiFailCount((prev) => prev + 1);
         setLastErrorFromAi(true);
         setErrorMsg(parsedResult.error);
         return;
@@ -326,13 +313,11 @@ export function ExerciseProfBuilder({
 
       const formatted = mapGeminiQuestionsToExerciseQuestions(rawList);
       if (formatted.length === 0) {
-        setGeminiFailCount((prev) => prev + 1);
         setLastErrorFromAi(true);
-        setErrorMsg('Aucune question valide générée par Gemini. Réessaie ou utilise le Mode Secours.');
+        setErrorMsg('Erreur Google - Code : 200 - Aucune question valide renvoyée par Gemini.');
         return;
       }
 
-      setGeminiFailCount(0);
       setLastErrorFromAi(false);
       setQuestions(formatted);
       await onSaveExercise(lesson.id, type, formatted, 'brouillon', {
@@ -347,12 +332,11 @@ export function ExerciseProfBuilder({
       setMode('manual');
       setSuccessMsg('Brouillon généré avec succès !');
     } catch (err) {
-      setGeminiFailCount((prev) => prev + 1);
       setLastErrorFromAi(true);
       setErrorMsg(
         err instanceof Error
-          ? `Erreur Gemini : ${err.message}`
-          : 'Erreur inattendue lors de la génération avec Gemini.'
+          ? `Erreur Google - Code : 0 - ${err.message}`
+          : 'Erreur Google - Code : 0 - Erreur inattendue lors de la génération.'
       );
     } finally {
       setGenerating(false);
@@ -364,79 +348,36 @@ export function ExerciseProfBuilder({
     await runGenerateAiQuiz();
   };
 
-  const handleGenerateOfflineFallback = async () => {
-    setErrorMsg(null);
-    setSuccessMsg(null);
-    setGenerating(true);
-    try {
-      const fallbackQuestions = buildOfflineFallbackQuestions(
-        aiTitle || lesson.titre,
-        aiNiveau || targetClasse
-      );
-      setQuestions(fallbackQuestions);
-      await onSaveExercise(lesson.id, type, fallbackQuestions, 'brouillon', {
-        codeEcole: lesson.codeEcole || school?.codeEcole || '',
-        classe: targetClasse,
-        groupe: targetGroupe,
-        titre: lesson.titre,
-        fichier_URL: existingExercise?.fichier_URL ?? '',
-        fichier_nom: existingExercise?.fichier_nom ?? '',
-        fichier_type: existingExercise?.fichier_type ?? '',
-      });
-      setLastErrorFromAi(false);
-      setGeminiFailCount(0);
-      setMode('manual');
-      setSuccessMsg(
-        'Brouillon généré avec succès ! (Mode Secours hors-ligne — 5 questions prêtes à modifier)'
-      );
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : "Impossible d'enregistrer le brouillon en Mode Secours."
-      );
-    } finally {
-      setGenerating(false);
-    }
-  };
-
   const handleRegenerateSingleQuestion = async (target: ExerciseQuestion) => {
     setRegenId(target.id);
     setErrorMsg(null);
     setLastErrorFromAi(false);
     try {
-      const response = await fetch('/api/ai/regenerate-question', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          titre: lesson.titre,
-          niveau: lesson.niveau,
-          difficulte: aiDifficulty,
-          currentQuestion: target.question,
-          points: target.points,
-        }),
-      });
-      const text = await response.text();
-      const parsedResult = parseSafeGeminiResponse(response.status, response.ok, text);
+      const prompt = `Réponds UNIQUEMENT en JSON valide, sans \`\`\`, sans texte avant. Format : {"questions": [{"question": "...", "options": ["A","B","C","D"], "bonneReponse": 0, "explication": "..."}]} Crée 1 nouvelle question différente de "${target.question}". Leçon : ${lesson.titre}, Niveau : ${lesson.niveau}, Nombre : 1`;
+      const parsedResult = await callGoogleGemini([{ text: prompt }]);
       if (!parsedResult.ok) {
         setErrorMsg(parsedResult.error);
         return;
       }
-      const data = parsedResult.data as { question?: Partial<ExerciseQuestion> };
-      const fresh = (data.question ?? {}) as Partial<ExerciseQuestion>;
+      const payload = parsedResult.data;
+      const rawList =
+        !Array.isArray(payload) && Array.isArray(payload.questions)
+          ? payload.questions
+          : Array.isArray(payload)
+            ? payload
+            : [payload];
+      const formatted = mapGeminiQuestionsToExerciseQuestions(rawList);
+      const fresh = formatted[0];
+      if (!fresh) {
+        setErrorMsg('Erreur Google - Code : 200 - Impossible de régénérer la question.');
+        return;
+      }
       setQuestions((prev) =>
         prev.map((q) =>
           q.id === target.id
             ? {
+                ...fresh,
                 id: q.id,
-                question: String(fresh.question ?? q.question),
-                type:
-                  fresh.type === 'Vrai/Faux' || fresh.type === 'Compléter'
-                    ? fresh.type
-                    : 'QCM',
-                choix: Array.isArray(fresh.choix) ? fresh.choix.map(String) : q.choix,
-                bonneReponse: String(fresh.bonneReponse ?? q.bonneReponse),
-                explication: String(fresh.explication ?? q.explication),
                 points: q.points,
               }
             : q
@@ -444,7 +385,11 @@ export function ExerciseProfBuilder({
       );
       setSuccessMsg('Question régénérée !');
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Erreur lors de la régénération.');
+      setErrorMsg(
+        err instanceof Error
+          ? `Erreur Google - Code : 0 - ${err.message}`
+          : 'Erreur lors de la régénération.'
+      );
     } finally {
       setRegenId(null);
     }
@@ -738,39 +683,19 @@ export function ExerciseProfBuilder({
         >
           <p className="font-semibold break-words">⚠️ {errorMsg}</p>
           {(lastErrorFromAi || mode === 'ai') && (
-            <div className="space-y-2.5 pt-1">
-              {geminiFailCount >= 2 && (
-                <p className="text-xs font-bold text-amber-900 bg-amber-100 border border-amber-300 rounded-xl px-3 py-2">
-                  Gemini a échoué {geminiFailCount} fois. Utilise le bouton « Générer sans Gemini
-                  (Mode Secours) » pour créer immédiatement 5 questions simples en brouillon.
-                </p>
-              )}
-              <div className="flex flex-wrap items-center gap-2.5">
-                <button
-                  type="button"
-                  disabled={generating}
-                  onClick={runGenerateAiQuiz}
-                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
-                >
-                  <RefreshCw
-                    className={`w-3.5 h-3.5 ${generating ? 'animate-spin' : ''}`}
-                    aria-hidden="true"
-                  />
-                  <span>Réessayer la génération</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={generating}
-                  onClick={handleGenerateOfflineFallback}
-                  className={`px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-colors disabled:opacity-60 ${
-                    geminiFailCount >= 2
-                      ? 'bg-amber-500 hover:bg-amber-600 text-slate-950 shadow-sm'
-                      : 'bg-white hover:bg-amber-50 text-amber-900 border border-amber-300'
-                  }`}
-                >
-                  <span>🛠️ Générer sans Gemini (Mode Secours)</span>
-                </button>
-              </div>
+            <div className="pt-1">
+              <button
+                type="button"
+                disabled={generating}
+                onClick={runGenerateAiQuiz}
+                className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${generating ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>Réessayer</span>
+              </button>
             </div>
           )}
         </div>

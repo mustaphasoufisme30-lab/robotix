@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   AVATARS,
-  buildOfflineFallbackQuestions,
+  buildGeminiQuizPrompt,
   buildParentShareMessage,
   buildTurboWarpEmbedUrl,
   computeDashboardStats,
@@ -26,7 +26,7 @@ import {
   normaliserGroupe,
   normalizeQuestionPointsTo20,
   normalizeScratchProjectUrl,
-  parseSafeGeminiResponse,
+  parseGoogleGeminiHttpResponse,
   SCRATCH_EDITOR_EMBED_URL,
   validateProfCodeChange,
   validateProjectFileSize,
@@ -844,39 +844,57 @@ test('normaliserClasse, normaliserCodeEcole, and filterScratchExercisesForStuden
   assert.deepEqual(filterScratchExercisesForStudent(exercises, eleveSansEcole), []);
 });
 
-test('parseSafeGeminiResponse handles non-OK HTTP HTML errors and plain-text 200 responses without JSON.parse crashes', () => {
-  const htmlError = parseSafeGeminiResponse(
-    500,
-    false,
-    'The page could not be found or an internal server error occurred.'
+test('buildGeminiQuizPrompt formats exact Google Gemini JSON prompt', () => {
+  const prompt = buildGeminiQuizPrompt('Les touches du clavier', 'CE1', 5);
+  assert.equal(
+    prompt,
+    'Réponds UNIQUEMENT en JSON valide, sans ```, sans texte avant. Format : {"questions": [{"question": "...", "options": ["A","B","C","D"], "bonneReponse": 0, "explication": "..."}]} Leçon : Les touches du clavier, Niveau : CE1, Nombre : 5'
   );
-  assert.equal(htmlError.ok, false);
-  if (!htmlError.ok) {
-    assert.ok(htmlError.error.startsWith('Erreur Gemini : 500 - The page could not be found'));
-  }
+});
 
-  const plainText200 = parseSafeGeminiResponse(
-    200,
-    true,
-    'The page is temporarily unavailable please try again later'
+test('parseGoogleGeminiHttpResponse formats Google HTTP errors and extracts candidate JSON cleanly', () => {
+  const err404 = parseGoogleGeminiHttpResponse(
+    404,
+    false,
+    'The page could not be found NOT_FOUND'
   );
-  assert.equal(plainText200.ok, false);
-  if (!plainText200.ok) {
-    assert.ok(
-      plainText200.error.startsWith(
-        'Gemini a renvoyé du texte, pas du JSON. Réponse reçue : The page is temporarily unavailable'
-      )
+  assert.equal(err404.ok, false);
+  if (!err404.ok) {
+    assert.equal(
+      err404.error,
+      'Erreur Google - Code : 404 - The page could not be found NOT_FOUND'
     );
   }
 
-  const validJson = parseSafeGeminiResponse(
+  const badText = parseGoogleGeminiHttpResponse(
     200,
     true,
-    '{"questions":[{"question":"Test ?","options":["A","B","C","D"],"bonneReponse":1,"explication":"Bravo"}]}'
+    'The page returned plain text instead of JSON'
   );
-  assert.equal(validJson.ok, true);
-  if (validJson.ok && !Array.isArray(validJson.data)) {
-    assert.ok(Array.isArray(validJson.data.questions));
+  assert.equal(badText.ok, false);
+  if (!badText.ok) {
+    assert.ok(badText.error.startsWith('Erreur Google - Code : 200 -'));
+  }
+
+  const googleEnvelope = JSON.stringify({
+    candidates: [
+      {
+        content: {
+          parts: [
+            {
+              text: '```json\n{"questions":[{"question":"Quelle touche efface ?","options":["Entrée","Retour arrière","Espace","Maj"],"bonneReponse":1,"explication":"Retour arrière efface le caractère précédent."}]}\n```',
+            },
+          ],
+        },
+      },
+    ],
+  });
+
+  const parsed = parseGoogleGeminiHttpResponse(200, true, googleEnvelope);
+  assert.equal(parsed.ok, true);
+  if (parsed.ok && !Array.isArray(parsed.data)) {
+    assert.ok(Array.isArray(parsed.data.questions));
+    assert.equal(parsed.data.questions.length, 1);
   }
 });
 
@@ -902,20 +920,5 @@ test('mapGeminiQuestionsToExerciseQuestions converts exact Gemini index format a
   assert.deepEqual(mapped[0].choix, ['Drapeau vert', 'Carré rouge', 'Rond bleu', 'Triangle']);
   const total = mapped.reduce((acc, q) => acc + q.points, 0);
   assert.equal(total, 20);
-});
-
-test('buildOfflineFallbackQuestions produces 5 ready-to-edit QCM questions totaling 20 points', () => {
-  const fallback = buildOfflineFallbackQuestions('Les boucles en Scratch', '6ème');
-  assert.equal(fallback.length, 5);
-  assert.equal(
-    fallback.reduce((acc, q) => acc + q.points, 0),
-    20
-  );
-  for (const q of fallback) {
-    assert.equal(q.type, 'QCM');
-    assert.equal(q.choix.length, 4);
-    assert.ok(q.choix.includes(q.bonneReponse));
-    assert.ok(q.question.includes('Les boucles en Scratch'));
-  }
 });
 

@@ -828,10 +828,24 @@ export type SafeGeminiParseResult =
   | { ok: false; error: string };
 
 /**
- * Lit et valide de façon sécurisée une réponse texte venant de l'API Gemini.
- * Ne appelle JAMAIS JSON.parse si la réponse HTTP échoue ou ne commence pas par '{' ou '['.
+ * Construit le prompt exact pour la génération de questions par Google Gemini.
  */
-export function parseSafeGeminiResponse(
+export function buildGeminiQuizPrompt(
+  titre: string,
+  niveau: string,
+  nombre: number
+): string {
+  const cleanTitre = (titre ?? '').trim() || 'Informatique';
+  const cleanNiveau = (niveau ?? '').trim() || 'CE1';
+  const cleanCount = Number.isFinite(nombre) && nombre > 0 ? Math.floor(nombre) : 5;
+  return `Réponds UNIQUEMENT en JSON valide, sans \`\`\`, sans texte avant. Format : {"questions": [{"question": "...", "options": ["A","B","C","D"], "bonneReponse": 0, "explication": "..."}]} Leçon : ${cleanTitre}, Niveau : ${cleanNiveau}, Nombre : ${cleanCount}`;
+}
+
+/**
+ * Extrait et parse de façon sécurisée la réponse HTTP de l'API REST Google Gemini
+ * (candidates[0].content.parts[*].text -> JSON). Ne renvoie jamais de fausses questions.
+ */
+export function parseGoogleGeminiHttpResponse(
   status: number,
   ok: boolean,
   rawText: string
@@ -840,27 +854,80 @@ export function parseSafeGeminiResponse(
   if (!ok) {
     return {
       ok: false,
-      error: `Erreur Gemini : ${status} - ${safeText.slice(0, 200)}`,
+      error: `Erreur Google - Code : ${status} - ${safeText.slice(0, 300)}`,
     };
   }
 
-  const trimmed = safeText.trim();
-  if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) {
-    return {
-      ok: false,
-      error: `Gemini a renvoyé du texte, pas du JSON. Réponse reçue : ${safeText.slice(0, 300)}`,
-    };
-  }
-
+  let envelope: unknown;
   try {
-    const parsed = JSON.parse(trimmed) as Record<string, unknown> | unknown[];
-    return { ok: true, data: parsed };
+    envelope = JSON.parse(safeText);
   } catch {
     return {
       ok: false,
-      error: `Gemini a renvoyé du texte, pas du JSON. Réponse reçue : ${safeText.slice(0, 300)}`,
+      error: `Erreur Google - Code : ${status} - Réponse non JSON : ${safeText.slice(0, 300)}`,
     };
   }
+
+  if (envelope && typeof envelope === 'object' && !Array.isArray(envelope)) {
+    const record = envelope as Record<string, unknown>;
+    if (Array.isArray(record.candidates)) {
+      const firstCandidate = record.candidates[0] as
+        | { content?: { parts?: Array<{ text?: string }> } }
+        | undefined;
+      const parts = firstCandidate?.content?.parts;
+      const joinedText = Array.isArray(parts)
+        ? parts
+            .map((p) => (typeof p?.text === 'string' ? p.text : ''))
+            .join('')
+            .trim()
+        : '';
+
+      if (!joinedText) {
+        return {
+          ok: false,
+          error: `Erreur Google - Code : ${status} - Réponse vide de Gemini.`,
+        };
+      }
+
+      const cleaned = joinedText
+        .replace(/^```json\s*/i, '')
+        .replace(/^```\s*/i, '')
+        .replace(/```$/i, '')
+        .trim();
+
+      try {
+        const inner = JSON.parse(cleaned) as Record<string, unknown> | unknown[];
+        return { ok: true, data: inner };
+      } catch {
+        const firstBrace = cleaned.indexOf('{');
+        const lastBrace = cleaned.lastIndexOf('}');
+        if (firstBrace !== -1 && lastBrace > firstBrace) {
+          try {
+            const sliced = JSON.parse(
+              cleaned.slice(firstBrace, lastBrace + 1)
+            ) as Record<string, unknown> | unknown[];
+            return { ok: true, data: sliced };
+          } catch {
+            // handled below
+          }
+        }
+        return {
+          ok: false,
+          error: `Erreur Google - Code : ${status} - JSON invalide renvoyé par Gemini : ${joinedText.slice(0, 300)}`,
+        };
+      }
+    }
+    return { ok: true, data: record };
+  }
+
+  if (Array.isArray(envelope)) {
+    return { ok: true, data: envelope };
+  }
+
+  return {
+    ok: false,
+    error: `Erreur Google - Code : ${status} - Format de réponse inattendu.`,
+  };
 }
 
 /**
@@ -942,91 +1009,5 @@ export function mapGeminiQuestionsToExerciseQuestions(
   return normalizeQuestionPointsTo20(mapped);
 }
 
-/**
- * Génère 5 questions simples hors-ligne (Mode Secours) basées sur le titre de la leçon et le niveau,
- * afin que le Prof ne soit jamais bloqué si Gemini échoue.
- */
-export function buildOfflineFallbackQuestions(
-  titre: string,
-  niveau: NiveauClasse
-): ExerciseQuestion[] {
-  const cleanTitre = (titre ?? '').trim() || 'Informatique et Scratch';
-  const cleanNiveau = niveau || 'CE2';
-
-  const fallback: ExerciseQuestion[] = [
-    {
-      id: generateUid('q'),
-      question: `Dans la leçon « ${cleanTitre} » (${cleanNiveau}), par quel bloc démarre-t-on généralement un programme Scratch ?`,
-      type: 'QCM',
-      choix: [
-        'Quand le drapeau vert est cliqué',
-        'Arrêter tout',
-        'Supprimer le lutin',
-        'Fermer le navigateur',
-      ],
-      bonneReponse: 'Quand le drapeau vert est cliqué',
-      explication:
-        'Le bloc « Quand le drapeau vert est cliqué » lance le programme dans Scratch !',
-      points: 4,
-    },
-    {
-      id: generateUid('q'),
-      question: `Pour réussir un exercice sur « ${cleanTitre} », quelle est la bonne méthode ?`,
-      type: 'QCM',
-      choix: [
-        'Lire la consigne puis tester étape par étape',
-        'Cliquer au hasard sans lire',
-        'Effacer tout le travail dès la première erreur',
-        'Ne jamais tester son programme',
-      ],
-      bonneReponse: 'Lire la consigne puis tester étape par étape',
-      explication:
-        'En informatique, on réfléchit par étapes et on teste régulièrement pour corriger ses erreurs.',
-      points: 4,
-    },
-    {
-      id: generateUid('q'),
-      question: `Dans un programme étudié en ${cleanNiveau} (« ${cleanTitre} »), qu'est-ce qu'une suite d'instructions dans l'ordre ?`,
-      type: 'QCM',
-      choix: ['Un algorithme', 'Un clavier', 'Un écran', 'Une imprimante'],
-      bonneReponse: 'Un algorithme',
-      explication:
-        'Un algorithme est une suite ordonnée d’instructions permettant de résoudre un problème.',
-      points: 4,
-    },
-    {
-      id: generateUid('q'),
-      question: `Dans Scratch, à quoi sert un bloc de répétition (« Répéter 10 fois ») lors de la leçon « ${cleanTitre} » ?`,
-      type: 'QCM',
-      choix: [
-        'À répéter automatiquement une action plusieurs fois',
-        'À éteindre l’ordinateur',
-        'À changer la couleur de l’écran uniquement',
-        'À effacer tous les blocs',
-      ],
-      bonneReponse: 'À répéter automatiquement une action plusieurs fois',
-      explication:
-        'Une boucle évite de recopier les mêmes blocs et rend le programme plus propre !',
-      points: 4,
-    },
-    {
-      id: generateUid('q'),
-      question: `Quand ton programme sur « ${cleanTitre} » ne fait pas ce que tu veux, que dois-tu faire ?`,
-      type: 'QCM',
-      choix: [
-        'Vérifier chaque bloc et corriger le bug',
-        'Abandonner immédiatement',
-        'Fermer l’application sans sauvegarder',
-        'Débrancher la souris',
-      ],
-      bonneReponse: 'Vérifier chaque bloc et corriger le bug',
-      explication:
-        'Corriger une erreur (déboguer) fait partie du travail de tout vrai roboticien !',
-      points: 4,
-    },
-  ];
-
-  return normalizeQuestionPointsTo20(fallback);
-}
 
 

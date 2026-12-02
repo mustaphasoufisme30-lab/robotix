@@ -24,7 +24,11 @@ import {
   downloadResumePdf,
   readSmallPdfAsDataUrl,
 } from '../utils/mediaAndPdf';
-import { generateUid, normalizeQuestionPointsTo20 } from '../utils/robotixLogic';
+import {
+  generateUid,
+  mapGeminiQuestionsToExerciseQuestions,
+} from '../utils/robotixLogic';
+import { callGoogleGemini, type GeminiPart } from '../utils/geminiClient';
 
 interface LessonResumeTabProps {
   lesson: Lesson;
@@ -223,91 +227,112 @@ export function LessonResumeTab({
 
     setGeneratingAi(true);
     try {
-      const response = await fetch('/api/ai/generate-from-material', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          titre: lesson.titre,
-          niveau: lesson.niveau,
-          text: aiSourceText,
-          images: aiPhotos.map((p) => ({ mimeType: p.mimeType, data: p.dataUrl })),
-          options: {
-            resume: optResume,
-            exercices: optExercices,
-            evaluation: optEvaluation,
-          },
-        }),
-      });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.error || 'Erreur lors de la génération par Gemini.');
+      const parts: GeminiPart[] = [];
+      for (const img of aiPhotos.slice(0, 6)) {
+        if (img.dataUrl && img.mimeType) {
+          const cleanBase64 = img.dataUrl.includes(',')
+            ? img.dataUrl.split(',')[1]
+            : img.dataUrl;
+          parts.push({
+            inlineData: {
+              mimeType: img.mimeType,
+              data: cleanBase64,
+            },
+          });
+        }
       }
+
+      const requested: string[] = [];
+      if (optResume) {
+        requested.push(
+          `"resumeText": résumé simple en français pour niveau ${lesson.niveau} avec emojis et exemple Scratch`
+        );
+      }
+      if (optExercices) {
+        requested.push(
+          `"exercicesQuestions": tableau de 5 questions au format {"question":"...","options":["A","B","C","D"],"bonneReponse":0,"explication":"..."}`
+        );
+      }
+      if (optEvaluation) {
+        requested.push(
+          `"evaluationQuestions": tableau de 6 questions au format {"question":"...","options":["A","B","C","D"],"bonneReponse":0,"explication":"..."}`
+        );
+      }
+
+      parts.push({
+        text: `Réponds UNIQUEMENT en JSON valide, sans \`\`\`, sans texte avant. Format : {"resumeText": "", "exercicesQuestions": [], "evaluationQuestions": []}. Leçon : ${lesson.titre}, Niveau : ${lesson.niveau}. Contenu source : ${aiSourceText.trim() || '(voir les images jointes)'}. Génère uniquement : ${requested.join(' ; ')}.`,
+      });
+
+      const parsedResult = await callGoogleGemini(parts);
+      if (!parsedResult.ok) {
+        setAiError(parsedResult.error);
+        return;
+      }
+
+      const data = (!Array.isArray(parsedResult.data)
+        ? parsedResult.data
+        : {}) as {
+        resumeText?: string;
+        exercicesQuestions?: unknown[];
+        evaluationQuestions?: unknown[];
+      };
 
       const generatedParts: string[] = [];
 
-      if (optResume && data.resumeText) {
+      if (optResume && typeof data.resumeText === 'string' && data.resumeText.trim()) {
         setDraftText(data.resumeText);
         await onUpdateLesson(lesson.id, { resumeBrouillon: data.resumeText });
         generatedParts.push('Résumé (brouillon)');
       }
 
       if (optExercices && Array.isArray(data.exercicesQuestions) && data.exercicesQuestions.length > 0) {
-        const formatted: ExerciseQuestion[] = normalizeQuestionPointsTo20(
-          data.exercicesQuestions.map((q: Partial<ExerciseQuestion>) => ({
-            id: generateUid('q'),
-            question: String(q.question ?? ''),
-            type:
-              q.type === 'Vrai/Faux' || q.type === 'Compléter' ? q.type : 'QCM',
-            choix: Array.isArray(q.choix) ? q.choix.map(String) : [],
-            bonneReponse: String(q.bonneReponse ?? ''),
-            explication: String(q.explication ?? ''),
-            points: Number(q.points ?? 4),
-          }))
-        );
-        setDraftExercices(formatted);
-        await onSaveExercise(lesson.id, 'exercice', formatted, 'brouillon', {
-          codeEcole: lesson.codeEcole || school?.codeEcole || '',
-          classe: lesson.classe || lesson.niveau,
-          groupe: lesson.groupe || 'Tous',
-          titre: lesson.titre,
-          fichier_URL: existingExercice?.fichier_URL ?? '',
-          fichier_nom: existingExercice?.fichier_nom ?? '',
-          fichier_type: existingExercice?.fichier_type ?? '',
-        });
-        generatedParts.push(`${formatted.length} Exercices (brouillon)`);
+        const formatted = mapGeminiQuestionsToExerciseQuestions(data.exercicesQuestions);
+        if (formatted.length > 0) {
+          setDraftExercices(formatted);
+          await onSaveExercise(lesson.id, 'exercice', formatted, 'brouillon', {
+            codeEcole: lesson.codeEcole || school?.codeEcole || '',
+            classe: lesson.classe || lesson.niveau,
+            groupe: lesson.groupe || 'Tous',
+            titre: lesson.titre,
+            fichier_URL: existingExercice?.fichier_URL ?? '',
+            fichier_nom: existingExercice?.fichier_nom ?? '',
+            fichier_type: existingExercice?.fichier_type ?? '',
+          });
+          generatedParts.push(`${formatted.length} Exercices (brouillon)`);
+        }
       }
 
       if (optEvaluation && Array.isArray(data.evaluationQuestions) && data.evaluationQuestions.length > 0) {
-        const formatted: ExerciseQuestion[] = normalizeQuestionPointsTo20(
-          data.evaluationQuestions.map((q: Partial<ExerciseQuestion>) => ({
-            id: generateUid('q'),
-            question: String(q.question ?? ''),
-            type:
-              q.type === 'Vrai/Faux' || q.type === 'Compléter' ? q.type : 'QCM',
-            choix: Array.isArray(q.choix) ? q.choix.map(String) : [],
-            bonneReponse: String(q.bonneReponse ?? ''),
-            explication: String(q.explication ?? ''),
-            points: Number(q.points ?? 2.5),
-          }))
-        );
-        setDraftEvaluation(formatted);
-        await onSaveExercise(lesson.id, 'evaluation', formatted, 'brouillon', {
-          codeEcole: lesson.codeEcole || school?.codeEcole || '',
-          classe: lesson.classe || lesson.niveau,
-          groupe: lesson.groupe || 'Tous',
-          titre: lesson.titre,
-          fichier_URL: existingEvaluation?.fichier_URL ?? '',
-          fichier_nom: existingEvaluation?.fichier_nom ?? '',
-          fichier_type: existingEvaluation?.fichier_type ?? '',
-        });
-        generatedParts.push(`${formatted.length} questions d'Évaluation (brouillon)`);
+        const formatted = mapGeminiQuestionsToExerciseQuestions(data.evaluationQuestions);
+        if (formatted.length > 0) {
+          setDraftEvaluation(formatted);
+          await onSaveExercise(lesson.id, 'evaluation', formatted, 'brouillon', {
+            codeEcole: lesson.codeEcole || school?.codeEcole || '',
+            classe: lesson.classe || lesson.niveau,
+            groupe: lesson.groupe || 'Tous',
+            titre: lesson.titre,
+            fichier_URL: existingEvaluation?.fichier_URL ?? '',
+            fichier_nom: existingEvaluation?.fichier_nom ?? '',
+            fichier_type: existingEvaluation?.fichier_type ?? '',
+          });
+          generatedParts.push(`${formatted.length} questions d'Évaluation (brouillon)`);
+        }
+      }
+
+      if (generatedParts.length === 0) {
+        setAiError('Erreur Google - Code : 200 - Aucun contenu exploitable renvoyé par Gemini.');
+        return;
       }
 
       setAiNotice(
         `Génération terminée en Mode Brouillon : ${generatedParts.join(', ')}. Relis et modifie avant de publier !`
       );
     } catch (err) {
-      setAiError(err instanceof Error ? err.message : 'Erreur inattendue avec Gemini.');
+      setAiError(
+        err instanceof Error
+          ? `Erreur Google - Code : 0 - ${err.message}`
+          : 'Erreur inattendue avec Gemini.'
+      );
     } finally {
       setGeneratingAi(false);
     }
