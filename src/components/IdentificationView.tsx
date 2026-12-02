@@ -1,5 +1,7 @@
 import { useState } from 'react';
+import { collection, getDocs } from 'firebase/firestore';
 import { Lock, CheckCircle2, Clock, Sparkles, ArrowRight, RotateCcw, LogIn } from 'lucide-react';
+import { db } from '../firebase';
 import type {
   AvatarKey,
   GroupeClasse,
@@ -60,10 +62,11 @@ export function IdentificationView({
   const [loginNom, setLoginNom] = useState('');
   const [loginPrenom, setLoginPrenom] = useState('');
   const [connexionError, setConnexionError] = useState<string | null>(null);
+  const [connecting, setConnecting] = useState(false);
 
   const primarySchool = schools[0] ?? null;
 
-  const handleConnexion = (e: React.FormEvent) => {
+  const handleConnexion = async (e: React.FormEvent) => {
     e.preventDefault();
     setConnexionError(null);
 
@@ -72,13 +75,42 @@ export function IdentificationView({
       return;
     }
 
-    const matchedStudent = findStudentByNomPrenom(loginNom, loginPrenom, students);
-    if (matchedStudent) {
-      onReconnectValidatedStudent(matchedStudent.id);
+    // 1. Vérification instantanée dans la liste temps réel déjà synchronisée
+    const localMatch = findStudentByNomPrenom(loginNom, loginPrenom, students);
+    if (localMatch) {
+      onReconnectValidatedStudent(localMatch.id);
       return;
     }
 
-    setConnexionError("Faire ta demande d'accès d'abord pour ton prof Mahfoud");
+    // 2. Vérification fraîche directe dans Firestore "students" au cas où un élève vient d'être validé
+    setConnecting(true);
+    try {
+      const snap = await getDocs(collection(db, 'students'));
+      const freshStudents: Student[] = snap.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          nom: String(data.nom ?? ''),
+          prenom: String(data.prenom ?? ''),
+          classe: (data.classe as NiveauClasse) ?? 'CP',
+          groupe: (data.groupe as GroupeClasse) ?? 'Groupe A',
+          avatar: (data.avatar === 'fille' ? 'fille' : 'garcon') as AvatarKey,
+          points: Number(data.points ?? 0),
+          badges: Array.isArray(data.badges) ? data.badges.map(String) : [],
+          derniereActivite: String(data.derniereActivite ?? ''),
+        };
+      });
+      const freshMatch = findStudentByNomPrenom(loginNom, loginPrenom, freshStudents);
+      if (freshMatch) {
+        onReconnectValidatedStudent(freshMatch.id);
+        return;
+      }
+      setConnexionError("Faire ta demande d'accès d'abord pour ton prof Mahfoud");
+    } catch {
+      setConnexionError("Faire ta demande d'accès d'abord pour ton prof Mahfoud");
+    } finally {
+      setConnecting(false);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -96,13 +128,8 @@ export function IdentificationView({
       return;
     }
 
-    // Si l'élève est déjà validé dans Firestore (même nom + prénom + classe), on le reconnecte directement !
-    const existingStudent = students.find(
-      (s) =>
-        s.nom.trim().toLowerCase() === nom.trim().toLowerCase() &&
-        s.prenom.trim().toLowerCase() === prenom.trim().toLowerCase() &&
-        s.classe === classe
-    );
+    // Si l'élève est déjà validé dans Firestore (même nom + prénom, même inversés), on le reconnecte directement !
+    const existingStudent = findStudentByNomPrenom(nom, prenom, students);
     if (existingStudent) {
       onReconnectValidatedStudent(existingStudent.id);
       return;
@@ -512,10 +539,11 @@ export function IdentificationView({
 
                       <button
                         type="submit"
-                        className="w-full py-3 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-base transition-colors flex items-center justify-center gap-2 shadow-sm"
+                        disabled={connecting}
+                        className="w-full py-3 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-base transition-colors flex items-center justify-center gap-2 shadow-sm"
                       >
                         <LogIn className="w-5 h-5" aria-hidden="true" />
-                        <span>Connecter</span>
+                        <span>{connecting ? 'Vérification…' : 'Connecter'}</span>
                       </button>
                     </form>
                   </div>

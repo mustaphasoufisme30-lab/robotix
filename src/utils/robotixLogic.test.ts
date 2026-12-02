@@ -110,14 +110,14 @@ test('verifySchoolCode matches case-insensitively and rejects invalid codes', ()
   assert.equal(verifySchoolCode('', schools), null);
 });
 
-test('findStudentByNomPrenom finds validated students case/accent-insensitively and rejects unknown students', () => {
+test('findStudentByNomPrenom finds validated students in normal or swapped order and rejects unknown students', () => {
   const students: Student[] = [
     {
       id: 's1',
-      nom: 'El Amrani',
+      nom: 'El alami',
       prenom: 'Youssef',
       classe: 'CE2',
-      groupe: 'Groupe A',
+      groupe: 'Groupe B',
       avatar: 'garcon',
       points: 120,
       badges: ['badge_or'],
@@ -125,6 +125,17 @@ test('findStudentByNomPrenom finds validated students case/accent-insensitively 
     },
     {
       id: 's2',
+      nom: 'Naji',
+      prenom: 'Driss',
+      classe: 'CP',
+      groupe: 'Groupe A',
+      avatar: 'garcon',
+      points: 60,
+      badges: [],
+      derniereActivite: '2026-12-01',
+    },
+    {
+      id: 's3',
       nom: 'Bennani',
       prenom: 'Éléna',
       classe: 'CM1',
@@ -136,12 +147,15 @@ test('findStudentByNomPrenom finds validated students case/accent-insensitively 
     },
   ];
 
-  assert.equal(findStudentByNomPrenom('El Amrani', 'Youssef', students)?.id, 's1');
-  assert.equal(findStudentByNomPrenom('  el   amrani ', 'YOUSSEF', students)?.id, 's1');
-  assert.equal(findStudentByNomPrenom('bennani', 'elena', students)?.id, 's2');
+  assert.equal(findStudentByNomPrenom('Naji', 'Driss', students)?.id, 's2');
+  assert.equal(findStudentByNomPrenom('Driss', 'Naji', students)?.id, 's2');
+  assert.equal(findStudentByNomPrenom('  el   alami ', 'YOUSSEF', students)?.id, 's1');
+  assert.equal(findStudentByNomPrenom('Youssef', 'El alami', students)?.id, 's1');
+  assert.equal(findStudentByNomPrenom('Alami', 'Youssef El', students)?.id, 's1');
+  assert.equal(findStudentByNomPrenom('bennani', 'elena', students)?.id, 's3');
   assert.equal(findStudentByNomPrenom('Inconnu', 'Youssef', students), null);
   assert.equal(findStudentByNomPrenom('', 'Youssef', students), null);
-  assert.equal(findStudentByNomPrenom('El Amrani', '   ', students), null);
+  assert.equal(findStudentByNomPrenom('El alami', '   ', students), null);
 });
 
 test('mergeStudentBadges unlocks rank badges automatically at thresholds', () => {

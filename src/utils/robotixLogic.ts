@@ -312,12 +312,33 @@ export function findStudentByNomPrenom(
   const targetPrenom = normalizeAnswerText(prenom);
   if (!targetNom || !targetPrenom) return null;
 
+  const inputNormal = normalizeAnswerText(`${targetNom} ${targetPrenom}`);
+  const inputReversed = normalizeAnswerText(`${targetPrenom} ${targetNom}`);
+
   return (
-    students.find(
-      (s) =>
-        normalizeAnswerText(s.nom) === targetNom &&
-        normalizeAnswerText(s.prenom) === targetPrenom
-    ) ?? null
+    students.find((s) => {
+      const sNom = normalizeAnswerText(s.nom);
+      const sPrenom = normalizeAnswerText(s.prenom);
+      if (!sNom && !sPrenom) return false;
+
+      // Correspondance directe (Nom + Prénom) ou inversée (Prénom + Nom)
+      if (
+        (sNom === targetNom && sPrenom === targetPrenom) ||
+        (sNom === targetPrenom && sPrenom === targetNom)
+      ) {
+        return true;
+      }
+
+      // Correspondance sur le nom complet (ex: noms composés saisis différemment)
+      const fullNormal = normalizeAnswerText(`${sNom} ${sPrenom}`);
+      const fullReversed = normalizeAnswerText(`${sPrenom} ${sNom}`);
+      return (
+        fullNormal === inputNormal ||
+        fullNormal === inputReversed ||
+        fullReversed === inputNormal ||
+        fullReversed === inputReversed
+      );
+    }) ?? null
   );
 }
 
