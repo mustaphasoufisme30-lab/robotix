@@ -28,16 +28,13 @@ import type {
 import {
   CLASSES,
   TARGET_GROUPES,
+  buildGeminiQuizPrompt,
   formatTargetGroupLabel,
   generateUid,
+  mapGeminiQuestionsToExerciseQuestions,
   normalizeQuestionPointsTo20,
 } from '../utils/robotixLogic';
-import {
-  generateLocalEvaluationQuestions,
-  generateLocalQcmQuestions,
-  inferLessonSubject,
-  regenerateLocalSingleQuestion,
-} from '../utils/localGenerator';
+import { callGoogleGemini } from '../utils/geminiClient';
 import {
   compressImageToBase64,
   downloadExercisePdf,
@@ -115,14 +112,15 @@ export function ExerciseProfBuilder({
     }
   }, [lesson.id, type, existingExercise?.updatedAt]);
 
-  // Formulaire Générateur local
+  // Formulaire Gemini
   const [aiTitle, setAiTitle] = useState(lesson.titre);
   const [aiNiveau, setAiNiveau] = useState<NiveauClasse>(lesson.classe ?? lesson.niveau);
-  const [aiMatiere, setAiMatiere] = useState(() => inferLessonSubject(lesson.titre));
+  const [aiMatiere, setAiMatiere] = useState('Informatique & Robotique');
   const [aiCount, setAiCount] = useState<5 | 10>(5);
   const [aiDifficulty, setAiDifficulty] = useState<'Facile' | 'Moyen' | 'Difficile'>('Moyen');
   const [generating, setGenerating] = useState(false);
   const [regenId, setRegenId] = useState<string | null>(null);
+  const [lastErrorFromAi, setLastErrorFromAi] = useState(false);
 
   // Formulaire ajout manuel d'une question
   const [newQText, setNewQText] = useState('');
@@ -290,26 +288,44 @@ export function ExerciseProfBuilder({
     setSuccessMsg('Question ajoutée au brouillon ! Pense à sauvegarder ou publier.');
   };
 
-  const handleGenerateLocalQuiz = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const runGenerateGeminiQuiz = async () => {
     setErrorMsg(null);
     setSuccessMsg(null);
+    setLastErrorFromAi(false);
     setGenerating(true);
 
     try {
-      const options = {
-        titre: aiTitle || lesson.titre,
-        niveau: aiNiveau || targetClasse,
-        matiere: aiMatiere,
-        nombre: aiCount,
-        difficulte: aiDifficulty,
-      };
+      const prompt = buildGeminiQuizPrompt(
+        aiTitle || lesson.titre,
+        aiNiveau || targetClasse,
+        aiCount,
+        type,
+        aiMatiere
+      );
+      const parsedResult = await callGoogleGemini([{ text: prompt }]);
 
-      const formatted =
-        type === 'evaluation'
-          ? generateLocalEvaluationQuestions(options)
-          : generateLocalQcmQuestions(options);
+      if (!parsedResult.ok) {
+        setLastErrorFromAi(true);
+        setErrorMsg(parsedResult.error);
+        return;
+      }
 
+      const payload = parsedResult.data;
+      const rawList =
+        !Array.isArray(payload) && Array.isArray(payload.questions)
+          ? payload.questions
+          : Array.isArray(payload)
+            ? payload
+            : [];
+
+      const formatted = mapGeminiQuestionsToExerciseQuestions(rawList);
+      if (formatted.length === 0) {
+        setLastErrorFromAi(true);
+        setErrorMsg('Erreur Google - Code : 200 - Aucune question valide renvoyée par Gemini.');
+        return;
+      }
+
+      setLastErrorFromAi(false);
       setQuestions(formatted);
       await onSaveExercise(lesson.id, type, formatted, 'brouillon', {
         codeEcole: lesson.codeEcole || school?.codeEcole || '',
@@ -322,29 +338,60 @@ export function ExerciseProfBuilder({
       });
       setMode('manual');
       setSuccessMsg('Brouillon généré avec succès !');
-    } catch {
-      setErrorMsg("Impossible d'enregistrer le brouillon pour le moment.");
+    } catch (err) {
+      setLastErrorFromAi(true);
+      setErrorMsg(
+        err instanceof Error
+          ? `Erreur Google - Code : 0 - ${err.message}`
+          : 'Erreur Google - Code : 0 - Erreur inattendue lors de la génération.'
+      );
     } finally {
       setGenerating(false);
     }
   };
 
-  const handleRegenerateSingleQuestion = (target: ExerciseQuestion) => {
+  const handleGenerateGeminiQuiz = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await runGenerateGeminiQuiz();
+  };
+
+  const handleRegenerateSingleQuestion = async (target: ExerciseQuestion) => {
     setRegenId(target.id);
     setErrorMsg(null);
-    const fresh = regenerateLocalSingleQuestion({
-      titre: aiTitle || lesson.titre,
-      niveau: aiNiveau || lesson.niveau,
-      matiere: aiMatiere,
-      currentQuestion: target.question,
-      existingQuestions: questions,
-      points: target.points,
-    });
-    setQuestions((prev) =>
-      prev.map((q) => (q.id === target.id ? { ...fresh, id: q.id, points: q.points } : q))
-    );
-    setSuccessMsg('Question régénérée !');
-    setRegenId(null);
+    setLastErrorFromAi(false);
+    try {
+      const prompt = `Réponds UNIQUEMENT en JSON valide, sans \`\`\`, sans texte avant. Format : {"questions": [{"question": "...", "options": ["A","B","C","D"], "bonneReponse": 0, "explication": "..."}]} Crée 1 nouvelle question différente de "${target.question}". Leçon : ${aiTitle || lesson.titre}, Niveau : ${aiNiveau || lesson.niveau}, Nombre : 1`;
+      const parsedResult = await callGoogleGemini([{ text: prompt }]);
+      if (!parsedResult.ok) {
+        setErrorMsg(parsedResult.error);
+        return;
+      }
+      const payload = parsedResult.data;
+      const rawList =
+        !Array.isArray(payload) && Array.isArray(payload.questions)
+          ? payload.questions
+          : Array.isArray(payload)
+            ? payload
+            : [payload];
+      const formatted = mapGeminiQuestionsToExerciseQuestions(rawList);
+      const fresh = formatted[0];
+      if (!fresh) {
+        setErrorMsg('Erreur Google - Code : 200 - Impossible de régénérer la question.');
+        return;
+      }
+      setQuestions((prev) =>
+        prev.map((q) => (q.id === target.id ? { ...fresh, id: q.id, points: q.points } : q))
+      );
+      setSuccessMsg('Question régénérée !');
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? `Erreur Google - Code : 0 - ${err.message}`
+          : 'Erreur Google - Code : 0 - Erreur lors de la régénération.'
+      );
+    } finally {
+      setRegenId(null);
+    }
   };
 
   const moveQuestion = (index: number, direction: -1 | 1) => {
@@ -631,9 +678,25 @@ export function ExerciseProfBuilder({
       {errorMsg && (
         <div
           role="alert"
-          className="rounded-2xl bg-rose-50 border border-rose-300 p-4 text-sm font-semibold text-rose-800"
+          className="rounded-2xl bg-rose-50 border border-rose-300 p-4 space-y-3 text-sm text-rose-800"
         >
-          ⚠️ {errorMsg}
+          <p className="font-semibold break-words">⚠️ {errorMsg}</p>
+          {(lastErrorFromAi || mode === 'ai') && (
+            <div className="pt-1">
+              <button
+                type="button"
+                disabled={generating}
+                onClick={runGenerateGeminiQuiz}
+                className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${generating ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>Réessayer</span>
+              </button>
+            </div>
+          )}
         </div>
       )}
       {successMsg && (
@@ -654,8 +717,8 @@ export function ExerciseProfBuilder({
           </p>
           <p className="text-sm text-slate-600 mt-1 max-w-md mx-auto mb-6">
             Choisis « Créer moi-même » pour écrire tes propres questions une par une, ou « Générer
-            en Mode Brouillon » pour obtenir automatiquement des questions adaptées au niveau{' '}
-            {lesson.niveau}.
+            en Mode Brouillon » avec Gemini pour obtenir automatiquement des questions adaptées au
+            niveau {lesson.niveau}.
           </p>
           <div className="flex flex-wrap items-center justify-center gap-3">
             <button
@@ -670,20 +733,20 @@ export function ExerciseProfBuilder({
               onClick={() => setMode('ai')}
               className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold"
             >
-              ✨ Générer automatiquement
+              ✨ Générer avec Gemini
             </button>
           </div>
         </div>
       )}
 
-      {/* Mode Générateur Local */}
+      {/* Mode Générateur Gemini */}
       {mode === 'ai' && (
         <form
-          onSubmit={handleGenerateLocalQuiz}
+          onSubmit={handleGenerateGeminiQuiz}
           className="rounded-2xl bg-blue-50/50 border border-blue-200 p-5 sm:p-6 space-y-4"
         >
           <h4 className="font-display text-base font-extrabold text-slate-900">
-            ✨ Générer {type === 'evaluation' ? 'une Évaluation' : 'un Exercice'} en Mode Brouillon
+            ✨ Générer {type === 'evaluation' ? 'une Évaluation' : 'un Exercice'} avec Gemini
           </h4>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
@@ -786,7 +849,9 @@ export function ExerciseProfBuilder({
             ) : (
               <Sparkles className="w-4 h-4" aria-hidden="true" />
             )}
-            <span>Générer en Mode Brouillon</span>
+            <span>
+              {generating ? 'Génération en cours...' : 'Générer en Mode Brouillon'}
+            </span>
           </button>
         </form>
       )}

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   AVATARS,
+  buildGeminiQuizPrompt,
   buildParentShareMessage,
   buildTurboWarpEmbedUrl,
   computeDashboardStats,
@@ -18,24 +19,21 @@ import {
   getRobotixLevel,
   isExerciseVisibleForStudent,
   isLessonVisibleForStudent,
+  mapGeminiQuestionsToExerciseQuestions,
   mergeStudentBadges,
   normaliserClasse,
   normaliserCodeEcole,
   normaliserGroupe,
   normalizeQuestionPointsTo20,
   normalizeScratchProjectUrl,
+  parseGoogleGeminiHttpResponse,
   SCRATCH_EDITOR_EMBED_URL,
   validateProfCodeChange,
   validateProjectFileSize,
   verifyParentChildLink,
   verifySchoolCode,
 } from './robotixLogic';
-import {
-  generateLocalEvaluationQuestions,
-  generateLocalLessonResume,
-  generateLocalQcmQuestions,
-  regenerateLocalSingleQuestion,
-} from './localGenerator';
+import { GEMINI_MODEL, buildGoogleGeminiUrl } from './geminiClient';
 import type {
   Atelier,
   Exercise,
@@ -847,64 +845,48 @@ test('normaliserClasse, normaliserCodeEcole, and filterScratchExercisesForStuden
   assert.deepEqual(filterScratchExercisesForStudent(exercises, eleveSansEcole), []);
 });
 
-test('generateLocalQcmQuestions generates 5 varied 4-choice QCM totaling 20 points offline', () => {
-  const clavierQcm = generateLocalQcmQuestions({
-    titre: 'Les touches du clavier',
-    niveau: 'CE1',
-    matiere: 'Informatique',
-    nombre: 5,
-  });
-  assert.equal(clavierQcm.length, 5);
+test('GEMINI_MODEL and buildGoogleGeminiUrl target exclusively models/gemini-3.5-flash-lite', () => {
+  assert.equal(GEMINI_MODEL, 'gemini-3.5-flash-lite');
   assert.equal(
-    clavierQcm.reduce((acc, q) => acc + q.points, 0),
-    20
+    buildGoogleGeminiUrl('TEST_KEY'),
+    'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=TEST_KEY'
   );
-  for (const q of clavierQcm) {
-    assert.equal(q.type, 'QCM');
-    assert.equal(q.choix.length, 4);
-    assert.ok(q.choix.includes(q.bonneReponse));
+  const prompt = buildGeminiQuizPrompt('Les touches du clavier', 'CE1', 5, 'exercice');
+  assert.ok(prompt.includes('Les touches du clavier'));
+  assert.ok(prompt.includes('Niveau : CE1'));
+  assert.ok(prompt.includes('Nombre : 5'));
+});
+
+test('parseGoogleGeminiHttpResponse formats Google errors and parses candidate JSON cleanly', () => {
+  const err404 = parseGoogleGeminiHttpResponse(404, false, 'NOT_FOUND');
+  assert.equal(err404.ok, false);
+  if (!err404.ok) {
+    assert.equal(err404.error, 'Erreur Google - Code : 404 - NOT_FOUND');
   }
-  assert.ok(clavierQcm.some((q) => /touche/i.test(q.question)));
 
-  const regenerated = regenerateLocalSingleQuestion({
-    titre: 'Les touches du clavier',
-    niveau: 'CE1',
-    currentQuestion: clavierQcm[0].question,
-    existingQuestions: clavierQcm,
-    points: 4,
+  const googleEnvelope = JSON.stringify({
+    candidates: [
+      {
+        content: {
+          parts: [
+            {
+              text: '```json\n{"questions":[{"question":"Quelle touche efface ?","options":["Entrée","Retour arrière","Espace","Maj"],"bonneReponse":1,"explication":"Retour arrière efface la lettre précédente."}]}\n```',
+            },
+          ],
+        },
+      },
+    ],
   });
-  assert.notEqual(regenerated.question, clavierQcm[0].question);
-  assert.equal(regenerated.choix.length, 4);
-});
 
-test('generateLocalLessonResume generates a 5-6 line summary with required pedagogical phrases', () => {
-  const resume = generateLocalLessonResume({
-    titre: 'Les touches du clavier',
-    niveau: 'CE1',
-    matiere: 'Informatique',
-  });
-  const lines = resume.split('\n').filter(Boolean);
-  assert.ok(lines.length >= 5 && lines.length <= 6);
-  assert.ok(resume.includes('Dans cette leçon, on découvre'));
-  assert.ok(resume.includes('On apprend à'));
-  assert.ok(resume.includes("À la fin, l'élève sait"));
-});
-
-test('generateLocalEvaluationQuestions generates 5 evaluation questions totaling 20 points', () => {
-  const evalQuestions = generateLocalEvaluationQuestions({
-    titre: 'Les boucles en Scratch',
-    niveau: '6ème',
-    nombre: 5,
-  });
-  assert.equal(evalQuestions.length, 5);
-  assert.equal(
-    evalQuestions.reduce((acc, q) => acc + q.points, 0),
-    20
-  );
-  for (const q of evalQuestions) {
-    assert.equal(q.type, 'QCM');
-    assert.equal(q.choix.length, 4);
-    assert.ok(q.choix.includes(q.bonneReponse));
+  const parsed = parseGoogleGeminiHttpResponse(200, true, googleEnvelope);
+  assert.equal(parsed.ok, true);
+  if (parsed.ok && !Array.isArray(parsed.data)) {
+    const mapped = mapGeminiQuestionsToExerciseQuestions(
+      Array.isArray(parsed.data.questions) ? parsed.data.questions : []
+    );
+    assert.equal(mapped.length, 1);
+    assert.equal(mapped[0].bonneReponse, 'Retour arrière');
+    assert.equal(mapped[0].points, 20);
   }
 });
 

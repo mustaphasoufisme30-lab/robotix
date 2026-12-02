@@ -24,12 +24,11 @@ import {
   downloadResumePdf,
   readSmallPdfAsDataUrl,
 } from '../utils/mediaAndPdf';
-import { generateUid } from '../utils/robotixLogic';
 import {
-  generateLocalEvaluationQuestions,
-  generateLocalLessonResume,
-  generateLocalQcmQuestions,
-} from '../utils/localGenerator';
+  generateUid,
+  mapGeminiQuestionsToExerciseQuestions,
+} from '../utils/robotixLogic';
+import { callGoogleGemini, type GeminiPart } from '../utils/geminiClient';
 
 interface LessonResumeTabProps {
   lesson: Lesson;
@@ -223,62 +222,112 @@ export function LessonResumeTab({
 
     setGeneratingAi(true);
     try {
+      const parts: GeminiPart[] = [];
+      for (const img of aiPhotos.slice(0, 6)) {
+        if (img.dataUrl && img.mimeType) {
+          const cleanBase64 = img.dataUrl.includes(',')
+            ? img.dataUrl.split(',')[1]
+            : img.dataUrl;
+          parts.push({
+            inlineData: {
+              mimeType: img.mimeType,
+              data: cleanBase64,
+            },
+          });
+        }
+      }
+
+      const requested: string[] = [];
+      if (optResume) {
+        requested.push(
+          `"resumeText": résumé simple en français de 5 à 6 lignes pour niveau ${lesson.classe || lesson.niveau} avec emojis et exemple pratique`
+        );
+      }
+      if (optExercices) {
+        requested.push(
+          `"exercicesQuestions": tableau de 5 QCM au format {"question":"...","options":["A","B","C","D"],"bonneReponse":0,"explication":"..."}`
+        );
+      }
+      if (optEvaluation) {
+        requested.push(
+          `"evaluationQuestions": tableau de 5 questions d'évaluation au format {"question":"...","options":["A","B","C","D"],"bonneReponse":0,"explication":"..."}`
+        );
+      }
+
+      parts.push({
+        text: `Tu es un prof d'informatique au Maroc. Réponds UNIQUEMENT en JSON valide, sans \`\`\`, sans texte avant. Format : {"resumeText": "", "exercicesQuestions": [], "evaluationQuestions": []}. Leçon : ${lesson.titre}, Niveau : ${lesson.classe || lesson.niveau}. Contenu source : ${aiSourceText.trim() || '(utilise le titre de la leçon et les images éventuelles)'}. Génère uniquement : ${requested.join(' ; ')}.`,
+      });
+
+      const parsedResult = await callGoogleGemini(parts);
+      if (!parsedResult.ok) {
+        setAiError(parsedResult.error);
+        return;
+      }
+
+      const data = (!Array.isArray(parsedResult.data)
+        ? parsedResult.data
+        : {}) as {
+        resumeText?: string;
+        exercicesQuestions?: unknown[];
+        evaluationQuestions?: unknown[];
+      };
+
       const generatedParts: string[] = [];
 
-      if (optResume) {
-        const localResume = generateLocalLessonResume({
-          titre: lesson.titre,
-          niveau: lesson.classe || lesson.niveau,
-          sourceText: aiSourceText,
-        });
-        setDraftText(localResume);
-        await onUpdateLesson(lesson.id, { resumeBrouillon: localResume });
+      if (optResume && typeof data.resumeText === 'string' && data.resumeText.trim()) {
+        setDraftText(data.resumeText);
+        await onUpdateLesson(lesson.id, { resumeBrouillon: data.resumeText });
         generatedParts.push('Résumé (brouillon)');
       }
 
-      if (optExercices) {
-        const formatted = generateLocalQcmQuestions({
-          titre: lesson.titre,
-          niveau: lesson.classe || lesson.niveau,
-          nombre: 5,
-        });
-        setDraftExercices(formatted);
-        await onSaveExercise(lesson.id, 'exercice', formatted, 'brouillon', {
-          codeEcole: lesson.codeEcole || school?.codeEcole || '',
-          classe: lesson.classe || lesson.niveau,
-          groupe: lesson.groupe || 'Tous',
-          titre: lesson.titre,
-          fichier_URL: existingExercice?.fichier_URL ?? '',
-          fichier_nom: existingExercice?.fichier_nom ?? '',
-          fichier_type: existingExercice?.fichier_type ?? '',
-        });
-        generatedParts.push(`${formatted.length} QCM (brouillon)`);
+      if (optExercices && Array.isArray(data.exercicesQuestions) && data.exercicesQuestions.length > 0) {
+        const formatted = mapGeminiQuestionsToExerciseQuestions(data.exercicesQuestions);
+        if (formatted.length > 0) {
+          setDraftExercices(formatted);
+          await onSaveExercise(lesson.id, 'exercice', formatted, 'brouillon', {
+            codeEcole: lesson.codeEcole || school?.codeEcole || '',
+            classe: lesson.classe || lesson.niveau,
+            groupe: lesson.groupe || 'Tous',
+            titre: lesson.titre,
+            fichier_URL: existingExercice?.fichier_URL ?? '',
+            fichier_nom: existingExercice?.fichier_nom ?? '',
+            fichier_type: existingExercice?.fichier_type ?? '',
+          });
+          generatedParts.push(`${formatted.length} QCM (brouillon)`);
+        }
       }
 
-      if (optEvaluation) {
-        const formatted = generateLocalEvaluationQuestions({
-          titre: lesson.titre,
-          niveau: lesson.classe || lesson.niveau,
-          nombre: 5,
-        });
-        setDraftEvaluation(formatted);
-        await onSaveExercise(lesson.id, 'evaluation', formatted, 'brouillon', {
-          codeEcole: lesson.codeEcole || school?.codeEcole || '',
-          classe: lesson.classe || lesson.niveau,
-          groupe: lesson.groupe || 'Tous',
-          titre: lesson.titre,
-          fichier_URL: existingEvaluation?.fichier_URL ?? '',
-          fichier_nom: existingEvaluation?.fichier_nom ?? '',
-          fichier_type: existingEvaluation?.fichier_type ?? '',
-        });
-        generatedParts.push(`${formatted.length} questions d'Évaluation (brouillon)`);
+      if (optEvaluation && Array.isArray(data.evaluationQuestions) && data.evaluationQuestions.length > 0) {
+        const formatted = mapGeminiQuestionsToExerciseQuestions(data.evaluationQuestions);
+        if (formatted.length > 0) {
+          setDraftEvaluation(formatted);
+          await onSaveExercise(lesson.id, 'evaluation', formatted, 'brouillon', {
+            codeEcole: lesson.codeEcole || school?.codeEcole || '',
+            classe: lesson.classe || lesson.niveau,
+            groupe: lesson.groupe || 'Tous',
+            titre: lesson.titre,
+            fichier_URL: existingEvaluation?.fichier_URL ?? '',
+            fichier_nom: existingEvaluation?.fichier_nom ?? '',
+            fichier_type: existingEvaluation?.fichier_type ?? '',
+          });
+          generatedParts.push(`${formatted.length} questions d'Évaluation (brouillon)`);
+        }
+      }
+
+      if (generatedParts.length === 0) {
+        setAiError('Erreur Google - Code : 200 - Aucun contenu exploitable renvoyé par Gemini.');
+        return;
       }
 
       setAiNotice(
         `Brouillon généré avec succès ! (${generatedParts.join(', ')}). Relis et modifie avant de publier.`
       );
-    } catch {
-      setAiError("Impossible d'enregistrer le brouillon pour le moment.");
+    } catch (err) {
+      setAiError(
+        err instanceof Error
+          ? `Erreur Google - Code : 0 - ${err.message}`
+          : 'Erreur Google - Code : 0 - Erreur inattendue avec Gemini.'
+      );
     } finally {
       setGeneratingAi(false);
     }
@@ -537,8 +586,17 @@ export function LessonResumeTab({
             </div>
 
             {aiError && (
-              <div role="alert" className="rounded-xl bg-rose-50 border border-rose-200 p-3.5 text-sm font-medium text-rose-700">
-                ⚠️ {aiError}
+              <div role="alert" className="rounded-xl bg-rose-50 border border-rose-300 p-4 space-y-2.5 text-sm font-semibold text-rose-800">
+                <p className="break-words">⚠️ {aiError}</p>
+                <button
+                  type="button"
+                  disabled={generatingAi}
+                  onClick={handleGenerateWithAi}
+                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${generatingAi ? 'animate-spin' : ''}`} aria-hidden="true" />
+                  <span>Réessayer</span>
+                </button>
               </div>
             )}
             {aiNotice && (
@@ -663,7 +721,9 @@ export function LessonResumeTab({
                 ) : (
                   <Sparkles className="w-4 h-4" aria-hidden="true" />
                 )}
-                <span>Générer en Mode Brouillon</span>
+                <span>
+                  {generatingAi ? 'Génération en cours...' : 'Générer en Mode Brouillon'}
+                </span>
               </button>
             </div>
 
