@@ -91,6 +91,16 @@ export default function App() {
     setActiveTab('lecons');
   };
 
+  const handleStudentLogout = () => {
+    clearStudentSession();
+    setStudentId(null);
+    setPendingRequestId(null);
+    setWasRefused(false);
+    setHomeLessonId(null);
+    setIsProfMode(false);
+    setActiveTab('accueil');
+  };
+
   const isAuthenticated = Boolean(activeStudent) || isProfMode;
   const totalPendingNotifications =
     data.requests.length +
@@ -160,6 +170,8 @@ export default function App() {
           setHomeLessonId(null);
           setActiveTab(tab);
         }}
+        student={activeStudent}
+        onLogoutStudent={handleStudentLogout}
         isProfMode={isProfMode}
         pendingCount={totalPendingNotifications}
         onClickModeProf={handleOpenModeProf}
@@ -237,12 +249,7 @@ export default function App() {
             student={activeStudent}
             results={data.results}
             lessons={data.lessons}
-            onSwitchStudent={() => {
-              clearStudentSession();
-              setStudentId(null);
-              setPendingRequestId(null);
-              setIsProfMode(false);
-            }}
+            onSwitchStudent={handleStudentLogout}
           />
         )}
 

@@ -1,9 +1,11 @@
-import { Lock, ShieldCheck } from 'lucide-react';
-import type { ActiveTab } from '../types';
+import { Lock, LogOut, ShieldCheck } from 'lucide-react';
+import type { ActiveTab, Student } from '../types';
 
 interface TopNavProps {
   activeTab: ActiveTab;
   onSelectTab: (tab: ActiveTab) => void;
+  student?: Student | null;
+  onLogoutStudent?: () => void;
   isProfMode: boolean;
   pendingCount: number;
   onClickModeProf: () => void;
@@ -34,18 +36,20 @@ function OrangeScratchCatIcon() {
 export function TopNav({
   activeTab,
   onSelectTab,
+  student,
+  onLogoutStudent,
   isProfMode,
   pendingCount,
   onClickModeProf,
 }: TopNavProps) {
   return (
     <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-6">
+      <div className="max-w-6xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
         {/* Zone 1: Brand wordmark single-line */}
         <button
           type="button"
           onClick={() => onSelectTab('accueil')}
-          className="font-display text-xl font-extrabold tracking-tight text-blue-600 hover:text-blue-700 transition-colors whitespace-nowrap shrink-0 flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg px-1"
+          className="font-display text-lg sm:text-xl font-extrabold tracking-tight text-blue-600 hover:text-blue-700 transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 sm:gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg px-1"
         >
           <span aria-hidden="true">🤖</span>
           <span>ROBOTIX</span>
@@ -54,7 +58,7 @@ export function TopNav({
         {/* Zone 2: 5 primary navigation tabs */}
         <nav
           aria-label="Navigation principale"
-          className="hidden md:flex items-center gap-5"
+          className="hidden md:flex items-center gap-4 lg:gap-5"
         >
           {NAV_ITEMS.map((item) => {
             const isActive = activeTab === item.id;
@@ -90,12 +94,23 @@ export function TopNav({
           })}
         </nav>
 
-        {/* Zone 3: Discreet Mode Prof action */}
-        <div className="flex items-center shrink-0">
+        {/* Zone 3: Student Logout + Discreet Mode Prof action */}
+        <div className="flex items-center gap-2 shrink-0">
+          {student && onLogoutStudent && (
+            <button
+              type="button"
+              onClick={onLogoutStudent}
+              title={`Déconnecter ${student.prenom} ${student.nom}`}
+              className="px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 border border-rose-200 bg-rose-50/90 text-rose-700 hover:bg-rose-100 hover:border-rose-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+            >
+              <LogOut className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Déconnexion</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onClickModeProf}
-            className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+            className={`px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
               isProfMode
                 ? 'bg-amber-500 text-slate-950 hover:bg-amber-400'
                 : 'text-slate-500 hover:text-slate-800 hover:bg-slate-100 border border-slate-200'
