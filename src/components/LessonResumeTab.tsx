@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Download,
   FileUp,
@@ -93,14 +93,17 @@ export function LessonResumeTab({
 
   // Brouillon local éditable du résumé
   const [draftText, setDraftText] = useState(
-    lesson.resumeBrouillon ?? lesson.resume ?? ''
+    lesson.resumeBrouillon || lesson.resume || ''
   );
   const [draftExercices, setDraftExercices] = useState<ExerciseQuestion[] | null>(null);
   const [draftEvaluation, setDraftEvaluation] = useState<ExerciseQuestion[] | null>(null);
   const [publishing, setPublishing] = useState(false);
+  const [confirmDeleteResume, setConfirmDeleteResume] = useState(false);
+  const [deletingResume, setDeletingResume] = useState(false);
+  const editorTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
-    setDraftText(lesson.resumeBrouillon ?? lesson.resume ?? '');
+    setDraftText(lesson.resumeBrouillon || lesson.resume || '');
     setUrlInput(
       lesson.resumePDF_URL && lesson.resumePDF_URL.startsWith('http')
         ? lesson.resumePDF_URL
@@ -110,6 +113,7 @@ export function LessonResumeTab({
     setDraftEvaluation(null);
     setAiError(null);
     setAiNotice(null);
+    setConfirmDeleteResume(false);
   }, [lesson.id]);
 
   const handleManualFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -357,10 +361,48 @@ export function LessonResumeTab({
         resumeBrouillon: draftText.trim(),
         statut: 'publie',
       });
-      setAiNotice('🎉 Résumé publié ! Tous les élèves de cette classe le voient immédiatement.');
+      setAiNotice(
+        hasPublishedSummary
+          ? '✅ Résumé mis à jour ! Tous les élèves de cette classe voient la nouvelle version.'
+          : '🎉 Résumé publié ! Tous les élèves de cette classe le voient immédiatement.'
+      );
     } finally {
       setPublishing(false);
     }
+  };
+
+  const handleDeleteResumePermanently = async () => {
+    setDeletingResume(true);
+    setAiError(null);
+    setUploadError(null);
+    try {
+      await onUpdateLesson(lesson.id, {
+        resume: '',
+        contenu: '',
+        resumeBrouillon: '',
+        resumePDF_URL: '',
+        resumeFileName: '',
+        resumeFileType: '',
+      });
+      setDraftText('');
+      setUrlInput('');
+      setConfirmDeleteResume(false);
+      setAiNotice('🗑️ Le résumé de cette leçon a été supprimé définitivement.');
+    } catch {
+      setAiError('Impossible de supprimer le résumé dans Firestore.');
+    } finally {
+      setDeletingResume(false);
+    }
+  };
+
+  const handleFocusResumeEditor = () => {
+    if (!draftText.trim() && lesson.resume.trim()) {
+      setDraftText(lesson.resume);
+    }
+    editorTextareaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    window.setTimeout(() => {
+      editorTextareaRef.current?.focus();
+    }, 250);
   };
 
   const handlePublishGeneratedQuiz = async (
@@ -408,23 +450,46 @@ export function LessonResumeTab({
               {lesson.statut === 'publie' ? 'Version publiée ✅' : 'En préparation (brouillon)'}
             </p>
           </div>
-          {hasPublishedSummary && (
-            <button
-              type="button"
-              onClick={() =>
-                downloadResumePdf({
-                  schoolName: school?.nomEcole ?? 'École Primaire ROBOTIX',
-                  lessonTitle: lesson.titre,
-                  niveau: lesson.niveau,
-                  resumeText: lesson.resume,
-                })
-              }
-              className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold transition-colors flex items-center gap-2 whitespace-nowrap shadow-sm"
-            >
-              <Download className="w-4 h-4" aria-hidden="true" />
-              <span>Télécharger en PDF</span>
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {isProfMode && (
+              <button
+                type="button"
+                onClick={handleFocusResumeEditor}
+                className="px-3.5 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs sm:text-sm font-bold transition-colors whitespace-nowrap"
+              >
+                ✏️ {hasPublishedSummary ? 'Modifier le résumé' : 'Rédiger le résumé'}
+              </button>
+            )}
+            {isProfMode &&
+              (Boolean(lesson.resume.trim()) ||
+                Boolean(lesson.resumeBrouillon?.trim()) ||
+                Boolean(lesson.resumePDF_URL)) && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteResume(true)}
+                  className="px-3.5 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs sm:text-sm font-bold transition-colors whitespace-nowrap"
+                >
+                  🗑️ Supprimer le résumé
+                </button>
+              )}
+            {hasPublishedSummary && (
+              <button
+                type="button"
+                onClick={() =>
+                  downloadResumePdf({
+                    schoolName: school?.nomEcole ?? 'École Primaire ROBOTIX',
+                    lessonTitle: lesson.titre,
+                    niveau: lesson.niveau,
+                    resumeText: lesson.resume,
+                  })
+                }
+                className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold transition-colors flex items-center gap-2 whitespace-nowrap shadow-sm"
+              >
+                <Download className="w-4 h-4" aria-hidden="true" />
+                <span>Télécharger en PDF</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {!hasPublishedSummary ? (
@@ -751,11 +816,12 @@ export function LessonResumeTab({
               </div>
 
               <textarea
+                ref={editorTextareaRef}
                 aria-label="Texte du brouillon du résumé"
                 rows={10}
                 value={draftText}
                 onChange={(e) => setDraftText(e.target.value)}
-                placeholder="Écris directement le résumé ici ou clique sur « Générer avec l'IA » ci-dessus…"
+                placeholder="Écris directement le résumé ici ou clique sur « Générer en Mode Brouillon » ci-dessus…"
                 className="w-full px-4 py-3.5 rounded-2xl border border-slate-300 bg-amber-50/30 focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none text-sm leading-relaxed text-slate-900"
               />
 
@@ -767,7 +833,9 @@ export function LessonResumeTab({
                   className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-sm font-bold transition-colors flex items-center gap-2 shadow-sm"
                 >
                   <Send className="w-4 h-4" aria-hidden="true" />
-                  <span>Publier le Résumé</span>
+                  <span>
+                    {hasPublishedSummary ? 'Mettre à jour le Résumé' : 'Publier le Résumé'}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -777,6 +845,18 @@ export function LessonResumeTab({
                 >
                   Sauvegarder en brouillon
                 </button>
+                {(Boolean(lesson.resume.trim()) ||
+                  Boolean(lesson.resumeBrouillon?.trim()) ||
+                  Boolean(lesson.resumePDF_URL)) && (
+                  <button
+                    type="button"
+                    disabled={deletingResume}
+                    onClick={() => setConfirmDeleteResume(true)}
+                    className="px-4 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-sm font-bold transition-colors"
+                  >
+                    🗑️ Supprimer le résumé
+                  </button>
+                )}
               </div>
             </div>
 
@@ -853,6 +933,46 @@ export function LessonResumeTab({
               </div>
             )}
           </section>
+        </div>
+      )}
+
+      {isProfMode && confirmDeleteResume && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-delete-resume-title"
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-xl max-w-md w-full p-6 space-y-4">
+            <h3
+              id="confirm-delete-resume-title"
+              className="font-display text-lg font-extrabold text-slate-900"
+            >
+              🗑️ Supprimer le résumé définitivement ?
+            </h3>
+            <p className="text-sm text-slate-600 leading-relaxed">
+              Le texte et le document du résumé de la leçon <strong>{lesson.titre}</strong> seront
+              supprimés définitivement. La leçon, ses exercices et sa recherche resteront intacts.
+            </p>
+            <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                disabled={deletingResume}
+                onClick={() => setConfirmDeleteResume(false)}
+                className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-bold transition-colors"
+              >
+                Non
+              </button>
+              <button
+                type="button"
+                disabled={deletingResume}
+                onClick={handleDeleteResumePermanently}
+                className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-sm font-bold transition-colors"
+              >
+                {deletingResume ? 'Suppression…' : 'Oui, supprimer'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

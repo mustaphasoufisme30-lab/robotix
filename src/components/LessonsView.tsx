@@ -22,6 +22,7 @@ import type {
 import {
   CLASSES,
   TARGET_GROUPES,
+  filterVisibleLessonsForStudent,
   formatAnneePrimaire,
   formatTargetGroupLabel,
   normalizeAnswerText,
@@ -127,12 +128,25 @@ export function LessonsView({
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
 
+  // Édition rapide & suppression confirmée d'une leçon + bascule Masquer/Afficher (Mode Prof)
+  const [editingLesson, setEditingLesson] = useState<Lesson | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editClasse, setEditClasse] = useState<NiveauClasse>('CP');
+  const [editGroupe, setEditGroupe] = useState<TargetGroupe>('Tous');
+  const [savingEditLesson, setSavingEditLesson] = useState(false);
+  const [lessonToDelete, setLessonToDelete] = useState<Lesson | null>(null);
+  const [deletingLesson, setDeletingLesson] = useState(false);
+  const [togglingVisibilityId, setTogglingVisibilityId] = useState<string | null>(null);
+
   const isStudentOnly = !isProfMode && Boolean(student);
 
   // CÔTÉ ÉLÈVE : filtrage obligatoire via la fonction unique verrouillée getContenuPourEleve
+  // + masquage des leçons mises sur "Masquer" par le Prof
   const authorizedLessons: Lesson[] =
     isStudentOnly && student
-      ? getContenuPourEleve(student, lessons, school?.codeEcole)
+      ? filterVisibleLessonsForStudent(
+          getContenuPourEleve(student, lessons, school?.codeEcole)
+        )
       : lessons;
 
   const hiddenOtherClassesCount =
@@ -236,6 +250,61 @@ export function LessonsView({
     setRechercheNotice(`🗑️ Recherche supprimée pour « ${lesson.titre} ».`);
   };
 
+  const handleToggleLessonVisibility = async (lesson: Lesson, nextMasquee: boolean) => {
+    setTogglingVisibilityId(lesson.id);
+    try {
+      await onUpdateLesson(lesson.id, { masquee: nextMasquee });
+      setRechercheNotice(
+        nextMasquee
+          ? `🙈 La leçon « ${lesson.titre} » est maintenant masquée pour les élèves.`
+          : `👁️ La leçon « ${lesson.titre} » est maintenant visible pour les élèves.`
+      );
+    } finally {
+      setTogglingVisibilityId(null);
+    }
+  };
+
+  const handleOpenEditLesson = (lesson: Lesson) => {
+    setEditingLesson(lesson);
+    setEditTitle(lesson.titre);
+    setEditClasse(lesson.classe);
+    setEditGroupe(lesson.groupe);
+  };
+
+  const handleSaveEditLesson = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingLesson || !editTitle.trim()) return;
+    setSavingEditLesson(true);
+    try {
+      await onUpdateLesson(editingLesson.id, {
+        titre: editTitle.trim(),
+        classe: editClasse,
+        niveau: editClasse,
+        groupe: editGroupe,
+      });
+      setEditingLesson(null);
+      setRechercheNotice('✅ Leçon mise à jour avec succès !');
+    } finally {
+      setSavingEditLesson(false);
+    }
+  };
+
+  const handleConfirmDeleteLesson = async () => {
+    if (!lessonToDelete) return;
+    setDeletingLesson(true);
+    try {
+      const removedId = lessonToDelete.id;
+      await onDeleteLesson(removedId);
+      if (selectedLessonId === removedId) {
+        setSelectedLessonId(null);
+        onClearInitialLesson?.();
+      }
+      setLessonToDelete(null);
+    } finally {
+      setDeletingLesson(false);
+    }
+  };
+
   // --- VUE DÉTAIL D'UNE LEÇON (3 SOUS-ONGLETS : RÉSUMÉ / EXERCICE / ÉVALUATION) ---
   if (activeLesson) {
     const rawExercice = exercises.find(
@@ -282,29 +351,67 @@ export function LessonsView({
           </button>
 
           {isProfMode && (
-            <button
-              type="button"
-              onClick={async () => {
-                await onDeleteLesson(activeLesson.id);
-                setSelectedLessonId(null);
-                onClearInitialLesson?.();
-              }}
-              className="px-3 py-1.5 rounded-lg text-xs font-bold text-rose-600 hover:bg-rose-50 border border-rose-200 inline-flex items-center gap-1.5"
-            >
-              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Supprimer cette leçon</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <div
+                role="group"
+                aria-label="Visibilité de la leçon pour les élèves"
+                className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-0.5"
+              >
+                <button
+                  type="button"
+                  disabled={togglingVisibilityId === activeLesson.id}
+                  aria-pressed={!activeLesson.masquee}
+                  onClick={() => handleToggleLessonVisibility(activeLesson, false)}
+                  className={`px-3 py-1 rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${
+                    !activeLesson.masquee
+                      ? 'bg-emerald-600 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  👁️ Afficher
+                </button>
+                <button
+                  type="button"
+                  disabled={togglingVisibilityId === activeLesson.id}
+                  aria-pressed={Boolean(activeLesson.masquee)}
+                  onClick={() => handleToggleLessonVisibility(activeLesson, true)}
+                  className={`px-3 py-1 rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${
+                    activeLesson.masquee
+                      ? 'bg-amber-600 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  🙈 Masquer
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLessonToDelete(activeLesson)}
+                className="px-3 py-1.5 rounded-lg text-xs font-bold text-rose-600 hover:bg-rose-50 border border-rose-200 inline-flex items-center gap-1.5"
+              >
+                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Supprimer cette leçon</span>
+              </button>
+            </div>
           )}
         </div>
 
-        {/* En-tête de la leçon + 3 sous-onglets */}
+        {/* En-tête de la leçon + 4 sous-onglets */}
         <div className="bg-white rounded-3xl border border-slate-200 p-6">
           <div className="flex flex-wrap items-start justify-between gap-4 mb-4">
             <div>
-              <p className="text-xs font-semibold text-blue-600 mb-1">
-                {LEVEL_EMOJIS[activeLesson.classe]} Classe {activeLesson.classe} ·{' '}
-                {formatTargetGroupLabel(activeLesson.groupe)}
-              </p>
+              <div className="flex flex-wrap items-center gap-2 mb-1">
+                <p className="text-xs font-semibold text-blue-600">
+                  {LEVEL_EMOJIS[activeLesson.classe]} Classe {activeLesson.classe} (
+                  {formatAnneePrimaire(activeLesson.classe)}) ·{' '}
+                  {formatTargetGroupLabel(activeLesson.groupe)}
+                </p>
+                {isProfMode && activeLesson.masquee && (
+                  <span className="px-2 py-0.5 rounded-md bg-amber-100 border border-amber-300 text-[11px] font-extrabold text-amber-900">
+                    🙈 Masquée
+                  </span>
+                )}
+              </div>
               <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900">
                 {activeLesson.titre}
               </h1>
@@ -503,6 +610,45 @@ export function LessonsView({
             onSave={handleSaveRecherche}
             onClose={() => setRechercheModalTarget(null)}
           />
+        )}
+
+        {isProfMode && lessonToDelete && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="confirm-delete-lesson-detail-title"
+            className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+          >
+            <div className="bg-white rounded-3xl border border-slate-200 shadow-xl max-w-md w-full p-6 space-y-4">
+              <h3
+                id="confirm-delete-lesson-detail-title"
+                className="font-display text-lg font-extrabold text-slate-900"
+              >
+                Voulez-vous vraiment supprimer cette leçon ?
+              </h3>
+              <p className="text-sm text-slate-600">
+                La leçon <strong>{lessonToDelete.titre}</strong> sera supprimée définitivement.
+              </p>
+              <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  disabled={deletingLesson}
+                  onClick={() => setLessonToDelete(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-bold"
+                >
+                  Non
+                </button>
+                <button
+                  type="button"
+                  disabled={deletingLesson}
+                  onClick={handleConfirmDeleteLesson}
+                  className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-sm font-bold"
+                >
+                  {deletingLesson ? 'Suppression…' : 'Oui'}
+                </button>
+              </div>
+            </div>
+          </div>
         )}
       </div>
     );
@@ -892,7 +1038,7 @@ export function LessonsView({
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {displayedLessons.map((lesson, idx) => {
             const rawEx = exercises.find(
               (ex) => ex.lessonId === lesson.id && ex.type === 'exercice'
@@ -907,11 +1053,16 @@ export function LessonsView({
               (visibleEx.questions.length > 0 || Boolean(visibleEx.fichier_URL));
             const hasPublishedEval = visibleEv?.statut === 'publie';
             const hasRecherche = Boolean(lesson.recherche_URL?.trim());
+            const isHidden = lesson.masquee === true;
 
             return (
               <article
                 key={lesson.id}
-                className="bg-white hover:border-blue-400 rounded-3xl border border-slate-200 p-6 transition-all flex flex-col justify-between gap-4"
+                className={`min-w-0 rounded-3xl border p-5 sm:p-6 transition-all flex flex-col justify-between gap-4 ${
+                  isProfMode && isHidden
+                    ? 'bg-amber-50/35 border-amber-300 hover:border-amber-400'
+                    : 'bg-white border-slate-200 hover:border-blue-400'
+                }`}
               >
                 <button
                   type="button"
@@ -930,6 +1081,11 @@ export function LessonsView({
                       <span className="px-2.5 py-0.5 rounded-lg bg-slate-100 border border-slate-200 text-xs font-bold text-slate-700">
                         {formatTargetGroupLabel(lesson.groupe)}
                       </span>
+                      {isProfMode && isHidden && (
+                        <span className="px-2.5 py-0.5 rounded-lg bg-amber-100 border border-amber-300 text-xs font-extrabold text-amber-900">
+                          🙈 Masquée
+                        </span>
+                      )}
                       <span className="text-xs font-semibold text-slate-500">
                         · Leçon {idx + 1} ·{' '}
                         {lesson.statut === 'publie' ? 'Publiée ✅' : 'Brouillon ✏️'}
@@ -953,50 +1109,96 @@ export function LessonsView({
                   </div>
                 </button>
 
-                {/* Actions Recherche : Côté Élève ("🔍 Voir la Recherche") / Côté Prof ("➕ Ajouter une Recherche" ou Voir/Modifier/Supprimer) */}
+                {/* Barre d'actions Prof complète (Afficher/Masquer, Résumé, Recherche, Modifier, Supprimer) ou bouton Élève */}
                 {isProfMode ? (
-                  <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                    {hasRecherche ? (
-                      <>
-                        <span className="text-xs font-bold text-indigo-700">
-                          🔍 Recherche active
-                        </span>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => {
+                  <div className="pt-3 border-t border-slate-100 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div
+                        role="group"
+                        aria-label={`Visibilité de ${lesson.titre}`}
+                        className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-0.5"
+                      >
+                        <button
+                          type="button"
+                          disabled={togglingVisibilityId === lesson.id}
+                          aria-pressed={!isHidden}
+                          onClick={() => handleToggleLessonVisibility(lesson, false)}
+                          className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${
+                            !isHidden
+                              ? 'bg-emerald-600 text-white shadow-xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          👁️ Afficher
+                        </button>
+                        <button
+                          type="button"
+                          disabled={togglingVisibilityId === lesson.id}
+                          aria-pressed={isHidden}
+                          onClick={() => handleToggleLessonVisibility(lesson, true)}
+                          className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${
+                            isHidden
+                              ? 'bg-amber-600 text-white shadow-xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          🙈 Masquer
+                        </button>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedLessonId(lesson.id);
+                            setSubTab('resume');
+                          }}
+                          className="px-2.5 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-bold transition-colors whitespace-nowrap"
+                        >
+                          📝 Résumé
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (hasRecherche) {
                               setSelectedLessonId(lesson.id);
                               setSubTab('recherche');
-                            }}
-                            className="px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-colors whitespace-nowrap"
-                          >
-                            ▶ Voir
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setRechercheModalTarget({ lesson, classe: lesson.classe })
+                            } else {
+                              setRechercheModalTarget({ lesson, classe: lesson.classe });
                             }
-                            className="px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-bold transition-colors whitespace-nowrap"
-                          >
-                            ✏️ Modifier
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteRecherche(lesson)}
-                            className="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition-colors whitespace-nowrap"
-                          >
-                            🗑️ Supprimer
-                          </button>
-                        </div>
-                      </>
-                    ) : (
+                          }}
+                          className={`px-2.5 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap ${
+                            hasRecherche
+                              ? 'bg-indigo-600 hover:bg-indigo-700 text-white'
+                              : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200'
+                          }`}
+                        >
+                          🔍 Recherche
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEditLesson(lesson)}
+                          className="px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-bold transition-colors whitespace-nowrap"
+                        >
+                          ✏️ Modifier
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setLessonToDelete(lesson)}
+                          className="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition-colors whitespace-nowrap"
+                        >
+                          🗑️ Supprimer
+                        </button>
+                      </div>
+                    </div>
+
+                    {!hasRecherche && (
                       <button
                         type="button"
                         onClick={() =>
                           setRechercheModalTarget({ lesson, classe: lesson.classe })
                         }
-                        className="w-full py-2 px-3.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-extrabold transition-colors"
+                        className="w-full py-1.5 px-3 rounded-xl bg-slate-50 hover:bg-indigo-50 text-indigo-700 border border-dashed border-indigo-200 text-xs font-bold transition-colors"
                       >
                         ➕ Ajouter une Recherche
                       </button>
@@ -1030,6 +1232,143 @@ export function LessonsView({
           onSave={handleSaveRecherche}
           onClose={() => setRechercheModalTarget(null)}
         />
+      )}
+
+      {isProfMode && editingLesson && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="edit-lesson-modal-title"
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <form
+            onSubmit={handleSaveEditLesson}
+            className="bg-white rounded-3xl border border-slate-200 shadow-xl max-w-lg w-full p-6 space-y-4"
+          >
+            <h3
+              id="edit-lesson-modal-title"
+              className="font-display text-lg font-extrabold text-slate-900"
+            >
+              ✏️ Modifier la leçon
+            </h3>
+            <div className="space-y-3">
+              <div>
+                <label
+                  htmlFor="edit-lesson-title"
+                  className="block text-xs font-bold text-slate-700 mb-1"
+                >
+                  Titre de la leçon
+                </label>
+                <input
+                  id="edit-lesson-title"
+                  type="text"
+                  required
+                  value={editTitle}
+                  onChange={(e) => setEditTitle(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-blue-500 outline-none text-sm font-semibold"
+                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label
+                    htmlFor="edit-lesson-classe"
+                    className="block text-xs font-bold text-slate-700 mb-1"
+                  >
+                    Niveau / Classe
+                  </label>
+                  <select
+                    id="edit-lesson-classe"
+                    value={editClasse}
+                    onChange={(e) => setEditClasse(e.target.value as NiveauClasse)}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm font-semibold"
+                  >
+                    {CLASSES.map((c) => (
+                      <option key={c} value={c}>
+                        {formatAnneePrimaire(c)} ({c})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label
+                    htmlFor="edit-lesson-groupe"
+                    className="block text-xs font-bold text-slate-700 mb-1"
+                  >
+                    Groupe
+                  </label>
+                  <select
+                    id="edit-lesson-groupe"
+                    value={editGroupe}
+                    onChange={(e) => setEditGroupe(e.target.value as TargetGroupe)}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm font-semibold"
+                  >
+                    {TARGET_GROUPES.map((g) => (
+                      <option key={g} value={g}>
+                        {g === 'Tous' ? 'Tous (Groupes A et B)' : `Groupe ${g}`}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                disabled={savingEditLesson}
+                onClick={() => setEditingLesson(null)}
+                className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-bold"
+              >
+                Annuler
+              </button>
+              <button
+                type="submit"
+                disabled={savingEditLesson || !editTitle.trim()}
+                className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-bold"
+              >
+                {savingEditLesson ? 'Enregistrement…' : 'Enregistrer'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {isProfMode && lessonToDelete && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-delete-lesson-title"
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-xl max-w-md w-full p-6 space-y-4">
+            <h3
+              id="confirm-delete-lesson-title"
+              className="font-display text-lg font-extrabold text-slate-900"
+            >
+              Voulez-vous vraiment supprimer cette leçon ?
+            </h3>
+            <p className="text-sm text-slate-600">
+              La leçon <strong>{lessonToDelete.titre}</strong> sera supprimée définitivement.
+            </p>
+            <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                disabled={deletingLesson}
+                onClick={() => setLessonToDelete(null)}
+                className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-bold"
+              >
+                Non
+              </button>
+              <button
+                type="button"
+                disabled={deletingLesson}
+                onClick={handleConfirmDeleteLesson}
+                className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-sm font-bold"
+              >
+                {deletingLesson ? 'Suppression…' : 'Oui'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

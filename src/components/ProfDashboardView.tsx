@@ -85,6 +85,7 @@ interface ProfDashboardViewProps {
   onSaveSchool: (nomEcole: string, codeEcole: string, existingId?: string) => Promise<void>;
   onAcceptRequest: (req: StudentRequest) => Promise<void>;
   onRefuseRequest: (reqId: string) => Promise<void>;
+  onDeleteStudent: (studentId: string) => Promise<void>;
   onRegenerateStudentCode: (student: Student) => Promise<string>;
   onPublishAtelier: (atelier: Atelier) => Promise<void>;
   onDeleteAtelier: (atelierId: string) => Promise<void>;
@@ -128,6 +129,7 @@ export function ProfDashboardView({
   onSaveSchool,
   onAcceptRequest,
   onRefuseRequest,
+  onDeleteStudent,
   onRegenerateStudentCode,
   onPublishAtelier,
   onDeleteAtelier,
@@ -148,6 +150,8 @@ export function ProfDashboardView({
     'tous'
   );
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
+  const [studentToDelete, setStudentToDelete] = useState<Student | null>(null);
+  const [deletingStudent, setDeletingStudent] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [regenBusyId, setRegenBusyId] = useState<string | null>(null);
 
@@ -447,6 +451,7 @@ export function ProfDashboardView({
                           <div className="font-bold text-slate-900">{st.prenom}</div>
                           <div className="text-xs text-slate-500">
                             {st.nom} · {st.points} pts
+                            {st.derniereActivite ? ` · ${formatShortDate(st.derniereActivite)}` : ''}
                           </div>
                         </td>
                         <td className="py-3.5 px-3 font-semibold text-slate-800 whitespace-nowrap">
@@ -558,6 +563,13 @@ export function ProfDashboardView({
                             >
                               <Eye className="w-3.5 h-3.5" aria-hidden="true" />
                               <span>Détail</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setStudentToDelete(st)}
+                              className="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap"
+                            >
+                              <span>🗑️ Supprimer</span>
                             </button>
                           </div>
                         </td>
@@ -1187,6 +1199,63 @@ export function ProfDashboardView({
                     ))}
                 </div>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL CONFIRMATION SUPPRESSION ÉLÈVE */}
+      {studentToDelete && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-delete-student-title"
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-xl max-w-md w-full p-6 space-y-4">
+            <h3
+              id="confirm-delete-student-title"
+              className="font-display text-lg font-extrabold text-slate-900"
+            >
+              Voulez-vous vraiment supprimer cet élève ?
+            </h3>
+            <p className="text-sm text-slate-600 leading-relaxed">
+              L&apos;élève{' '}
+              <strong>
+                {studentToDelete.prenom} {studentToDelete.nom}
+              </strong>{' '}
+              ({studentToDelete.classe} · {studentToDelete.groupe}) sera supprimé de la liste des
+              élèves validés et ne pourra plus se connecter. Les autres élèves ne seront pas touchés.
+            </p>
+            <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                disabled={deletingStudent}
+                onClick={() => setStudentToDelete(null)}
+                className="px-5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-bold transition-colors"
+              >
+                Non
+              </button>
+              <button
+                type="button"
+                disabled={deletingStudent}
+                onClick={async () => {
+                  const targetId = studentToDelete.id;
+                  setDeletingStudent(true);
+                  try {
+                    await onDeleteStudent(targetId);
+                    if (selectedStudent?.id === targetId) {
+                      setSelectedStudent(null);
+                    }
+                    setStudentToDelete(null);
+                  } finally {
+                    setDeletingStudent(false);
+                  }
+                }}
+                className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-sm font-bold transition-colors"
+              >
+                {deletingStudent ? 'Suppression…' : 'Oui'}
+              </button>
             </div>
           </div>
         </div>

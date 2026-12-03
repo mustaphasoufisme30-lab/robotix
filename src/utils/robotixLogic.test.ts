@@ -13,12 +13,14 @@ import {
   filterResultsForProf,
   filterScratchExercisesForStudent,
   filterScratchProjectsForProf,
+  filterVisibleLessonsForStudent,
   findStudentByNomPrenom,
   generateStudentCode,
   getAvatarEmoji,
   getParentScopedChildData,
   getRobotixLevel,
   isExerciseVisibleForStudent,
+  isLessonHiddenFromStudents,
   isLessonVisibleForStudent,
   mapGeminiQuestionsToExerciseQuestions,
   mergeStudentBadges,
@@ -1007,5 +1009,72 @@ test('formatAnneePrimaire and PROF_RECHERCHE_TIP match Moroccan primary year lab
     "Astuce : Pour Google Drive, mets ta vidéo en 'Toute personne ayant le lien peut voir' sinon les élèves verront 'Demande d'accès'. Pour YouTube, mets ta vidéo en 'Non répertoriée' ou 'Publique'."
   );
 });
+
+test('masquee flag hides lessons from students without deleting them and restores visibility when unhidden', () => {
+  const eleve: Student = {
+    id: 'st-1',
+    nom: 'Naji',
+    prenom: 'Driss',
+    classe: 'CE2',
+    groupe: 'Groupe A',
+    codeEcole: 'ROBOTIX-2026',
+    avatar: 'garcon',
+    points: 20,
+    badges: [],
+    derniereActivite: '2026-12-03',
+  };
+
+  const visibleLesson: Lesson = {
+    id: 'l-visible',
+    codeEcole: 'ROBOTIX-2026',
+    classe: 'CE2',
+    niveau: 'CE2',
+    groupe: 'Tous',
+    titre: 'Leçon 1 : Scratch',
+    contenu: 'Résumé intact',
+    resume: 'Résumé intact',
+    resumePDF_URL: '',
+    recherche_URL: 'https://youtu.be/dQw4w9WgXcQ',
+    masquee: false,
+    statut: 'publie',
+  };
+
+  const hiddenLesson: Lesson = {
+    ...visibleLesson,
+    id: 'l-hidden',
+    titre: 'Leçon 2 : Masquée',
+    masquee: true,
+  };
+
+  const defaultLesson: Lesson = {
+    ...visibleLesson,
+    id: 'l-default',
+    titre: 'Leçon 3 : Sans champ masquee',
+    masquee: undefined,
+  };
+
+  assert.equal(isLessonHiddenFromStudents(visibleLesson), false);
+  assert.equal(isLessonHiddenFromStudents(hiddenLesson), true);
+  assert.equal(isLessonHiddenFromStudents(defaultLesson), false);
+
+  assert.deepEqual(
+    filterVisibleLessonsForStudent([visibleLesson, hiddenLesson, defaultLesson]).map((l) => l.id),
+    ['l-visible', 'l-default']
+  );
+
+  assert.deepEqual(
+    filterLessonsForStudent([visibleLesson, hiddenLesson, defaultLesson], eleve, 'ROBOTIX-2026').map(
+      (l) => l.id
+    ),
+    ['l-visible', 'l-default']
+  );
+
+  // Remettre sur "Afficher" restaure immédiatement la leçon avec son résumé et sa recherche
+  const restored: Lesson = { ...hiddenLesson, masquee: false };
+  assert.equal(isLessonVisibleForStudent(restored, eleve, 'ROBOTIX-2026'), true);
+  assert.equal(restored.resume, 'Résumé intact');
+  assert.equal(restored.recherche_URL, 'https://youtu.be/dQw4w9WgXcQ');
+});
+
 
 

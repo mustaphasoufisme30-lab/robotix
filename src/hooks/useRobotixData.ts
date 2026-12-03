@@ -215,6 +215,7 @@ export function useRobotixData() {
             resumeFileName: typeof data.resumeFileName === 'string' ? data.resumeFileName : '',
             resumeFileType: (data.resumeFileType as Lesson['resumeFileType']) ?? '',
             recherche_URL: typeof data.recherche_URL === 'string' ? data.recherche_URL : '',
+            masquee: data.masquee === true,
             statut: (data.statut as PublicationStatut) ?? 'brouillon',
             createdAt: String(data.createdAt ?? ''),
           };
@@ -564,6 +565,15 @@ export function useRobotixData() {
     }
   }, []);
 
+  const deleteStudent = useCallback(async (studentId: string) => {
+    try {
+      await deleteDoc(doc(db, 'students', studentId));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `students/${studentId}`);
+      throw error;
+    }
+  }, []);
+
   const createLesson = useCallback(
     async (
       titre: string,
@@ -585,6 +595,7 @@ export function useRobotixData() {
           resumeFileName: '',
           resumeFileType: '',
           recherche_URL: '',
+          masquee: false,
           statut: 'brouillon',
           createdAt: new Date().toISOString(),
         });
@@ -973,6 +984,7 @@ export function useRobotixData() {
     regenerateStudentCode,
     linkParentToStudent,
     refuseStudentRequest,
+    deleteStudent,
     createLesson,
     updateLesson,
     deleteLesson,

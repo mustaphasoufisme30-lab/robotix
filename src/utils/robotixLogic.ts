@@ -441,11 +441,23 @@ function groupesMatch(itemGroupe?: string | null, studentGroupe?: string | null)
   );
 }
 
+export function isLessonHiddenFromStudents(lesson: Pick<Lesson, 'masquee'>): boolean {
+  return lesson.masquee === true;
+}
+
+export function filterVisibleLessonsForStudent(lessons: Lesson[]): Lesson[] {
+  return lessons.filter((l) => !isLessonHiddenFromStudents(l));
+}
+
 export function isLessonVisibleForStudent(
   lesson: Lesson,
   student: Student,
   fallbackSchoolCode?: string | null
 ): boolean {
+  if (isLessonHiddenFromStudents(lesson)) {
+    return false;
+  }
+
   if (!codesEcoleMatch(lesson.codeEcole, student.codeEcole, fallbackSchoolCode)) {
     return false;
   }

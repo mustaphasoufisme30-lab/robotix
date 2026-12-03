@@ -60,7 +60,7 @@ export function TopNav({
         {/* Zone 2: 5 primary navigation tabs */}
         <nav
           aria-label="Navigation principale"
-          className="hidden md:flex items-center gap-3 lg:gap-5"
+          className="hidden lg:flex items-center gap-3 xl:gap-5"
         >
           {NAV_ITEMS.map((item) => {
             const isActive = activeTab === item.id;
@@ -138,10 +138,10 @@ export function TopNav({
         </div>
       </div>
 
-      {/* Mobile navigation row */}
+      {/* Mobile & tablet navigation row */}
       <nav
         aria-label="Navigation mobile"
-        className="md:hidden border-t border-slate-100 bg-white px-1.5 py-1.5 grid grid-cols-5 gap-1"
+        className="lg:hidden border-t border-slate-100 bg-white px-1.5 py-1.5 grid grid-cols-5 gap-1"
       >
         {NAV_ITEMS.map((item) => {
           const isActive = activeTab === item.id;
