@@ -182,13 +182,79 @@ export function triggerSb3Download(fichierDataUrl: string, fichierNom: string): 
  */
 function cleanPdfText(input: string): string {
   return input
-    .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '')
+    .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]/gu, '')
     .replace(/[•▪◦]/g, '-')
     .replace(/[’‘]/g, "'")
     .replace(/[“”]/g, '"')
     .replace(/—/g, '-')
-    .replace(/\s+\n/g, '\n')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/ +([.,])/g, '$1')
+    .replace(/^[ \t]+/gm, '')
+    .replace(/[ \t]+\n/g, '\n')
     .trim();
+}
+
+/**
+ * Découpe le texte d'un résumé en paragraphes propres (utilisé à l'identique sur le site et dans le PDF).
+ * Garde les emojis intacts pour l'affichage web et recolle les ponctuations orphelines après retour à la ligne.
+ */
+export function splitResumeParagraphs(resumeText: string): string[] {
+  const normalized = (resumeText || '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\n+[ \t]*([.,;:!?])/g, '$1')
+    .trim();
+  if (!normalized) return [];
+  const blocks = normalized
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  return blocks;
+}
+
+export const RESUME_DESIGN_TOKENS = {
+  titleColorHex: '#1E3A8A',
+  titleColorRgb: [30, 58, 138] as const,
+  subtitleColorHex: '#6B7280',
+  subtitleColorRgb: [107, 114, 128] as const,
+  bodyColorHex: '#1F2937',
+  bodyColorRgb: [31, 41, 55] as const,
+  cardBgHex: '#FFFBEB',
+  cardBgRgb: [255, 251, 235] as const,
+  cardBorderHex: '#FDE68A',
+  cardBorderRgb: [253, 230, 138] as const,
+  pdfMarginMm: 20,
+  pdfTitlePt: 22,
+  pdfSubtitlePt: 10,
+  pdfBodyPt: 14.5,
+  pdfLineHeightFactor: 1.7,
+  pdfParagraphGapMm: 4.2,
+};
+
+/**
+ * Découpe une chaîne de texte pour jsPDF sans jamais couper ni dépasser la largeur maximale,
+ * même en présence d'un mot ou d'un lien très long sans espace.
+ */
+function wrapPdfTextSafely(doc: jsPDF, text: string, maxWidthMm: number): string[] {
+  const rawLines = doc.splitTextToSize(text, maxWidthMm) as string[];
+  const safeLines: string[] = [];
+  for (const line of rawLines) {
+    if (doc.getTextWidth(line) <= maxWidthMm + 0.2) {
+      safeLines.push(line);
+      continue;
+    }
+    // Découpage caractère par caractère uniquement si un mot unique est plus large que la colonne
+    let chunk = '';
+    for (const ch of line) {
+      if (chunk && doc.getTextWidth(chunk + ch) > maxWidthMm) {
+        safeLines.push(chunk);
+        chunk = ch;
+      } else {
+        chunk += ch;
+      }
+    }
+    if (chunk) safeLines.push(chunk);
+  }
+  return safeLines;
 }
 
 export const SCHOOL_LOGO_PATH = '/logo-ecole.png';
@@ -363,56 +429,136 @@ export function buildResumePdfDoc(
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
-  const margin = 18;
-  const maxWidth = pageWidth - margin * 2;
+  const margin = RESUME_DESIGN_TOKENS.pdfMarginMm; // 20mm de chaque côté
+  const contentWidth = pageWidth - margin * 2; // 170mm sur A4
 
   const headerEndY = drawSchoolPdfHeader(doc, { margin, logo });
 
-  // En-tête coloré ROBOTIX
-  doc.setFillColor(37, 99, 235);
-  doc.rect(0, headerEndY, pageWidth, 34, 'F');
-  doc.setTextColor(255, 255, 255);
+  // Titre du résumé : 22pt, gras, #1E3A8A, aligné à gauche (identique au site)
+  let y = headerEndY + 7;
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(19);
-  doc.text('ROBOTIX - Résumé de Leçon', margin, headerEndY + 15);
-  doc.setFontSize(11);
-  doc.text('Prof Mahfoud Mustapha', pageWidth - margin, headerEndY + 15, { align: 'right' });
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(10.5);
-  doc.text(
-    `${cleanPdfText(params.schoolName || 'École Primaire ROBOTIX')}  |  Niveau : ${params.niveau}`,
-    margin,
-    headerEndY + 25
-  );
-
-  let y = headerEndY + 46;
-  doc.setTextColor(15, 23, 42);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(15);
-  const titleLines = doc.splitTextToSize(cleanPdfText(params.lessonTitle), maxWidth);
-  doc.text(titleLines, margin, y);
-  y += titleLines.length * 7 + 6;
-
-  doc.setDrawColor(226, 232, 240);
-  doc.line(margin, y - 3, pageWidth - margin, y - 3);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(11);
-  const paragraphs = cleanPdfText(params.resumeText || 'Résumé non renseigné.').split('\n');
-
-  for (const para of paragraphs) {
-    if (!para.trim()) {
-      y += 4;
-      continue;
-    }
-    const wrapped = doc.splitTextToSize(para, maxWidth);
-    if (y + wrapped.length * 6 > pageHeight - 20) {
-      doc.addPage();
-      y = 20;
-    }
-    doc.text(wrapped, margin, y);
-    y += wrapped.length * 6 + 2;
+  doc.setFontSize(RESUME_DESIGN_TOKENS.pdfTitlePt);
+  doc.setTextColor(...RESUME_DESIGN_TOKENS.titleColorRgb);
+  const titleLines = wrapPdfTextSafely(doc, 'Résumé de la leçon', contentWidth);
+  const titleLineHeightMm = RESUME_DESIGN_TOKENS.pdfTitlePt * 0.352778 * 1.25;
+  for (const tLine of titleLines) {
+    doc.text(tLine, margin, y, { align: 'left' });
+    y += titleLineHeightMm;
   }
+
+  // Sous-titre : leçon + Niveau - Version publiée, couleur gris #6B7280, aligné à gauche
+  const cleanTitle = cleanPdfText(params.lessonTitle || '');
+  const subtitleText = cleanTitle
+    ? `${cleanTitle}  -  Niveau ${params.niveau} - Version publiée`
+    : `Niveau ${params.niveau} - Version publiée`;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(RESUME_DESIGN_TOKENS.pdfSubtitlePt);
+  doc.setTextColor(...RESUME_DESIGN_TOKENS.subtitleColorRgb);
+  const subtitleLines = wrapPdfTextSafely(doc, subtitleText, contentWidth);
+  const subtitleLineHeightMm = 5;
+  y += 0.5;
+  for (const sLine of subtitleLines) {
+    doc.text(sLine, margin, y, { align: 'left' });
+    y += subtitleLineHeightMm;
+  }
+
+  y += 4;
+
+  // Préparation des paragraphes du résumé dans la carte jaune clair #FFFBEB
+  const cardPaddingX = 8;
+  const cardPaddingY = 8;
+  const textMaxWidth = contentWidth - cardPaddingX * 2;
+  const bodyFontPt = RESUME_DESIGN_TOKENS.pdfBodyPt; // 14.5pt (dans 14pt–15pt)
+  const lineHeightMm = bodyFontPt * 0.352778 * RESUME_DESIGN_TOKENS.pdfLineHeightFactor; // ~8.7mm (interligne 1.7)
+  const paraGapMm = RESUME_DESIGN_TOKENS.pdfParagraphGapMm; // ~12px entre paragraphes
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(bodyFontPt);
+
+  const rawParagraphs = splitResumeParagraphs(params.resumeText || 'Résumé non renseigné.');
+  const cleanedParagraphs = rawParagraphs
+    .map((p) => cleanPdfText(p))
+    .filter((p) => p.length > 0);
+  const finalParagraphs =
+    cleanedParagraphs.length > 0 ? cleanedParagraphs : ['Résumé non renseigné.'];
+
+  interface PdfTextItem {
+    line: string;
+    gapBeforeMm: number;
+  }
+
+  const allItems: PdfTextItem[] = [];
+  finalParagraphs.forEach((para, pIdx) => {
+    const wrapped = wrapPdfTextSafely(doc, para, textMaxWidth);
+    wrapped.forEach((line, lIdx) => {
+      allItems.push({
+        line,
+        gapBeforeMm: pIdx > 0 && lIdx === 0 ? paraGapMm : 0,
+      });
+    });
+  });
+
+  // Pagination propre : chaque page reçoit sa propre carte #FFFBEB bien délimitée sans aucune coupure
+  const pages: { cardTopY: number; items: PdfTextItem[] }[] = [];
+  let currentCardTopY = y;
+  let currentItems: PdfTextItem[] = [];
+  let cursorHeight = cardPaddingY;
+
+  const getMaxCardHeight = (cardTopY: number) => pageHeight - margin - cardTopY;
+
+  for (const item of allItems) {
+    const gap = currentItems.length === 0 ? 0 : item.gapBeforeMm;
+    const nextHeight = cursorHeight + gap + lineHeightMm;
+    const maxCardH = getMaxCardHeight(currentCardTopY);
+
+    if (currentItems.length > 0 && nextHeight + cardPaddingY > maxCardH) {
+      pages.push({ cardTopY: currentCardTopY, items: currentItems });
+      currentCardTopY = margin;
+      currentItems = [{ line: item.line, gapBeforeMm: 0 }];
+      cursorHeight = cardPaddingY + lineHeightMm;
+    } else {
+      currentItems.push({ line: item.line, gapBeforeMm: gap });
+      cursorHeight = nextHeight;
+    }
+  }
+
+  if (currentItems.length > 0) {
+    pages.push({ cardTopY: currentCardTopY, items: currentItems });
+  }
+
+  // Dessin de chaque page : fond blanc + carte #FFFBEB avec bordure douce #FDE68A + texte #1F2937 aligné à gauche
+  pages.forEach((pageData, pageIndex) => {
+    if (pageIndex > 0) {
+      doc.addPage();
+    }
+
+    const totalTextHeight = pageData.items.reduce(
+      (acc, it, i) => acc + (i === 0 ? 0 : it.gapBeforeMm) + lineHeightMm,
+      0
+    );
+    const cardHeight = Math.min(
+      getMaxCardHeight(pageData.cardTopY),
+      cardPaddingY * 2 + totalTextHeight
+    );
+
+    doc.setFillColor(...RESUME_DESIGN_TOKENS.cardBgRgb);
+    doc.setDrawColor(...RESUME_DESIGN_TOKENS.cardBorderRgb);
+    doc.setLineWidth(0.35);
+    doc.roundedRect(margin, pageData.cardTopY, contentWidth, cardHeight, 4, 4, 'FD');
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(bodyFontPt);
+    doc.setTextColor(...RESUME_DESIGN_TOKENS.bodyColorRgb);
+
+    let textY = pageData.cardTopY + cardPaddingY + bodyFontPt * 0.352778 * 0.85;
+    pageData.items.forEach((it, idx) => {
+      if (idx > 0 && it.gapBeforeMm > 0) {
+        textY += it.gapBeforeMm;
+      }
+      doc.text(it.line, margin + cardPaddingX, textY, { align: 'left' });
+      textY += lineHeightMm;
+    });
+  });
 
   return doc;
 }

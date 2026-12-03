@@ -4,6 +4,7 @@
   --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-resume: "Nunito", "Baloo 2", "Quicksand", ui-sans-serif, system-ui, sans-serif;
 }
 
 @layer base {
@@ -16,6 +17,11 @@
   h1, h2, h3, .font-display {
     font-family: var(--font-display);
     text-wrap: balance;
+  }
+
+  .font-resume {
+    font-family: var(--font-resume);
+    text-wrap: normal;
   }
 }
 
