@@ -7,6 +7,11 @@ import {
   buildExercisePdfDoc,
   buildResumePdfDoc,
   computePdfLogoDimensionsMm,
+  computeResumePdfImageDimensionsMm,
+  downloadResumePdf,
+  extractResumeImagesForPdf,
+  isResumeImageFile,
+  PHOTO_LOAD_ERROR_MESSAGE,
   RESUME_DESIGN_TOKENS,
   SCHOOL_HEADER_SUBTITLE,
   SCHOOL_HEADER_TITLE,
@@ -14,6 +19,7 @@ import {
   SCHOOL_LOGO_TARGET_WIDTH_PX,
   splitResumeParagraphs,
   type PdfLogoAsset,
+  type PdfResumeImageAsset,
 } from './mediaAndPdf';
 import type { ExerciseQuestion, Student } from '../types';
 
@@ -234,5 +240,118 @@ test('buildResumePdfDoc uses A4 20mm margins, #1E3A8A 22pt title, #FFFBEB card, 
     null
   );
   assert.ok(longDoc.getNumberOfPages() >= 2, 'Long résumé should paginate cleanly across multiple pages');
+  assert.ok(
+    longDoc.output().includes('Prof MAHFOUD Mustapha'),
+    'Every résumé PDF should include Prof MAHFOUD Mustapha in the footer'
+  );
 });
+
+test('extractResumeImagesForPdf and computeResumePdfImageDimensionsMm handle single/multiple photos without distortion', () => {
+  assert.equal(isResumeImageFile('data:image/jpeg;base64,abc', 'image'), true);
+  assert.equal(isResumeImageFile('data:image/png;base64,abc', ''), true);
+  assert.equal(isResumeImageFile('https://example.com/mouse.jpg', 'url'), true);
+  assert.equal(isResumeImageFile('data:application/pdf;base64,abc', 'pdf'), false);
+
+  const single = extractResumeImagesForPdf({
+    resumePDF_URL: 'data:image/jpeg;base64,mouseBytes',
+    resumeFileName: 'mouse.jpg',
+    resumeFileType: 'image',
+  });
+  assert.deepEqual(single, [{ src: 'data:image/jpeg;base64,mouseBytes', name: 'mouse.jpg' }]);
+
+  const multi = extractResumeImagesForPdf({
+    resumeImages: [
+      { src: 'data:image/jpeg;base64,img1', name: 'mouse.jpg' },
+      { src: 'data:image/jpeg;base64,img2', name: 'clavier.jpg' },
+    ],
+    resumePDF_URL: 'data:image/jpeg;base64,img1',
+    resumeFileName: 'mouse.jpg',
+    resumeFileType: 'image',
+  });
+  assert.equal(multi.length, 2);
+  assert.equal(multi[0].name, 'mouse.jpg');
+  assert.equal(multi[1].name, 'clavier.jpg');
+
+  // 500px max width = 132.2916mm inside 170mm card, preserving exact 800x600 (4:3) aspect ratio
+  const landscape = computeResumePdfImageDimensionsMm(800, 600, 170, 240, 500);
+  assert.ok(Math.abs(landscape.widthMm - (500 * 25.4) / 96) < 0.01);
+  assert.ok(Math.abs(landscape.widthMm / landscape.heightMm - 800 / 600) < 1e-6);
+
+  // Ultra-tall portrait image scaled down to fit maxUsableHeightMm without distortion
+  const tall = computeResumePdfImageDimensionsMm(400, 2000, 170, 200, 500);
+  assert.ok(tall.heightMm <= 200.01);
+  assert.ok(Math.abs(tall.widthMm / tall.heightMm - 400 / 2000) < 1e-6);
+});
+
+test('buildResumePdfDoc embeds photos after text with filename captions, clean page breaks, and Prof MAHFOUD Mustapha footer', () => {
+  const logoFilePath = path.resolve(process.cwd(), 'public/logo-ecole.png');
+  const rawBase64 = fs.readFileSync(logoFilePath).toString('base64');
+  const samplePhoto: PdfResumeImageAsset = {
+    dataUrl: `data:image/jpeg;base64,${rawBase64}`,
+    name: 'mouse.jpg',
+    naturalWidth: 800,
+    naturalHeight: 600,
+    format: 'JPEG',
+  };
+
+  const docWithPhoto = buildResumePdfDoc(
+    {
+      schoolName: 'Groupe Scolaire Jail Al Amal',
+      lessonTitle: 'La souris',
+      niveau: 'CP',
+      resumeText: 'Bonjour les enfants ! Aujourd’hui, nous découvrons la souris de l’ordinateur.',
+    },
+    null,
+    [samplePhoto]
+  );
+
+  const rawWithPhoto = docWithPhoto.output();
+  assert.ok(rawWithPhoto.includes('/Subtype /Image'), 'PDF must embed the photo binary');
+  assert.ok(rawWithPhoto.includes('mouse.jpg'), 'PDF must display the filename caption under the photo');
+  assert.ok(rawWithPhoto.includes('Prof MAHFOUD Mustapha'), 'PDF must display Prof MAHFOUD Mustapha in the footer');
+
+  // 2 tall photos should never be clipped across a page boundary -> moves cleanly to page 2+
+  const twoPhotosDoc = buildResumePdfDoc(
+    {
+      schoolName: 'Groupe Scolaire Jail Al Amal',
+      lessonTitle: 'La souris',
+      niveau: 'CP',
+      resumeText: 'Résumé court sur la souris.',
+    },
+    null,
+    [
+      { ...samplePhoto, name: 'mouse.jpg', naturalWidth: 600, naturalHeight: 550 },
+      { ...samplePhoto, name: 'boutons.jpg', naturalWidth: 600, naturalHeight: 550 },
+    ]
+  );
+  assert.ok(twoPhotosDoc.getNumberOfPages() >= 2, 'Second photo that does not fit must move cleanly to next page');
+  const rawTwo = twoPhotosDoc.output();
+  assert.ok(rawTwo.includes('mouse.jpg'));
+  assert.ok(rawTwo.includes('boutons.jpg'));
+  assert.ok(rawTwo.includes('Prof MAHFOUD Mustapha'));
+});
+
+test('downloadResumePdf rejects with "Photo non chargée, réessayez" and never creates an incomplete PDF when a photo fails to load', async () => {
+  await assert.rejects(
+    async () => {
+      await downloadResumePdf(
+        {
+          schoolName: 'Groupe Scolaire Jail Al Amal',
+          lessonTitle: 'La souris',
+          niveau: 'CP',
+          resumeText: 'Texte du résumé.',
+          images: [{ src: 'https://broken.invalid/mouse.jpg', name: 'mouse.jpg' }],
+        },
+        {
+          skipSave: true,
+          imageLoader: async () => {
+            throw new Error('network failed');
+          },
+        }
+      );
+    },
+    (err: unknown) => err instanceof Error && err.message === PHOTO_LOAD_ERROR_MESSAGE
+  );
+});
+
 

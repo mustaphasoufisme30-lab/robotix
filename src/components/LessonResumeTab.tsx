@@ -22,6 +22,8 @@ import type {
 import {
   compressImageToBase64,
   downloadResumePdf,
+  extractResumeImagesForPdf,
+  PHOTO_LOAD_ERROR_MESSAGE,
   readSmallPdfAsDataUrl,
   splitResumeParagraphs,
 } from '../utils/mediaAndPdf';
@@ -99,6 +101,8 @@ export function LessonResumeTab({
   const [draftExercices, setDraftExercices] = useState<ExerciseQuestion[] | null>(null);
   const [draftEvaluation, setDraftEvaluation] = useState<ExerciseQuestion[] | null>(null);
   const [publishing, setPublishing] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [pdfError, setPdfError] = useState<string | null>(null);
   const [confirmDeleteResume, setConfirmDeleteResume] = useState(false);
   const [deletingResume, setDeletingResume] = useState(false);
   const editorTextareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -114,6 +118,7 @@ export function LessonResumeTab({
     setDraftEvaluation(null);
     setAiError(null);
     setAiNotice(null);
+    setPdfError(null);
     setConfirmDeleteResume(false);
   }, [lesson.id]);
 
@@ -438,6 +443,25 @@ export function LessonResumeTab({
     lesson.statut === 'publie' && (Boolean(lesson.resume.trim()) || Boolean(lesson.resumePDF_URL));
   const resumeParagraphs = splitResumeParagraphs(lesson.resume);
 
+  const handleDownloadResumePdf = async () => {
+    setPdfError(null);
+    setDownloadingPdf(true);
+    try {
+      const images = extractResumeImagesForPdf(lesson);
+      await downloadResumePdf({
+        schoolName: school?.nomEcole ?? 'École Primaire ROBOTIX',
+        lessonTitle: lesson.titre,
+        niveau: lesson.niveau,
+        resumeText: lesson.resume,
+        images,
+      });
+    } catch (err) {
+      setPdfError(err instanceof Error && err.message ? err.message : PHOTO_LOAD_ERROR_MESSAGE);
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
+
   return (
     <div className="space-y-8 w-full min-w-0">
       {/* VUE PUBLIÉE (visible pour l'élève et en aperçu pour le Prof) */}
@@ -459,22 +483,29 @@ export function LessonResumeTab({
           {hasPublishedSummary && (
             <button
               type="button"
+              disabled={downloadingPdf}
               aria-label="Télécharger le résumé en PDF"
-              onClick={() =>
-                downloadResumePdf({
-                  schoolName: school?.nomEcole ?? 'École Primaire ROBOTIX',
-                  lessonTitle: lesson.titre,
-                  niveau: lesson.niveau,
-                  resumeText: lesson.resume,
-                })
-              }
-              className="self-start sm:self-auto inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[14px] font-bold px-4 py-[10px] leading-none transition-colors whitespace-nowrap shrink-0 max-w-full shadow-xs"
+              onClick={handleDownloadResumePdf}
+              className="self-start sm:self-auto inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-[14px] font-bold px-4 py-[10px] leading-none transition-colors whitespace-nowrap shrink-0 max-w-full shadow-xs"
             >
-              <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>Télécharger</span>
+              {downloadingPdf ? (
+                <RefreshCw className="w-4 h-4 shrink-0 animate-spin" aria-hidden="true" />
+              ) : (
+                <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
+              )}
+              <span>{downloadingPdf ? 'Préparation…' : 'Télécharger'}</span>
             </button>
           )}
         </div>
+
+        {pdfError && (
+          <div
+            role="alert"
+            className="mb-4 rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-sm font-bold text-rose-700"
+          >
+            ⚠️ {pdfError}
+          </div>
+        )}
 
         {isProfMode && (
           <div className="flex flex-wrap items-center gap-2 mb-4 pb-3 border-b border-slate-100">

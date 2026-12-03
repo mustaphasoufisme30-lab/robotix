@@ -228,7 +228,278 @@ export const RESUME_DESIGN_TOKENS = {
   pdfBodyPt: 14.5,
   pdfLineHeightFactor: 1.7,
   pdfParagraphGapMm: 4.2,
+  pdfImageMaxWidthPx: 500,
+  pdfImageRadiusPx: 12,
+  pdfImageGapPx: 16,
+  pdfCaptionPx: 11,
+  pdfFooterText: 'Prof MAHFOUD Mustapha',
 };
+
+export const PHOTO_LOAD_ERROR_MESSAGE = 'Photo non chargée, réessayez';
+
+export interface ResumeImageInput {
+  src: string;
+  name?: string;
+}
+
+export interface PdfResumeImageAsset {
+  dataUrl: string;
+  name: string;
+  naturalWidth: number;
+  naturalHeight: number;
+  format: 'PNG' | 'JPEG';
+}
+
+/**
+ * Détermine si un fichier joint de résumé est une image à intégrer dans le PDF.
+ */
+export function isResumeImageFile(
+  url?: string,
+  fileType?: 'pdf' | 'image' | 'url' | ''
+): boolean {
+  const trimmed = (url ?? '').trim();
+  if (!trimmed) return false;
+  if (fileType === 'image') return true;
+  if (trimmed.startsWith('data:image/')) return true;
+  if (fileType !== 'pdf' && /\.(png|jpe?g|webp|gif)(\?|$)/i.test(trimmed)) return true;
+  return false;
+}
+
+/**
+ * Extrait la liste ordonnée des photos d'une leçon pour les intégrer dans le PDF dans le même ordre que sur le site.
+ */
+export function extractResumeImagesForPdf(lesson: {
+  resumePDF_URL?: string;
+  resumeFileName?: string;
+  resumeFileType?: 'pdf' | 'image' | 'url' | '';
+  resumeImages?: ResumeImageInput[];
+}): ResumeImageInput[] {
+  const result: ResumeImageInput[] = [];
+  if (Array.isArray(lesson.resumeImages)) {
+    for (const img of lesson.resumeImages) {
+      if (img && typeof img.src === 'string' && img.src.trim()) {
+        result.push({ src: img.src.trim(), name: img.name?.trim() || 'image.jpg' });
+      }
+    }
+  }
+  if (isResumeImageFile(lesson.resumePDF_URL, lesson.resumeFileType)) {
+    const src = (lesson.resumePDF_URL ?? '').trim();
+    if (!result.some((r) => r.src === src)) {
+      result.push({
+        src,
+        name: lesson.resumeFileName?.trim() || 'image.jpg',
+      });
+    }
+  }
+  return result;
+}
+
+/**
+ * Calcule la taille finale (en mm) d'une photo dans le PDF du résumé :
+ * largeur 100% de la carte, max-width 500px, hauteur proportionnelle sans déformation,
+ * et réduction proportionnelle si nécessaire pour ne jamais dépasser la hauteur utile d'une page.
+ */
+export function computeResumePdfImageDimensionsMm(
+  naturalWidth: number,
+  naturalHeight: number,
+  cardWidthMm: number,
+  maxUsableHeightMm: number,
+  maxWidthPx = RESUME_DESIGN_TOKENS.pdfImageMaxWidthPx
+): { widthMm: number; heightMm: number } {
+  if (
+    !Number.isFinite(naturalWidth) ||
+    !Number.isFinite(naturalHeight) ||
+    naturalWidth <= 0 ||
+    naturalHeight <= 0 ||
+    !Number.isFinite(cardWidthMm) ||
+    cardWidthMm <= 0 ||
+    !Number.isFinite(maxUsableHeightMm) ||
+    maxUsableHeightMm <= 0
+  ) {
+    return { widthMm: 0, heightMm: 0 };
+  }
+
+  const maxWidthMm = Math.min(cardWidthMm, (maxWidthPx * 25.4) / 96);
+  let widthMm = maxWidthMm;
+  let heightMm = widthMm * (naturalHeight / naturalWidth);
+
+  if (heightMm > maxUsableHeightMm) {
+    const scale = maxUsableHeightMm / heightMm;
+    heightMm = maxUsableHeightMm;
+    widthMm = widthMm * scale;
+  }
+
+  return { widthMm, heightMm };
+}
+
+/**
+ * Charge une photo du résumé côté navigateur et applique un cadrage à coins arrondis (12px)
+ * sur un canvas blanc afin qu'elle s'intègre fidèlement dans le PDF.
+ * Rejette avec "Photo non chargée, réessayez" si l'image ne peut pas être chargée.
+ */
+export async function loadResumeImageForPdf(
+  input: ResumeImageInput
+): Promise<PdfResumeImageAsset> {
+  const src = (input.src || '').trim();
+  const name = (input.name || 'image.jpg').trim();
+
+  if (!src) {
+    throw new Error(PHOTO_LOAD_ERROR_MESSAGE);
+  }
+  if (typeof window === 'undefined' || typeof Image === 'undefined' || typeof document === 'undefined') {
+    throw new Error(PHOTO_LOAD_ERROR_MESSAGE);
+  }
+
+  const renderImageWithRoundedCorners = (img: HTMLImageElement): PdfResumeImageAsset => {
+    const naturalWidth = img.naturalWidth || img.width;
+    const naturalHeight = img.naturalHeight || img.height;
+    if (!naturalWidth || !naturalHeight) {
+      throw new Error(PHOTO_LOAD_ERROR_MESSAGE);
+    }
+
+    // Limiter la résolution max du canvas à 1400px pour rester rapide et léger sur téléphone
+    const maxCanvasSide = 1400;
+    let outW = naturalWidth;
+    let outH = naturalHeight;
+    if (outW > maxCanvasSide || outH > maxCanvasSide) {
+      if (outW >= outH) {
+        outH = Math.round((outH * maxCanvasSide) / outW);
+        outW = maxCanvasSide;
+      } else {
+        outW = Math.round((outW * maxCanvasSide) / outH);
+        outH = maxCanvasSide;
+      }
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = outW;
+    canvas.height = outH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error(PHOTO_LOAD_ERROR_MESSAGE);
+    }
+
+    // Rayon visuel proportionnel à 12px pour une largeur affichée de 500px
+    const radiusPx = Math.min(
+      outW / 2,
+      outH / 2,
+      (RESUME_DESIGN_TOKENS.pdfImageRadiusPx * outW) / RESUME_DESIGN_TOKENS.pdfImageMaxWidthPx
+    );
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, outW, outH);
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(radiusPx, 0);
+    ctx.lineTo(outW - radiusPx, 0);
+    ctx.quadraticCurveTo(outW, 0, outW, radiusPx);
+    ctx.lineTo(outW, outH - radiusPx);
+    ctx.quadraticCurveTo(outW, outH, outW - radiusPx, outH);
+    ctx.lineTo(radiusPx, outH);
+    ctx.quadraticCurveTo(0, outH, 0, outH - radiusPx);
+    ctx.lineTo(0, radiusPx);
+    ctx.quadraticCurveTo(0, 0, radiusPx, 0);
+    ctx.closePath();
+    ctx.clip();
+    ctx.drawImage(img, 0, 0, outW, outH);
+    ctx.restore();
+
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.92);
+    if (!dataUrl || !dataUrl.startsWith('data:image/')) {
+      throw new Error(PHOTO_LOAD_ERROR_MESSAGE);
+    }
+
+    return {
+      dataUrl,
+      name,
+      naturalWidth: outW,
+      naturalHeight: outH,
+      format: 'JPEG',
+    };
+  };
+
+  const loadHtmlImage = (imgSrc: string, useCors: boolean): Promise<HTMLImageElement> =>
+    new Promise((resolve, reject) => {
+      let settled = false;
+      const done = (fn: () => void) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timeoutId);
+        fn();
+      };
+      const timeoutId = window.setTimeout(
+        () => done(() => reject(new Error(PHOTO_LOAD_ERROR_MESSAGE))),
+        10_000
+      );
+
+      const img = new Image();
+      if (useCors && !imgSrc.startsWith('data:')) {
+        img.crossOrigin = 'anonymous';
+      }
+      img.onload = () => {
+        if (typeof img.decode === 'function') {
+          img
+            .decode()
+            .then(() => done(() => resolve(img)))
+            .catch(() => done(() => resolve(img)));
+        } else {
+          done(() => resolve(img));
+        }
+      };
+      img.onerror = () => done(() => reject(new Error(PHOTO_LOAD_ERROR_MESSAGE)));
+      img.src = imgSrc;
+    });
+
+  try {
+    const img = await loadHtmlImage(src, !src.startsWith('data:'));
+    return renderImageWithRoundedCorners(img);
+  } catch {
+    // Secours pour une URL distante via fetch -> Blob -> Data URL si le chargement Image direct a échoué
+    if (/^https?:\/\//i.test(src) && typeof fetch === 'function') {
+      try {
+        const res = await fetch(src, { mode: 'cors' });
+        if (!res.ok) throw new Error(PHOTO_LOAD_ERROR_MESSAGE);
+        const blob = await res.blob();
+        const blobDataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onerror = () => reject(new Error(PHOTO_LOAD_ERROR_MESSAGE));
+          reader.onload = () => resolve(String(reader.result));
+          reader.readAsDataURL(blob);
+        });
+        const img = await loadHtmlImage(blobDataUrl, false);
+        return renderImageWithRoundedCorners(img);
+      } catch {
+        throw new Error(PHOTO_LOAD_ERROR_MESSAGE);
+      }
+    }
+    throw new Error(PHOTO_LOAD_ERROR_MESSAGE);
+  }
+}
+
+/**
+ * Charge toutes les photos du résumé et garantit qu'elles sont 100 % prêtes avant génération du PDF.
+ * Si une seule photo échoue, rejette avec "Photo non chargée, réessayez".
+ */
+export async function loadAllResumeImagesForPdf(
+  images: ResumeImageInput[],
+  loader: (input: ResumeImageInput) => Promise<PdfResumeImageAsset> = loadResumeImageForPdf
+): Promise<PdfResumeImageAsset[]> {
+  if (!images || images.length === 0) return [];
+  const loaded: PdfResumeImageAsset[] = [];
+  for (const img of images) {
+    try {
+      const asset = await loader(img);
+      if (!asset || !asset.dataUrl || asset.naturalWidth <= 0 || asset.naturalHeight <= 0) {
+        throw new Error(PHOTO_LOAD_ERROR_MESSAGE);
+      }
+      loaded.push(asset);
+    } catch {
+      throw new Error(PHOTO_LOAD_ERROR_MESSAGE);
+    }
+  }
+  return loaded;
+}
 
 /**
  * Découpe une chaîne de texte pour jsPDF sans jamais couper ni dépasser la largeur maximale,
@@ -417,6 +688,28 @@ export function drawSchoolPdfHeader(
   return y + 5;
 }
 
+/**
+ * Dessine le pied de page "Prof MAHFOUD Mustapha" sur chaque page du PDF du résumé.
+ */
+function drawResumePdfFooters(doc: jsPDF, margin: number): void {
+  const totalPages = doc.getNumberOfPages();
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const lineY = pageHeight - 14.5;
+  const textY = pageHeight - 9.5;
+
+  for (let p = 1; p <= totalPages; p++) {
+    doc.setPage(p);
+    doc.setDrawColor(226, 232, 240);
+    doc.setLineWidth(0.3);
+    doc.line(margin, lineY, pageWidth - margin, lineY);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(...RESUME_DESIGN_TOKENS.subtitleColorRgb);
+    doc.text(RESUME_DESIGN_TOKENS.pdfFooterText, pageWidth / 2, textY, { align: 'center' });
+  }
+}
+
 export function buildResumePdfDoc(
   params: {
     schoolName: string;
@@ -424,13 +717,15 @@ export function buildResumePdfDoc(
     niveau: NiveauClasse;
     resumeText: string;
   },
-  logo: PdfLogoAsset | null = null
+  logo: PdfLogoAsset | null = null,
+  loadedImages: PdfResumeImageAsset[] = []
 ): jsPDF {
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
   const margin = RESUME_DESIGN_TOKENS.pdfMarginMm; // 20mm de chaque côté
   const contentWidth = pageWidth - margin * 2; // 170mm sur A4
+  const bottomLimitY = pageHeight - margin; // 20mm en bas (laisse place au pied de page)
 
   const headerEndY = drawSchoolPdfHeader(doc, { margin, logo });
 
@@ -464,117 +759,201 @@ export function buildResumePdfDoc(
 
   y += 4;
 
-  // Préparation des paragraphes du résumé dans la carte jaune clair #FFFBEB
-  const cardPaddingX = 8;
-  const cardPaddingY = 8;
-  const textMaxWidth = contentWidth - cardPaddingX * 2;
-  const bodyFontPt = RESUME_DESIGN_TOKENS.pdfBodyPt; // 14.5pt (dans 14pt–15pt)
-  const lineHeightMm = bodyFontPt * 0.352778 * RESUME_DESIGN_TOKENS.pdfLineHeightFactor; // ~8.7mm (interligne 1.7)
-  const paraGapMm = RESUME_DESIGN_TOKENS.pdfParagraphGapMm; // ~12px entre paragraphes
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(bodyFontPt);
-
-  const rawParagraphs = splitResumeParagraphs(params.resumeText || 'Résumé non renseigné.');
+  // 1) Bloc texte du résumé dans la carte jaune clair #FFFBEB (si du texte existe ou aucune image)
+  const rawParagraphs = splitResumeParagraphs(params.resumeText || '');
   const cleanedParagraphs = rawParagraphs
     .map((p) => cleanPdfText(p))
     .filter((p) => p.length > 0);
-  const finalParagraphs =
-    cleanedParagraphs.length > 0 ? cleanedParagraphs : ['Résumé non renseigné.'];
+  const shouldRenderTextCard = cleanedParagraphs.length > 0 || loadedImages.length === 0;
 
-  interface PdfTextItem {
-    line: string;
-    gapBeforeMm: number;
-  }
+  let cursorY = y;
 
-  const allItems: PdfTextItem[] = [];
-  finalParagraphs.forEach((para, pIdx) => {
-    const wrapped = wrapPdfTextSafely(doc, para, textMaxWidth);
-    wrapped.forEach((line, lIdx) => {
-      allItems.push({
-        line,
-        gapBeforeMm: pIdx > 0 && lIdx === 0 ? paraGapMm : 0,
-      });
-    });
-  });
-
-  // Pagination propre : chaque page reçoit sa propre carte #FFFBEB bien délimitée sans aucune coupure
-  const pages: { cardTopY: number; items: PdfTextItem[] }[] = [];
-  let currentCardTopY = y;
-  let currentItems: PdfTextItem[] = [];
-  let cursorHeight = cardPaddingY;
-
-  const getMaxCardHeight = (cardTopY: number) => pageHeight - margin - cardTopY;
-
-  for (const item of allItems) {
-    const gap = currentItems.length === 0 ? 0 : item.gapBeforeMm;
-    const nextHeight = cursorHeight + gap + lineHeightMm;
-    const maxCardH = getMaxCardHeight(currentCardTopY);
-
-    if (currentItems.length > 0 && nextHeight + cardPaddingY > maxCardH) {
-      pages.push({ cardTopY: currentCardTopY, items: currentItems });
-      currentCardTopY = margin;
-      currentItems = [{ line: item.line, gapBeforeMm: 0 }];
-      cursorHeight = cardPaddingY + lineHeightMm;
-    } else {
-      currentItems.push({ line: item.line, gapBeforeMm: gap });
-      cursorHeight = nextHeight;
-    }
-  }
-
-  if (currentItems.length > 0) {
-    pages.push({ cardTopY: currentCardTopY, items: currentItems });
-  }
-
-  // Dessin de chaque page : fond blanc + carte #FFFBEB avec bordure douce #FDE68A + texte #1F2937 aligné à gauche
-  pages.forEach((pageData, pageIndex) => {
-    if (pageIndex > 0) {
-      doc.addPage();
-    }
-
-    const totalTextHeight = pageData.items.reduce(
-      (acc, it, i) => acc + (i === 0 ? 0 : it.gapBeforeMm) + lineHeightMm,
-      0
-    );
-    const cardHeight = Math.min(
-      getMaxCardHeight(pageData.cardTopY),
-      cardPaddingY * 2 + totalTextHeight
-    );
-
-    doc.setFillColor(...RESUME_DESIGN_TOKENS.cardBgRgb);
-    doc.setDrawColor(...RESUME_DESIGN_TOKENS.cardBorderRgb);
-    doc.setLineWidth(0.35);
-    doc.roundedRect(margin, pageData.cardTopY, contentWidth, cardHeight, 4, 4, 'FD');
+  if (shouldRenderTextCard) {
+    const finalParagraphs =
+      cleanedParagraphs.length > 0 ? cleanedParagraphs : ['Résumé non renseigné.'];
+    const cardPaddingX = 8;
+    const cardPaddingY = 8;
+    const textMaxWidth = contentWidth - cardPaddingX * 2;
+    const bodyFontPt = RESUME_DESIGN_TOKENS.pdfBodyPt; // 14.5pt (dans 14pt–15pt)
+    const lineHeightMm = bodyFontPt * 0.352778 * RESUME_DESIGN_TOKENS.pdfLineHeightFactor; // ~8.7mm (interligne 1.7)
+    const paraGapMm = RESUME_DESIGN_TOKENS.pdfParagraphGapMm; // ~12px entre paragraphes
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(bodyFontPt);
-    doc.setTextColor(...RESUME_DESIGN_TOKENS.bodyColorRgb);
 
-    let textY = pageData.cardTopY + cardPaddingY + bodyFontPt * 0.352778 * 0.85;
-    pageData.items.forEach((it, idx) => {
-      if (idx > 0 && it.gapBeforeMm > 0) {
-        textY += it.gapBeforeMm;
-      }
-      doc.text(it.line, margin + cardPaddingX, textY, { align: 'left' });
-      textY += lineHeightMm;
+    interface PdfTextItem {
+      line: string;
+      gapBeforeMm: number;
+    }
+
+    const allItems: PdfTextItem[] = [];
+    finalParagraphs.forEach((para, pIdx) => {
+      const wrapped = wrapPdfTextSafely(doc, para, textMaxWidth);
+      wrapped.forEach((line, lIdx) => {
+        allItems.push({
+          line,
+          gapBeforeMm: pIdx > 0 && lIdx === 0 ? paraGapMm : 0,
+        });
+      });
     });
-  });
+
+    // Pagination propre : chaque page reçoit sa propre carte #FFFBEB bien délimitée sans aucune coupure
+    const pages: { cardTopY: number; items: PdfTextItem[] }[] = [];
+    let currentCardTopY = y;
+    let currentItems: PdfTextItem[] = [];
+    let cursorHeight = cardPaddingY;
+
+    const getMaxCardHeight = (cardTopY: number) => bottomLimitY - cardTopY;
+
+    for (const item of allItems) {
+      const gap = currentItems.length === 0 ? 0 : item.gapBeforeMm;
+      const nextHeight = cursorHeight + gap + lineHeightMm;
+      const maxCardH = getMaxCardHeight(currentCardTopY);
+
+      if (currentItems.length > 0 && nextHeight + cardPaddingY > maxCardH) {
+        pages.push({ cardTopY: currentCardTopY, items: currentItems });
+        currentCardTopY = margin;
+        currentItems = [{ line: item.line, gapBeforeMm: 0 }];
+        cursorHeight = cardPaddingY + lineHeightMm;
+      } else {
+        currentItems.push({ line: item.line, gapBeforeMm: gap });
+        cursorHeight = nextHeight;
+      }
+    }
+
+    if (currentItems.length > 0) {
+      pages.push({ cardTopY: currentCardTopY, items: currentItems });
+    }
+
+    // Dessin de chaque page texte : fond blanc + carte #FFFBEB avec bordure douce #FDE68A + texte #1F2937 aligné à gauche
+    pages.forEach((pageData, pageIndex) => {
+      if (pageIndex > 0) {
+        doc.addPage();
+      }
+
+      const totalTextHeight = pageData.items.reduce(
+        (acc, it, i) => acc + (i === 0 ? 0 : it.gapBeforeMm) + lineHeightMm,
+        0
+      );
+      const cardHeight = Math.min(
+        getMaxCardHeight(pageData.cardTopY),
+        cardPaddingY * 2 + totalTextHeight
+      );
+
+      doc.setFillColor(...RESUME_DESIGN_TOKENS.cardBgRgb);
+      doc.setDrawColor(...RESUME_DESIGN_TOKENS.cardBorderRgb);
+      doc.setLineWidth(0.35);
+      doc.roundedRect(margin, pageData.cardTopY, contentWidth, cardHeight, 4, 4, 'FD');
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(bodyFontPt);
+      doc.setTextColor(...RESUME_DESIGN_TOKENS.bodyColorRgb);
+
+      let textY = pageData.cardTopY + cardPaddingY + bodyFontPt * 0.352778 * 0.85;
+      pageData.items.forEach((it, idx) => {
+        if (idx > 0 && it.gapBeforeMm > 0) {
+          textY += it.gapBeforeMm;
+        }
+        doc.text(it.line, margin + cardPaddingX, textY, { align: 'left' });
+        textY += lineHeightMm;
+      });
+
+      cursorY = pageData.cardTopY + cardHeight;
+    });
+  }
+
+  // 2) Photos du résumé dans le même ordre que sur le site (ex : mouse.jpg)
+  if (loadedImages.length > 0) {
+    const captionFontPt = (RESUME_DESIGN_TOKENS.pdfCaptionPx * 72) / 96; // 11px -> 8.25pt
+    const captionGapMm = 2.5;
+    const captionHeightMm = 4.5;
+    const imageGapMm = (RESUME_DESIGN_TOKENS.pdfImageGapPx * 25.4) / 96; // 16px -> ~4.23mm
+    const borderRadiusMm = (RESUME_DESIGN_TOKENS.pdfImageRadiusPx * 25.4) / 96; // 12px -> 3.175mm
+    const maxSinglePageImageHeightMm =
+      bottomLimitY - margin - captionGapMm - captionHeightMm - 2;
+
+    if (shouldRenderTextCard) {
+      cursorY += 6;
+    }
+
+    loadedImages.forEach((imgAsset, idx) => {
+      if (idx > 0) {
+        cursorY += imageGapMm;
+      }
+
+      const { widthMm, heightMm } = computeResumePdfImageDimensionsMm(
+        imgAsset.naturalWidth,
+        imgAsset.naturalHeight,
+        contentWidth,
+        maxSinglePageImageHeightMm,
+        RESUME_DESIGN_TOKENS.pdfImageMaxWidthPx
+      );
+      if (widthMm <= 0 || heightMm <= 0) {
+        throw new Error(PHOTO_LOAD_ERROR_MESSAGE);
+      }
+
+      const captionText = cleanPdfText(imgAsset.name || 'image.jpg') || 'image.jpg';
+      const totalBlockHeight = heightMm + captionGapMm + captionHeightMm;
+
+      // Ne jamais couper une photo entre 2 pages : si elle ne rentre pas, la mettre entière sur la page suivante
+      if (cursorY + totalBlockHeight > bottomLimitY) {
+        doc.addPage();
+        cursorY = margin;
+      }
+
+      const imgX = (pageWidth - widthMm) / 2;
+      doc.addImage(imgAsset.dataUrl, imgAsset.format, imgX, cursorY, widthMm, heightMm);
+
+      // Bordure douce arrondie (12px) autour de la photo
+      doc.setDrawColor(226, 232, 240);
+      doc.setLineWidth(0.35);
+      doc.roundedRect(imgX, cursorY, widthMm, heightMm, borderRadiusMm, borderRadiusMm, 'S');
+
+      // Nom du fichier sous la photo en 11px, gris #6B7280, centré
+      const captionY = cursorY + heightMm + captionGapMm + 2.5;
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(captionFontPt);
+      doc.setTextColor(...RESUME_DESIGN_TOKENS.subtitleColorRgb);
+      doc.text(captionText, pageWidth / 2, captionY, { align: 'center' });
+
+      cursorY = cursorY + totalBlockHeight;
+    });
+  }
+
+  // Pied de page "Prof MAHFOUD Mustapha" sur toutes les pages
+  drawResumePdfFooters(doc, margin);
 
   return doc;
 }
 
-export async function downloadResumePdf(params: {
-  schoolName: string;
-  lessonTitle: string;
-  niveau: NiveauClasse;
-  resumeText: string;
-}): Promise<void> {
+export async function downloadResumePdf(
+  params: {
+    schoolName: string;
+    lessonTitle: string;
+    niveau: NiveauClasse;
+    resumeText: string;
+    images?: ResumeImageInput[];
+  },
+  options?: {
+    imageLoader?: (input: ResumeImageInput) => Promise<PdfResumeImageAsset>;
+    skipSave?: boolean;
+  }
+): Promise<jsPDF> {
+  // Attendre que TOUTES les photos soient complètement chargées avant de générer le PDF.
+  // Si une photo ne charge pas, lancer "Photo non chargée, réessayez" et NE PAS télécharger un PDF incomplet.
+  const loadedImages = await loadAllResumeImagesForPdf(
+    params.images ?? [],
+    options?.imageLoader ?? loadResumeImageForPdf
+  );
   const logo = await loadSchoolLogoForPdf();
-  const doc = buildResumePdfDoc(params, logo);
-  const fileName = `ROBOTIX_Resume_${params.niveau}_${params.lessonTitle
-    .replace(/[^a-zA-Z0-9]+/g, '_')
-    .slice(0, 32)}.pdf`;
-  doc.save(fileName);
+  const doc = buildResumePdfDoc(params, logo, loadedImages);
+  if (!options?.skipSave) {
+    const fileName = `ROBOTIX_Resume_${params.niveau}_${params.lessonTitle
+      .replace(/[^a-zA-Z0-9]+/g, '_')
+      .slice(0, 32)}.pdf`;
+    doc.save(fileName);
+  }
+  return doc;
 }
 
 export function buildEvaluationPdfDoc(
