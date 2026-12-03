@@ -124,36 +124,201 @@ function cleanPdfText(input: string): string {
     .trim();
 }
 
-export function downloadResumePdf(params: {
-  schoolName: string;
-  lessonTitle: string;
-  niveau: NiveauClasse;
-  resumeText: string;
-}): void {
+export const SCHOOL_LOGO_PATH = '/logo-ecole.png';
+export const SCHOOL_LOGO_TARGET_WIDTH_PX = 120;
+export const SCHOOL_HEADER_TITLE = 'Groupe Scolaire Jail Al Amal - Fès';
+export const SCHOOL_HEADER_SUBTITLE = 'ROBOTIX - Suivi Scolaire';
+
+export interface PdfLogoAsset {
+  dataUrl: string;
+  naturalWidth: number;
+  naturalHeight: number;
+  format?: 'PNG' | 'JPEG';
+}
+
+let cachedSchoolLogo: PdfLogoAsset | null | undefined;
+
+/**
+ * Convertit une largeur cible en pixels (96 DPI) en millimètres tout en préservant
+ * strictement les proportions naturelles du logo (aucune déformation).
+ */
+export function computePdfLogoDimensionsMm(
+  naturalWidth: number,
+  naturalHeight: number,
+  targetWidthPx = SCHOOL_LOGO_TARGET_WIDTH_PX
+): { widthMm: number; heightMm: number } {
+  if (
+    !Number.isFinite(naturalWidth) ||
+    !Number.isFinite(naturalHeight) ||
+    naturalWidth <= 0 ||
+    naturalHeight <= 0 ||
+    !Number.isFinite(targetWidthPx) ||
+    targetWidthPx <= 0
+  ) {
+    return { widthMm: 0, heightMm: 0 };
+  }
+  const widthMm = (targetWidthPx * 25.4) / 96;
+  const heightMm = widthMm * (naturalHeight / naturalWidth);
+  return { widthMm, heightMm };
+}
+
+/**
+ * Charge le logo de l'école (/logo-ecole.png) côté navigateur et le convertit
+ * en PNG Data URL via canvas (fonctionne même si le fichier est encodé en JPEG ou PNG).
+ * Retourne null sans jamais planter si le logo est introuvable.
+ */
+export async function loadSchoolLogoForPdf(
+  logoPath = SCHOOL_LOGO_PATH
+): Promise<PdfLogoAsset | null> {
+  if (logoPath === SCHOOL_LOGO_PATH && cachedSchoolLogo) {
+    return cachedSchoolLogo;
+  }
+  if (typeof window === 'undefined' || typeof Image === 'undefined' || typeof document === 'undefined') {
+    return null;
+  }
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (asset: PdfLogoAsset | null) => {
+      if (settled) return;
+      settled = true;
+      if (logoPath === SCHOOL_LOGO_PATH && asset) {
+        cachedSchoolLogo = asset;
+      }
+      resolve(asset);
+    };
+
+    const timeoutId = window.setTimeout(() => finish(null), 4000);
+
+    try {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        window.clearTimeout(timeoutId);
+        try {
+          const naturalWidth = img.naturalWidth || img.width;
+          const naturalHeight = img.naturalHeight || img.height;
+          if (!naturalWidth || !naturalHeight) {
+            finish(null);
+            return;
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = naturalWidth;
+          canvas.height = naturalHeight;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            finish(null);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, naturalWidth, naturalHeight);
+          const dataUrl = canvas.toDataURL('image/png');
+          finish({
+            dataUrl,
+            naturalWidth,
+            naturalHeight,
+            format: 'PNG',
+          });
+        } catch {
+          finish(null);
+        }
+      };
+      img.onerror = () => {
+        window.clearTimeout(timeoutId);
+        finish(null);
+      };
+      img.src = logoPath;
+    } catch {
+      window.clearTimeout(timeoutId);
+      finish(null);
+    }
+  });
+}
+
+/**
+ * Dessine l'en-tête centré de l'école en haut de chaque PDF :
+ * logo proportionnel (120px de large), nom en gras, sous-titre ROBOTIX, puis ligne grise.
+ * Retourne la position Y (en mm) où commence le contenu normal du PDF.
+ */
+export function drawSchoolPdfHeader(
+  doc: jsPDF,
+  options: { margin: number; logo: PdfLogoAsset | null }
+): number {
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const { margin, logo } = options;
+  let y = 10;
+
+  if (logo && logo.dataUrl) {
+    const { widthMm, heightMm } = computePdfLogoDimensionsMm(
+      logo.naturalWidth,
+      logo.naturalHeight,
+      SCHOOL_LOGO_TARGET_WIDTH_PX
+    );
+    if (widthMm > 0 && heightMm > 0) {
+      const logoX = (pageWidth - widthMm) / 2;
+      try {
+        doc.addImage(logo.dataUrl, logo.format ?? 'PNG', logoX, y, widthMm, heightMm);
+        y += heightMm + 4;
+      } catch {
+        // Si le logo est invalide ou illisible, on continue sans planter
+      }
+    }
+  }
+
+  doc.setTextColor(15, 23, 42);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(12);
+  doc.text(SCHOOL_HEADER_TITLE, pageWidth / 2, y + 3.5, { align: 'center' });
+  y += 8;
+
+  doc.setTextColor(100, 116, 139);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9.5);
+  doc.text(SCHOOL_HEADER_SUBTITLE, pageWidth / 2, y + 2, { align: 'center' });
+  y += 5.5;
+
+  doc.setDrawColor(203, 213, 225);
+  doc.setLineWidth(0.4);
+  doc.line(margin, y, pageWidth - margin, y);
+  doc.setLineWidth(0.2);
+
+  return y + 5;
+}
+
+export function buildResumePdfDoc(
+  params: {
+    schoolName: string;
+    lessonTitle: string;
+    niveau: NiveauClasse;
+    resumeText: string;
+  },
+  logo: PdfLogoAsset | null = null
+): jsPDF {
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
   const margin = 18;
   const maxWidth = pageWidth - margin * 2;
 
+  const headerEndY = drawSchoolPdfHeader(doc, { margin, logo });
+
   // En-tête coloré ROBOTIX
   doc.setFillColor(37, 99, 235);
-  doc.rect(0, 0, pageWidth, 34, 'F');
+  doc.rect(0, headerEndY, pageWidth, 34, 'F');
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(19);
-  doc.text('ROBOTIX - Résumé de Leçon', margin, 15);
+  doc.text('ROBOTIX - Résumé de Leçon', margin, headerEndY + 15);
   doc.setFontSize(11);
-  doc.text('Prof Mahfoud Mustapha', pageWidth - margin, 15, { align: 'right' });
+  doc.text('Prof Mahfoud Mustapha', pageWidth - margin, headerEndY + 15, { align: 'right' });
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(10.5);
   doc.text(
     `${cleanPdfText(params.schoolName || 'École Primaire ROBOTIX')}  |  Niveau : ${params.niveau}`,
     margin,
-    25
+    headerEndY + 25
   );
 
-  let y = 46;
+  let y = headerEndY + 46;
   doc.setTextColor(15, 23, 42);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(15);
@@ -182,47 +347,63 @@ export function downloadResumePdf(params: {
     y += wrapped.length * 6 + 2;
   }
 
+  return doc;
+}
+
+export async function downloadResumePdf(params: {
+  schoolName: string;
+  lessonTitle: string;
+  niveau: NiveauClasse;
+  resumeText: string;
+}): Promise<void> {
+  const logo = await loadSchoolLogoForPdf();
+  const doc = buildResumePdfDoc(params, logo);
   const fileName = `ROBOTIX_Resume_${params.niveau}_${params.lessonTitle
     .replace(/[^a-zA-Z0-9]+/g, '_')
     .slice(0, 32)}.pdf`;
   doc.save(fileName);
 }
 
-export function downloadEvaluationPdf(params: {
-  schoolName: string;
-  student: Student | null;
-  lessonTitle: string;
-  niveau: NiveauClasse;
-  questions: ExerciseQuestion[];
-  studentAnswers: Record<string, string>;
-  scoreSur20: number;
-  date: string;
-}): void {
+export function buildEvaluationPdfDoc(
+  params: {
+    schoolName: string;
+    student: Student | null;
+    lessonTitle: string;
+    niveau: NiveauClasse;
+    questions: ExerciseQuestion[];
+    studentAnswers: Record<string, string>;
+    scoreSur20: number;
+    date: string;
+  },
+  logo: PdfLogoAsset | null = null
+): jsPDF {
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
   const margin = 16;
   const maxWidth = pageWidth - margin * 2;
 
+  const headerEndY = drawSchoolPdfHeader(doc, { margin, logo });
+
   // Bandeau supérieur
   doc.setFillColor(37, 99, 235);
-  doc.rect(0, 0, pageWidth, 30, 'F');
+  doc.rect(0, headerEndY, pageWidth, 30, 'F');
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(18);
-  doc.text("ROBOTIX - Fiche d'Évaluation", margin, 13);
+  doc.text("ROBOTIX - Fiche d'Évaluation", margin, headerEndY + 13);
   doc.setFontSize(11);
-  doc.text('Prof Mahfoud Mustapha', pageWidth - margin, 13, { align: 'right' });
+  doc.text('Prof Mahfoud Mustapha', pageWidth - margin, headerEndY + 13, { align: 'right' });
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(10.5);
   doc.text(
     `${cleanPdfText(params.schoolName || 'École Primaire ROBOTIX')}  |  Date : ${params.date}`,
     margin,
-    23
+    headerEndY + 23
   );
 
   // Encadré Informations Élève + Case Note du Prof
-  let y = 35;
+  let y = headerEndY + 35;
   doc.setDrawColor(203, 213, 225);
   doc.setFillColor(248, 250, 252);
   doc.roundedRect(margin, y, maxWidth - 52, 32, 3, 3, 'FD');
@@ -321,6 +502,21 @@ export function downloadEvaluationPdf(params: {
   doc.setDrawColor(203, 213, 225);
   doc.roundedRect(margin, y + 9, maxWidth, 18, 2, 2);
 
+  return doc;
+}
+
+export async function downloadEvaluationPdf(params: {
+  schoolName: string;
+  student: Student | null;
+  lessonTitle: string;
+  niveau: NiveauClasse;
+  questions: ExerciseQuestion[];
+  studentAnswers: Record<string, string>;
+  scoreSur20: number;
+  date: string;
+}): Promise<void> {
+  const logo = await loadSchoolLogoForPdf();
+  const doc = buildEvaluationPdfDoc(params, logo);
   const fileName = `ROBOTIX_Evaluation_${cleanPdfText(params.student?.nom || 'Eleve')}_${params.niveau}.pdf`.replace(
     /[^a-zA-Z0-9._-]+/g,
     '_'
@@ -328,36 +524,41 @@ export function downloadEvaluationPdf(params: {
   doc.save(fileName);
 }
 
-export function downloadExercisePdf(params: {
-  schoolName: string;
-  lessonTitle: string;
-  niveau: NiveauClasse;
-  questions: ExerciseQuestion[];
-}): void {
+export function buildExercisePdfDoc(
+  params: {
+    schoolName: string;
+    lessonTitle: string;
+    niveau: NiveauClasse;
+    questions: ExerciseQuestion[];
+  },
+  logo: PdfLogoAsset | null = null
+): jsPDF {
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
   const margin = 16;
   const maxWidth = pageWidth - margin * 2;
 
+  const headerEndY = drawSchoolPdfHeader(doc, { margin, logo });
+
   // En-tête coloré ROBOTIX + Prof Mahfoud Mustapha
   doc.setFillColor(37, 99, 235);
-  doc.rect(0, 0, pageWidth, 32, 'F');
+  doc.rect(0, headerEndY, pageWidth, 32, 'F');
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(18);
-  doc.text("ROBOTIX - Fiche d'Exercice", margin, 14);
+  doc.text("ROBOTIX - Fiche d'Exercice", margin, headerEndY + 14);
   doc.setFontSize(11);
-  doc.text('Prof Mahfoud Mustapha', pageWidth - margin, 14, { align: 'right' });
+  doc.text('Prof Mahfoud Mustapha', pageWidth - margin, headerEndY + 14, { align: 'right' });
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(10.5);
   doc.text(
     `${cleanPdfText(params.schoolName || 'École Primaire ROBOTIX')}  |  Classe : ${params.niveau}`,
     margin,
-    24
+    headerEndY + 24
   );
 
-  let y = 43;
+  let y = headerEndY + 43;
   doc.setTextColor(15, 23, 42);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(14);
@@ -413,6 +614,17 @@ export function downloadExercisePdf(params: {
     y += 6;
   });
 
+  return doc;
+}
+
+export async function downloadExercisePdf(params: {
+  schoolName: string;
+  lessonTitle: string;
+  niveau: NiveauClasse;
+  questions: ExerciseQuestion[];
+}): Promise<void> {
+  const logo = await loadSchoolLogoForPdf();
+  const doc = buildExercisePdfDoc(params, logo);
   const fileName = `ROBOTIX_Exercice_${params.niveau}_${params.lessonTitle
     .replace(/[^a-zA-Z0-9]+/g, '_')
     .slice(0, 32)}.pdf`;
