@@ -214,6 +214,7 @@ export function useRobotixData() {
             resumePDF_URL: String(data.resumePDF_URL ?? ''),
             resumeFileName: typeof data.resumeFileName === 'string' ? data.resumeFileName : '',
             resumeFileType: (data.resumeFileType as Lesson['resumeFileType']) ?? '',
+            recherche_URL: typeof data.recherche_URL === 'string' ? data.recherche_URL : '',
             statut: (data.statut as PublicationStatut) ?? 'brouillon',
             createdAt: String(data.createdAt ?? ''),
           };
@@ -583,6 +584,7 @@ export function useRobotixData() {
           resumePDF_URL: '',
           resumeFileName: '',
           resumeFileType: '',
+          recherche_URL: '',
           statut: 'brouillon',
           createdAt: new Date().toISOString(),
         });

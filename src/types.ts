@@ -66,6 +66,7 @@ export interface Lesson {
   resumePDF_URL: string;
   resumeFileName?: string;
   resumeFileType?: 'pdf' | 'image' | 'url' | '';
+  recherche_URL?: string;
   statut: PublicationStatut;
   createdAt?: string;
 }

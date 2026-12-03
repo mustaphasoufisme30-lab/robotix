@@ -26,9 +26,14 @@ import {
   normaliserCodeEcole,
   normaliserGroupe,
   normalizeQuestionPointsTo20,
+  PROF_RECHERCHE_TIP,
+  formatAnneePrimaire,
+  formatNiveauOptionLabel,
   parseGoogleGeminiHttpResponse,
+  resolveRechercheLink,
   validateProfCodeChange,
   validateProjectFileSize,
+  validateRechercheUrl,
   validateSb3File,
   verifyParentChildLink,
   verifySchoolCode,
@@ -929,4 +934,78 @@ test('parseGoogleGeminiHttpResponse formats Google errors and parses candidate J
     assert.equal(mapped[0].points, 20);
   }
 });
+
+test('validateRechercheUrl accepts all https:// links and rejects empty or non-https links', () => {
+  const validUrls = [
+    'https://drive.google.com/file/d/1AbCdEfGhIjK/view?usp=sharing',
+    'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+    'https://youtu.be/dQw4w9WgXcQ',
+    'https://fr.wikipedia.org/wiki/Robotique',
+    'https://www.exemple.com/recherche-souris',
+    'https://vimeo.com/123456789',
+    'https://www.dailymotion.com/video/x8abcde',
+  ];
+
+  for (const url of validUrls) {
+    const res = validateRechercheUrl(`  ${url}  `);
+    assert.equal(res.ok, true, `Should accept ${url}`);
+    if (res.ok) {
+      assert.equal(res.url, url);
+    }
+  }
+
+  for (const bad of ['', '   ', 'http://exemple.com', 'www.youtube.com', 'javascript:alert(1)', 'not a url']) {
+    const res = validateRechercheUrl(bad);
+    assert.equal(res.ok, false, `Should reject ${bad}`);
+  }
+});
+
+test('resolveRechercheLink detects Google Drive, YouTube, Vimeo, Dailymotion, and generic web sites accurately', () => {
+  const drive = resolveRechercheLink(
+    'https://drive.google.com/file/d/1XyZ_987-abcDEF/view?usp=sharing'
+  );
+  assert.equal(drive.kind, 'drive');
+  assert.equal(drive.embedUrl, 'https://drive.google.com/file/d/1XyZ_987-abcDEF/preview');
+
+  const ytWatch = resolveRechercheLink('https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42s');
+  assert.equal(ytWatch.kind, 'youtube');
+  assert.equal(ytWatch.embedUrl, 'https://www.youtube.com/embed/dQw4w9WgXcQ');
+
+  const ytShort = resolveRechercheLink('https://youtu.be/abc123XYZ_-?si=demo');
+  assert.equal(ytShort.kind, 'youtube');
+  assert.equal(ytShort.embedUrl, 'https://www.youtube.com/embed/abc123XYZ_-');
+
+  const ytShorts = resolveRechercheLink('https://www.youtube.com/shorts/shortId_999');
+  assert.equal(ytShorts.kind, 'youtube');
+  assert.equal(ytShorts.embedUrl, 'https://www.youtube.com/embed/shortId_999');
+
+  const vimeo = resolveRechercheLink('https://vimeo.com/987654321');
+  assert.equal(vimeo.kind, 'web');
+  assert.equal(vimeo.embedUrl, 'https://player.vimeo.com/video/987654321');
+  assert.equal(vimeo.originalUrl, 'https://vimeo.com/987654321');
+
+  const dm = resolveRechercheLink('https://www.dailymotion.com/video/x8abcde');
+  assert.equal(dm.kind, 'web');
+  assert.equal(dm.embedUrl, 'https://geo.dailymotion.com/player.html?video=x8abcde');
+
+  const wiki = resolveRechercheLink('https://fr.wikipedia.org/wiki/Souris_(informatique)');
+  assert.equal(wiki.kind, 'web');
+  assert.equal(wiki.embedUrl, 'https://fr.wikipedia.org/wiki/Souris_(informatique)');
+  assert.equal(wiki.originalUrl, 'https://fr.wikipedia.org/wiki/Souris_(informatique)');
+});
+
+test('formatAnneePrimaire and PROF_RECHERCHE_TIP match Moroccan primary year labels and exact tip copy', () => {
+  assert.equal(formatAnneePrimaire('CP'), '1ère année');
+  assert.equal(formatAnneePrimaire('CE1'), '2ème année');
+  assert.equal(formatAnneePrimaire('CE2'), '3ème année');
+  assert.equal(formatAnneePrimaire('CM1'), '4ème année');
+  assert.equal(formatAnneePrimaire('CM2'), '5ème année');
+  assert.equal(formatAnneePrimaire('6ème'), '6ème année');
+  assert.equal(formatNiveauOptionLabel('CE2'), '3ème année (CE2)');
+  assert.equal(
+    PROF_RECHERCHE_TIP,
+    "Astuce : Pour Google Drive, mets ta vidéo en 'Toute personne ayant le lien peut voir' sinon les élèves verront 'Demande d'accès'. Pour YouTube, mets ta vidéo en 'Non répertoriée' ou 'Publique'."
+  );
+});
+
 

@@ -1032,6 +1032,153 @@ export function mapGeminiQuestionsToExerciseQuestions(
   return normalizeQuestionPointsTo20(mapped);
 }
 
+export const ANNEE_PRIMAIRE_LABELS: Record<NiveauClasse, string> = {
+  CP: '1ère année',
+  CE1: '2ème année',
+  CE2: '3ème année',
+  CM1: '4ème année',
+  CM2: '5ème année',
+  '6ème': '6ème année',
+};
+
+export function formatAnneePrimaire(classe: NiveauClasse): string {
+  return ANNEE_PRIMAIRE_LABELS[classe] ?? classe;
+}
+
+export function formatNiveauOptionLabel(classe: NiveauClasse): string {
+  return `${formatAnneePrimaire(classe)} (${classe})`;
+}
+
+export type RechercheLinkKind = 'drive' | 'youtube' | 'web';
+
+export interface ResolvedRechercheLink {
+  kind: RechercheLinkKind;
+  originalUrl: string;
+  embedUrl: string;
+  providerLabel: string;
+}
+
+export const PROF_RECHERCHE_TIP =
+  "Astuce : Pour Google Drive, mets ta vidéo en 'Toute personne ayant le lien peut voir' sinon les élèves verront 'Demande d'accès'. Pour YouTube, mets ta vidéo en 'Non répertoriée' ou 'Publique'.";
+
+/**
+ * Seule validation autorisée pour les liens de recherche :
+ * le champ ne doit pas être vide et doit commencer par https://.
+ * Tous les types de sites (Drive, YouTube, Wikipedia, articles, Vimeo, etc.) sont acceptés.
+ */
+export function validateRechercheUrl(
+  rawUrl: string
+): { ok: true; url: string } | { ok: false; error: string } {
+  const trimmed = String(rawUrl ?? '').trim();
+  if (!trimmed) {
+    return { ok: false, error: 'Colle le lien de la recherche avant d’enregistrer.' };
+  }
+  if (!/^https:\/\//i.test(trimmed)) {
+    return { ok: false, error: 'Le lien doit commencer par https://' };
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' || !parsed.hostname) {
+      return { ok: false, error: 'Le lien doit commencer par https://' };
+    }
+  } catch {
+    return { ok: false, error: 'Entre un lien valide commençant par https://' };
+  }
+  return { ok: true, url: trimmed };
+}
+
+/**
+ * Détection automatique du type de lien pour l'affichage intelligent dans ROBOTIX :
+ * 1) Google Drive (/file/d/ID/...) -> https://drive.google.com/file/d/ID/preview
+ * 2) YouTube (youtube.com/watch?v=... ou youtu.be/...) -> https://www.youtube.com/embed/ID
+ * 3) Tout autre site web / plateforme vidéo -> iframe (avec embed Vimeo/Dailymotion si détecté) + bouton de secours
+ */
+export function resolveRechercheLink(rawUrl: string): ResolvedRechercheLink {
+  const cleanUrl = String(rawUrl ?? '').trim();
+
+  // 1. Google Drive : drive.google.com/file/d/ID/...
+  const driveMatch = cleanUrl.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/i);
+  if (driveMatch && driveMatch[1]) {
+    return {
+      kind: 'drive',
+      originalUrl: cleanUrl,
+      embedUrl: `https://drive.google.com/file/d/${driveMatch[1]}/preview`,
+      providerLabel: 'Google Drive',
+    };
+  }
+
+  // 2. YouTube : youtube.com/watch?v=ID, youtu.be/ID, youtube.com/shorts/ID, youtube.com/embed/ID
+  let youtubeId: string | null = null;
+  try {
+    const parsed = new URL(cleanUrl);
+    const host = parsed.hostname.toLowerCase();
+    if (host.includes('youtube.com')) {
+      const vParam = parsed.searchParams.get('v');
+      if (vParam && /^[a-zA-Z0-9_-]{6,}$/.test(vParam)) {
+        youtubeId = vParam;
+      } else {
+        const pathMatch = parsed.pathname.match(/^\/(?:embed|shorts|live)\/([a-zA-Z0-9_-]{6,})/i);
+        if (pathMatch && pathMatch[1]) {
+          youtubeId = pathMatch[1];
+        }
+      }
+    } else if (host === 'youtu.be' || host.endsWith('.youtu.be')) {
+      const shortMatch = parsed.pathname.match(/^\/([a-zA-Z0-9_-]{6,})/);
+      if (shortMatch && shortMatch[1]) {
+        youtubeId = shortMatch[1];
+      }
+    }
+  } catch {
+    // Fallback regex below
+  }
+
+  if (!youtubeId) {
+    const ytFallback = cleanUrl.match(
+      /(?:youtube\.com\/watch\?(?:[^#]*&)?v=|youtu\.be\/)([a-zA-Z0-9_-]{6,})/i
+    );
+    if (ytFallback && ytFallback[1]) {
+      youtubeId = ytFallback[1];
+    }
+  }
+
+  if (youtubeId) {
+    return {
+      kind: 'youtube',
+      originalUrl: cleanUrl,
+      embedUrl: `https://www.youtube.com/embed/${youtubeId}`,
+      providerLabel: 'YouTube',
+    };
+  }
+
+  // 3. Autres liens : Vimeo, Dailymotion ou tout autre site web / article / Wikipedia
+  const vimeoMatch = cleanUrl.match(/vimeo\.com\/(?:video\/)?(\d+)/i);
+  if (vimeoMatch && vimeoMatch[1]) {
+    return {
+      kind: 'web',
+      originalUrl: cleanUrl,
+      embedUrl: `https://player.vimeo.com/video/${vimeoMatch[1]}`,
+      providerLabel: 'Vimeo',
+    };
+  }
+
+  const dmMatch = cleanUrl.match(/(?:dailymotion\.com\/video\/|dai\.ly\/)([a-zA-Z0-9]+)/i);
+  if (dmMatch && dmMatch[1]) {
+    return {
+      kind: 'web',
+      originalUrl: cleanUrl,
+      embedUrl: `https://geo.dailymotion.com/player.html?video=${dmMatch[1]}`,
+      providerLabel: 'Dailymotion',
+    };
+  }
+
+  return {
+    kind: 'web',
+    originalUrl: cleanUrl,
+    embedUrl: cleanUrl,
+    providerLabel: 'Site web',
+  };
+}
+
 
 
 
