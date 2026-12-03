@@ -602,40 +602,41 @@ export function generateUid(prefix = 'id'): string {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
-/**
- * Extrait l'ID numérique d'un projet Scratch depuis un ID brut, un lien scratch.mit.edu ou turbowarp.org.
- */
-export function extractScratchProjectId(input: string): string | null {
-  const trimmed = (input ?? '').trim();
-  if (!trimmed) return null;
-  if (/^\d{4,15}$/.test(trimmed)) return trimmed;
-
-  const scratchMatch = trimmed.match(/scratch\.mit\.edu\/projects\/(\d+)/i);
-  if (scratchMatch?.[1]) return scratchMatch[1];
-
-  const turboMatch = trimmed.match(/turbowarp\.org\/(\d+)/i);
-  if (turboMatch?.[1]) return turboMatch[1];
-
-  const fallbackDigits = trimmed.match(/\/projects\/(\d+)/i);
-  if (fallbackDigits?.[1]) return fallbackDigits[1];
-
-  return null;
-}
-
 export const SCRATCH_EDITOR_EMBED_URL = 'https://sheeptester.github.io/scratch-gui/';
 
-export function buildTurboWarpEmbedUrl(input: string): string {
-  const id = extractScratchProjectId(input);
-  return id ? `https://turbowarp.org/${id}/embed` : SCRATCH_EDITOR_EMBED_URL;
+export const MAX_SB3_FILE_BYTES = 680 * 1024;
+
+/**
+ * Valide qu'un fichier envoyé par l'élève est bien un fichier .sb3 TurboWarp
+ * et qu'il respecte la taille maximale Firestore.
+ */
+export function validateSb3File(
+  fileName: string,
+  fileSizeBytes: number
+): { ok: true; fileName: string; sizeKb: number } | { ok: false; error: string } {
+  const cleanName = String(fileName ?? '').trim();
+  if (!cleanName || !cleanName.toLowerCase().endsWith('.sb3')) {
+    return { ok: false, error: 'Choisis un fichier .sb3 de TurboWarp' };
+  }
+  if (!Number.isFinite(fileSizeBytes) || fileSizeBytes <= 0) {
+    return { ok: false, error: 'Le fichier .sb3 sélectionné est vide.' };
+  }
+  const sizeKb = Math.max(1, Math.round(fileSizeBytes / 1024));
+  if (fileSizeBytes > MAX_SB3_FILE_BYTES) {
+    return {
+      ok: false,
+      error: `Ce fichier .sb3 pèse ${sizeKb} Ko (limite : 680 Ko). Essaie de réduire les images ou sons dans TurboWarp.`,
+    };
+  }
+  return { ok: true, fileName: cleanName, sizeKb };
 }
 
-export function normalizeScratchProjectUrl(input: string): string {
-  const trimmed = (input ?? '').trim();
-  if (!trimmed) return '';
-  const id = extractScratchProjectId(trimmed);
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  if (id) return `https://scratch.mit.edu/projects/${id}`;
-  return `https://${trimmed}`;
+/**
+ * Déduit un titre lisible depuis un nom de fichier .sb3 (ex : "mon-projet.sb3" -> "mon-projet").
+ */
+export function deriveProjectTitleFromSb3Filename(fileName: string): string {
+  const clean = String(fileName ?? '').trim().replace(/\.sb3$/i, '').trim();
+  return clean || 'Mon projet TurboWarp';
 }
 
 export function isScratchExerciseVisibleForStudent(

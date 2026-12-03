@@ -1,4 +1,4 @@
-import { ExternalLink, LogOut } from 'lucide-react';
+import { LogOut } from 'lucide-react';
 import type {
   Atelier,
   Lesson,
@@ -16,6 +16,7 @@ import {
   getParentScopedChildData,
   getRobotixLevel,
 } from '../utils/robotixLogic';
+import { triggerSb3Download } from '../utils/mediaAndPdf';
 
 interface ParentDashboardViewProps {
   parent: ParentAccount;
@@ -262,9 +263,11 @@ export function ParentDashboardView({
                   className="rounded-2xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3 bg-slate-50/60"
                 >
                   <div>
-                    <p className="font-bold text-slate-900">{proj.titre}</p>
+                    <p className="font-bold text-slate-900">
+                      {proj.fichier_nom || proj.titre}
+                    </p>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      Créé le {formatShortDate(proj.dateCreation)}
+                      Envoyé le {formatShortDate(proj.dateCreation)}
                       {proj.note ? ` · Note : ${proj.note}` : ''}
                     </p>
                     {proj.commentaireProf && (
@@ -284,15 +287,20 @@ export function ParentDashboardView({
                         🔁 À refaire
                       </span>
                     )}
-                    <a
-                      href={proj.lienProjet}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="px-3 py-1.5 rounded-lg bg-orange-50 hover:bg-orange-100 border border-orange-200 text-orange-700 text-xs font-bold inline-flex items-center gap-1"
-                    >
-                      <span>Voir sur Scratch</span>
-                      <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-                    </a>
+                    {proj.fichier_data && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          triggerSb3Download(
+                            proj.fichier_data!,
+                            proj.fichier_nom || `${proj.titre}.sb3`
+                          )
+                        }
+                        className="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 text-xs font-bold inline-flex items-center gap-1"
+                      >
+                        <span>📥 Télécharger .sb3</span>
+                      </button>
+                    )}
                   </div>
                 </div>
               ))}

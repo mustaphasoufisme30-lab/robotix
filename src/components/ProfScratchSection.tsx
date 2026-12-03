@@ -2,11 +2,9 @@ import { useState } from 'react';
 import {
   Plus,
   Trash2,
-  ExternalLink,
   CheckCircle2,
   RotateCcw,
   Eye,
-  X,
   Save,
 } from 'lucide-react';
 import type {
@@ -21,12 +19,11 @@ import type {
 import {
   CLASSES,
   TARGET_GROUPES,
-  buildTurboWarpEmbedUrl,
-  extractScratchProjectId,
   filterScratchProjectsForProf,
   formatShortDate,
   formatTargetGroupLabel,
 } from '../utils/robotixLogic';
+import { triggerSb3Download } from '../utils/mediaAndPdf';
 
 interface ProfScratchSectionProps {
   school: School | null;
@@ -81,7 +78,6 @@ export function ProfScratchSection({
   const [classe, setClasse] = useState<'' | NiveauClasse>('');
   const [groupe, setGroupe] = useState<TargetGroupe>('Tous');
   const [niveau, setNiveau] = useState<ScratchDifficulty>('Facile');
-  const [lienExempleScratch, setLienExempleScratch] = useState('');
   const [creating, setCreating] = useState(false);
   const [lastPublishedMeta, setLastPublishedMeta] = useState<{
     classe: NiveauClasse;
@@ -95,7 +91,6 @@ export function ProfScratchSection({
   const [draftComments, setDraftComments] = useState<Record<string, string>>({});
   const [savingReviewId, setSavingReviewId] = useState<string | null>(null);
   const [savedReviewId, setSavedReviewId] = useState<string | null>(null);
-  const [previewProject, setPreviewProject] = useState<ScratchProject | null>(null);
 
   const filteredProjects = filterScratchProjectsForProf(
     scratchProjects,
@@ -126,7 +121,7 @@ export function ProfScratchSection({
         classe: publishedClasse,
         groupe: publishedGroupe,
         codeEcole: effectiveSchoolCode,
-        lienExempleScratch: lienExempleScratch.trim(),
+        lienExempleScratch: '',
         niveau,
         nomProf: 'Prof. Mahfoud',
       });
@@ -135,7 +130,6 @@ export function ProfScratchSection({
       setClasse('');
       setGroupe('Tous');
       setNiveau('Facile');
-      setLienExempleScratch('');
       setLastPublishedMeta({
         classe: publishedClasse,
         groupe: publishedGroupe,
@@ -179,16 +173,13 @@ export function ProfScratchSection({
 
   return (
     <div className="space-y-6">
-      {/* 1. PROJETS SCRATCH ENVOYÉS PAR LES ÉLÈVES (FILTRÉS PAR CLASSE) */}
+      {/* 1. PROJETS REÇUS (.SB3 TURBOWARP UNIQUEMENT) */}
       <section className="bg-white rounded-3xl border border-slate-200 p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h2 className="font-display text-xl font-extrabold text-slate-900">
-              🐱 Projets Scratch des élèves ({filteredProjects.length})
+              🐱 Projets reçus ({filteredProjects.length})
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Clique sur un lien pour voir le projet de l&apos;élève, puis mets une note et un retour « Bravo » ou « À refaire ».
-            </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <label htmlFor="prof-scratch-proj-class" className="text-xs font-bold text-slate-600">
@@ -210,24 +201,30 @@ export function ProfScratchSection({
           </div>
         </div>
 
+        {/* Texte d'aide pour le prof en haut de page */}
+        <div className="rounded-2xl bg-blue-50 border border-blue-200 p-4 text-xs sm:text-sm font-semibold text-blue-900 leading-relaxed">
+          Pour ouvrir le projet d&apos;un élève : Télécharge son fichier .sb3, va sur turbowarp.org, clique sur Fichier &gt; Charger depuis votre ordinateur, et choisis le fichier.
+        </div>
+
         {filteredProjects.length === 0 ? (
           <div className="rounded-2xl bg-slate-50 border border-slate-200 p-8 text-center text-sm text-slate-500">
-            Aucun projet Scratch reçu pour cette classe pour le moment.
+            Aucun projet .sb3 reçu pour cette classe pour le moment.
           </div>
         ) : (
           <div className="space-y-4">
             {filteredProjects.map((proj) => {
               const currentNote = draftNotes[proj.id] ?? proj.note ?? '';
               const currentComment = draftComments[proj.id] ?? proj.commentaireProf ?? '';
-              const hasScratchId = Boolean(extractScratchProjectId(proj.lienProjet));
+              const fileName = proj.fichier_nom || `${proj.titre || 'projet'}.sb3`;
+              const hasSb3File = Boolean(proj.fichier_data);
 
               return (
                 <div
                   key={proj.id}
                   className="rounded-2xl border border-slate-200 bg-slate-50/50 p-4 sm:p-5 space-y-4"
                 >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="min-w-0">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="px-2.5 py-0.5 rounded-lg bg-orange-50 border border-orange-200 text-xs font-extrabold text-orange-700">
                           {proj.classe}
@@ -235,8 +232,18 @@ export function ProfScratchSection({
                         <span className="font-bold text-slate-900 text-sm">
                           {proj.elevePrenom} {proj.eleveNom ?? ''}
                         </span>
+                        <span className="text-slate-400" aria-hidden="true">
+                          —
+                        </span>
+                        <span className="font-mono text-xs sm:text-sm font-bold text-slate-800 break-all">
+                          {fileName}
+                          {proj.fichier_taille_ko ? ` (${proj.fichier_taille_ko} Ko)` : ''}
+                        </span>
+                        <span className="text-slate-400" aria-hidden="true">
+                          —
+                        </span>
                         <span className="text-xs text-slate-500">
-                          · {formatShortDate(proj.dateCreation)}
+                          {formatShortDate(proj.dateCreation)}
                         </span>
                         {proj.statutEvaluation === 'bravo' && (
                           <span className="px-2.5 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 text-xs font-extrabold">
@@ -249,34 +256,25 @@ export function ProfScratchSection({
                           </span>
                         )}
                       </div>
-                      <h3 className="font-display text-lg font-extrabold text-slate-900 mt-1">
-                        {proj.titre}
-                      </h3>
-                      <a
-                        href={proj.lienProjet}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="mt-1 inline-flex items-center gap-1.5 text-xs font-bold text-blue-600 hover:underline break-all"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                        <span>{proj.lienProjet}</span>
-                      </a>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      {hasScratchId && (
+                      {hasSb3File ? (
                         <button
                           type="button"
-                          onClick={() => setPreviewProject(proj)}
-                          className="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-bold inline-flex items-center gap-1.5"
+                          onClick={() => triggerSb3Download(proj.fichier_data!, fileName)}
+                          className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-xs transition-colors"
                         >
-                          <Eye className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Voir dans TurboWarp</span>
+                          <span>📥 Télécharger le fichier .sb3</span>
                         </button>
+                      ) : (
+                        <span className="px-3 py-1.5 rounded-xl bg-slate-100 border border-slate-200 text-slate-500 text-xs font-semibold">
+                          Fichier .sb3 non joint
+                        </span>
                       )}
                       <button
                         type="button"
-                        aria-label={`Supprimer le projet ${proj.titre}`}
+                        aria-label={`Supprimer le projet ${fileName}`}
                         onClick={() => onDeleteScratchProject(proj.id)}
                         className="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200"
                       >
@@ -375,7 +373,7 @@ export function ProfScratchSection({
               🧩 Publier un projet Scratch
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Choisis la Classe, le Groupe et colle le lien ou l&apos;ID du projet exemple Scratch à reproduire.
+              Choisis la Classe, le Groupe et rédige la consigne du projet TurboWarp à réaliser par tes élèves.
             </p>
           </div>
           {onPreviewAsStudent && (
@@ -495,7 +493,7 @@ export function ProfScratchSection({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          <div className="space-y-3.5">
             <div>
               <label htmlFor="prof-scratch-consigne" className="block text-xs font-bold text-slate-700 mb-1">
                 Consigne détaillée *
@@ -511,30 +509,14 @@ export function ProfScratchSection({
               />
             </div>
 
-            <div className="flex flex-col justify-between gap-3">
-              <div>
-                <label htmlFor="prof-scratch-lien" className="block text-xs font-bold text-slate-700 mb-1">
-                  Lien ou ID du projet exemple Scratch
-                </label>
-                <input
-                  id="prof-scratch-lien"
-                  type="text"
-                  value={lienExempleScratch}
-                  onChange={(e) => setLienExempleScratch(e.target.value)}
-                  placeholder="Ex : https://scratch.mit.edu/projects/10128407 ou 10128407"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white text-sm"
-                />
-                <p className="text-[11px] text-slate-500 mt-1">
-                  Les élèves verront le projet chargé automatiquement via TurboWarp.
-                </p>
-              </div>
+            <div className="flex justify-end">
               <button
                 type="submit"
                 disabled={creating}
-                className="self-end px-5 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white text-sm font-bold inline-flex items-center gap-2 shadow-sm"
+                className="px-5 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white text-sm font-bold inline-flex items-center gap-2 shadow-sm"
               >
                 <Plus className="w-4 h-4" aria-hidden="true" />
-                <span>{creating ? 'Création…' : "Créer l'Exercice Scratch"}</span>
+                <span>{creating ? 'Création…' : "Créer l'Exercice"}</span>
               </button>
             </div>
           </div>
@@ -592,9 +574,6 @@ export function ProfScratchSection({
                     <p className="text-xs text-slate-600 mt-1 line-clamp-2">{ex.consigne}</p>
                     <p className="text-[11px] font-mono text-slate-500 mt-1">
                       CodeÉcole : {ex.codeEcole || school?.codeEcole || '—'}
-                      {ex.lienExempleScratch
-                        ? ` · ID exemple : ${extractScratchProjectId(ex.lienExempleScratch) ?? ex.lienExempleScratch}`
-                        : ''}
                     </p>
                     {onPreviewAsStudent && (
                       <button
@@ -621,52 +600,6 @@ export function ProfScratchSection({
           )}
         </div>
       </section>
-
-      {/* MODAL APERÇU PROJET ÉLÈVE DANS TURBOWARP */}
-      {previewProject && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="preview-scratch-title"
-          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
-        >
-          <div className="bg-white rounded-3xl border border-slate-200 max-w-4xl w-full p-5 sm:p-6 space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <h3
-                  id="preview-scratch-title"
-                  className="font-display text-lg font-extrabold text-slate-900"
-                >
-                  🐱 {previewProject.titre} — {previewProject.elevePrenom} ({previewProject.classe})
-                </h3>
-                <a
-                  href={previewProject.lienProjet}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-xs font-bold text-blue-600 hover:underline inline-flex items-center gap-1 mt-0.5"
-                >
-                  <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                  <span>Ouvrir sur Scratch</span>
-                </a>
-              </div>
-              <button
-                type="button"
-                aria-label="Fermer l'aperçu"
-                onClick={() => setPreviewProject(null)}
-                className="p-2 rounded-xl hover:bg-slate-100 text-slate-500"
-              >
-                <X className="w-5 h-5" aria-hidden="true" />
-              </button>
-            </div>
-            <iframe
-              src={buildTurboWarpEmbedUrl(previewProject.lienProjet)}
-              title={`Aperçu projet ${previewProject.titre}`}
-              allow="fullscreen; microphone; camera; gamepad"
-              className="w-full h-[460px] sm:h-[540px] rounded-2xl border border-slate-200 bg-slate-50"
-            />
-          </div>
-        </div>
-      )}
     </div>
   );
 }

@@ -35,10 +35,8 @@ import type {
   TargetGroupe,
 } from '../types';
 import {
-  extractScratchProjectId,
   generateStudentCode,
   mergeStudentBadges,
-  normalizeScratchProjectUrl,
   normalizeTargetGroup,
 } from '../utils/robotixLogic';
 
@@ -367,7 +365,11 @@ export function useRobotixData() {
             groupe: (data.groupe as GroupeClasse | undefined) ?? undefined,
             codeEcole: String(data.codeEcole ?? ''),
             titre: String(data.titre ?? ''),
-            lienProjet: String(data.lienProjet ?? ''),
+            fichier_nom: typeof data.fichier_nom === 'string' ? data.fichier_nom : '',
+            fichier_data: typeof data.fichier_data === 'string' ? data.fichier_data : '',
+            fichier_taille_ko:
+              typeof data.fichier_taille_ko === 'number' ? data.fichier_taille_ko : undefined,
+            lienProjet: typeof data.lienProjet === 'string' ? data.lienProjet : '',
             dateCreation: String(data.dateCreation ?? ''),
             exerciceId: typeof data.exerciceId === 'string' ? data.exerciceId : undefined,
             note: typeof data.note === 'string' ? data.note : '',
@@ -850,14 +852,13 @@ export function useRobotixData() {
       nomProf?: string;
     }) => {
       try {
-        const cleanId = extractScratchProjectId(payload.lienExempleScratch);
         await addDoc(collection(db, 'exercices_scratch'), {
           titre: payload.titre.trim(),
           consigne: payload.consigne.trim(),
           classe: payload.classe,
           groupe: normalizeTargetGroup(payload.groupe),
           codeEcole: payload.codeEcole.trim().toUpperCase(),
-          lienExempleScratch: cleanId ?? payload.lienExempleScratch.trim(),
+          lienExempleScratch: '',
           niveau: payload.niveau,
           nomProf: payload.nomProf?.trim() || 'Prof. Mahfoud',
           createdAt: new Date().toISOString(),
@@ -884,11 +885,12 @@ export function useRobotixData() {
       student: Student;
       codeEcole: string;
       titre: string;
-      lienProjet: string;
+      fichier_nom: string;
+      fichier_data: string;
+      fichier_taille_ko: number;
       exerciceId?: string;
     }) => {
       try {
-        const normalizedUrl = normalizeScratchProjectUrl(payload.lienProjet);
         await addDoc(collection(db, 'projets_scratch'), {
           eleveId: payload.student.id,
           elevePrenom: payload.student.prenom,
@@ -897,7 +899,9 @@ export function useRobotixData() {
           groupe: payload.student.groupe,
           codeEcole: (payload.student.codeEcole || payload.codeEcole || '').trim().toUpperCase(),
           titre: payload.titre.trim(),
-          lienProjet: normalizedUrl,
+          fichier_nom: payload.fichier_nom.trim(),
+          fichier_data: payload.fichier_data,
+          fichier_taille_ko: payload.fichier_taille_ko,
           dateCreation: new Date().toISOString(),
           exerciceId: payload.exerciceId ?? '',
           note: '',

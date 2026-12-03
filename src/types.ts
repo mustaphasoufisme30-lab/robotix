@@ -154,7 +154,10 @@ export interface ScratchProject {
   groupe?: GroupeClasse;
   codeEcole: string;
   titre: string;
-  lienProjet: string;
+  fichier_nom?: string;
+  fichier_data?: string;
+  fichier_taille_ko?: number;
+  lienProjet?: string;
   dateCreation: string;
   exerciceId?: string;
   note?: string;

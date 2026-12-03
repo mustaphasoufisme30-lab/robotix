@@ -6,10 +6,9 @@ import {
   buildParentShareMessage,
   buildParentWhatsAppProfMessage,
   buildParentWhatsAppProfUrl,
-  buildTurboWarpEmbedUrl,
   computeDashboardStats,
+  deriveProjectTitleFromSb3Filename,
   evaluateQuiz,
-  extractScratchProjectId,
   filterLessonsForStudent,
   filterResultsForProf,
   filterScratchExercisesForStudent,
@@ -27,11 +26,10 @@ import {
   normaliserCodeEcole,
   normaliserGroupe,
   normalizeQuestionPointsTo20,
-  normalizeScratchProjectUrl,
   parseGoogleGeminiHttpResponse,
-  SCRATCH_EDITOR_EMBED_URL,
   validateProfCodeChange,
   validateProjectFileSize,
+  validateSb3File,
   verifyParentChildLink,
   verifySchoolCode,
 } from './robotixLogic';
@@ -462,22 +460,37 @@ test('validateProjectFileSize enforces Firestore document size limits with and w
   assert.ok(tooBigWithoutPhoto.error?.includes('650 Ko'));
 });
 
-test('extractScratchProjectId and buildTurboWarpEmbedUrl parse raw IDs, Scratch URLs, and TurboWarp URLs', () => {
-  assert.equal(extractScratchProjectId('12345678'), '12345678');
-  assert.equal(extractScratchProjectId('https://scratch.mit.edu/projects/123456/'), '123456');
-  assert.equal(extractScratchProjectId('scratch.mit.edu/projects/987654321/editor'), '987654321');
-  assert.equal(extractScratchProjectId('https://turbowarp.org/55544433/embed'), '55544433');
-  assert.equal(extractScratchProjectId('not-a-project'), null);
+test('validateSb3File accepts only .sb3 TurboWarp files within size limit and derives clean titles', () => {
+  const valid = validateSb3File('mon-projet.sb3', 42 * 1024);
+  assert.equal(valid.ok, true);
+  if (valid.ok) {
+    assert.equal(valid.fileName, 'mon-projet.sb3');
+    assert.equal(valid.sizeKb, 42);
+  }
 
-  assert.equal(
-    buildTurboWarpEmbedUrl('https://scratch.mit.edu/projects/123456'),
-    'https://turbowarp.org/123456/embed'
-  );
-  assert.equal(buildTurboWarpEmbedUrl(''), SCRATCH_EDITOR_EMBED_URL);
-  assert.equal(
-    normalizeScratchProjectUrl('123456'),
-    'https://scratch.mit.edu/projects/123456'
-  );
+  const upper = validateSb3File('Robot_Jeu.SB3', 1024);
+  assert.equal(upper.ok, true);
+
+  for (const badName of ['photo.png', 'devoir.pdf', 'notes.txt', 'projet.sb2', '']) {
+    const res = validateSb3File(badName, 1024);
+    assert.equal(res.ok, false);
+    if (!res.ok) {
+      assert.equal(res.error, 'Choisis un fichier .sb3 de TurboWarp');
+    }
+  }
+
+  const empty = validateSb3File('vide.sb3', 0);
+  assert.equal(empty.ok, false);
+
+  const tooBig = validateSb3File('lourd.sb3', 750 * 1024);
+  assert.equal(tooBig.ok, false);
+  if (!tooBig.ok) {
+    assert.ok(tooBig.error.includes('680 Ko'));
+  }
+
+  assert.equal(deriveProjectTitleFromSb3Filename('mon-projet.sb3'), 'mon-projet');
+  assert.equal(deriveProjectTitleFromSb3Filename('CHAT_SAUTEUR.SB3'), 'CHAT_SAUTEUR');
+  assert.equal(deriveProjectTitleFromSb3Filename(''), 'Mon projet TurboWarp');
 });
 
 test('filterScratchExercisesForStudent and filterScratchProjectsForProf isolate by school, class, and group', () => {
@@ -502,7 +515,7 @@ test('filterScratchExercisesForStudent and filterScratchProjectsForProf isolate 
       classe: 'CE2',
       groupe: 'A',
       codeEcole: 'ROBOTIX_2026',
-      lienExempleScratch: '123456',
+      lienExempleScratch: '',
       niveau: 'Facile',
     },
     {
@@ -512,7 +525,7 @@ test('filterScratchExercisesForStudent and filterScratchProjectsForProf isolate 
       classe: 'CE2',
       groupe: 'Tous',
       codeEcole: 'ROBOTIX_2026',
-      lienExempleScratch: '654321',
+      lienExempleScratch: '',
       niveau: 'Moyen',
     },
     {
@@ -522,7 +535,7 @@ test('filterScratchExercisesForStudent and filterScratchProjectsForProf isolate 
       classe: 'CE2',
       groupe: 'B',
       codeEcole: 'ROBOTIX_2026',
-      lienExempleScratch: '111222',
+      lienExempleScratch: '',
       niveau: 'Moyen',
     },
     {
@@ -532,7 +545,7 @@ test('filterScratchExercisesForStudent and filterScratchProjectsForProf isolate 
       classe: 'CM1',
       groupe: 'Tous',
       codeEcole: 'ROBOTIX_2026',
-      lienExempleScratch: '999888',
+      lienExempleScratch: '',
       niveau: 'Difficile',
     },
   ];
@@ -549,8 +562,9 @@ test('filterScratchExercisesForStudent and filterScratchProjectsForProf isolate 
       elevePrenom: 'Youssef',
       classe: 'CE2',
       codeEcole: 'ROBOTIX_2026',
-      titre: 'Mon chat qui danse',
-      lienProjet: 'https://scratch.mit.edu/projects/123456',
+      titre: 'mon-chat-qui-danse',
+      fichier_nom: 'mon-chat-qui-danse.sb3',
+      fichier_data: 'data:application/octet-stream;base64,UEsDBBQ=',
       dateCreation: '2026-12-01',
     },
     {
@@ -559,8 +573,9 @@ test('filterScratchExercisesForStudent and filterScratchProjectsForProf isolate 
       elevePrenom: 'Driss',
       classe: 'CP',
       codeEcole: 'ROBOTIX_2026',
-      titre: 'Mon jeu CP',
-      lienProjet: 'https://scratch.mit.edu/projects/222333',
+      titre: 'mon-jeu-cp',
+      fichier_nom: 'mon-jeu-cp.sb3',
+      fichier_data: 'data:application/octet-stream;base64,UEsDBBQ=',
       dateCreation: '2026-12-01',
     },
     {
@@ -569,8 +584,9 @@ test('filterScratchExercisesForStudent and filterScratchProjectsForProf isolate 
       elevePrenom: 'Sami',
       classe: 'CE2',
       codeEcole: 'AUTRE_ECOLE',
-      titre: 'Autre école',
-      lienProjet: 'https://scratch.mit.edu/projects/444555',
+      titre: 'autre-ecole',
+      fichier_nom: 'autre-ecole.sb3',
+      fichier_data: 'data:application/octet-stream;base64,UEsDBBQ=',
       dateCreation: '2026-12-01',
     },
   ];
@@ -734,8 +750,9 @@ test('verifyParentChildLink validates codeEcole + codeEleve and isolates only th
         elevePrenom: 'Youssef',
         classe: '6ème',
         codeEcole: 'ROBOTIX-FEZ-2026',
-        titre: 'Robot Youssef',
-        lienProjet: 'https://scratch.mit.edu/projects/123456',
+        titre: 'robot-youssef',
+        fichier_nom: 'robot-youssef.sb3',
+        fichier_data: 'data:application/octet-stream;base64,UEsDBBQ=',
         dateCreation: '2026-12-01',
       },
       {
@@ -744,8 +761,9 @@ test('verifyParentChildLink validates codeEcole + codeEleve and isolates only th
         elevePrenom: 'Salma',
         classe: 'CE2',
         codeEcole: 'ROBOTIX-FEZ-2026',
-        titre: 'Robot Salma',
-        lienProjet: 'https://scratch.mit.edu/projects/654321',
+        titre: 'robot-salma',
+        fichier_nom: 'robot-salma.sb3',
+        fichier_data: 'data:application/octet-stream;base64,UEsDBBQ=',
         dateCreation: '2026-12-01',
       },
     ],
@@ -805,7 +823,7 @@ test('normaliserClasse, normaliserCodeEcole, and filterScratchExercisesForStuden
       classe: '6eme' as unknown as ScratchExercise['classe'],
       groupe: 'Tous',
       codeEcole: 'ROBOTIX_2026',
-      lienExempleScratch: '123456',
+      lienExempleScratch: '',
       niveau: 'Facile',
       nomProf: 'Prof. Mahfoud',
     },

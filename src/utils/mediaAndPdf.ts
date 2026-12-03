@@ -1,6 +1,6 @@
 import { jsPDF } from 'jspdf';
 import type { ExerciseQuestion, NiveauClasse, Student } from '../types';
-import { isAnswerCorrect, validateProjectFileSize } from './robotixLogic';
+import { isAnswerCorrect, validateProjectFileSize, validateSb3File } from './robotixLogic';
 
 /**
  * Compresse une image côté navigateur en base64 JPEG (adapté à la limite 1 Mo de Firestore, sans Firebase Storage).
@@ -108,6 +108,73 @@ export function readProjectFileAsDataUrl(
     };
     reader.readAsDataURL(file);
   });
+}
+
+/**
+ * Lit un fichier .sb3 TurboWarp en Data URL base64 pour envoi direct dans Firestore.
+ */
+export function readSb3FileAsDataUrl(
+  file: File
+): Promise<{ dataUrl: string; fileName: string; sizeKb: number }> {
+  return new Promise((resolve, reject) => {
+    const check = validateSb3File(file.name, file.size);
+    if (!check.ok) {
+      reject(new Error(check.error));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Impossible de lire le fichier .sb3 sélectionné.'));
+    reader.onload = () => {
+      resolve({
+        dataUrl: String(reader.result),
+        fileName: check.fileName,
+        sizeKb: check.sizeKb,
+      });
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+/**
+ * Déclenche le téléchargement exact du fichier .sb3 envoyé par un élève (mobile & ordinateur).
+ */
+export function triggerSb3Download(fichierDataUrl: string, fichierNom: string): void {
+  if (typeof document === 'undefined' || !fichierDataUrl) return;
+  const trimmedName = (fichierNom || 'projet-turbowarp.sb3').trim();
+  const safeFileName = trimmedName.toLowerCase().endsWith('.sb3')
+    ? trimmedName
+    : `${trimmedName}.sb3`;
+
+  try {
+    const commaIdx = fichierDataUrl.indexOf(',');
+    if (fichierDataUrl.startsWith('data:') && commaIdx !== -1) {
+      const base64 = fichierDataUrl.slice(commaIdx + 1);
+      const binary = atob(base64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      const blob = new Blob([bytes], { type: 'application/octet-stream' });
+      const objectUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = objectUrl;
+      a.download = safeFileName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 4000);
+      return;
+    }
+  } catch {
+    // fallback direct href below
+  }
+
+  const a = document.createElement('a');
+  a.href = fichierDataUrl;
+  a.download = safeFileName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
 }
 
 /**
