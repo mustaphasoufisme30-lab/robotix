@@ -4,6 +4,8 @@ import {
   AVATARS,
   buildGeminiQuizPrompt,
   buildParentShareMessage,
+  buildParentWhatsAppProfMessage,
+  buildParentWhatsAppProfUrl,
   buildTurboWarpEmbedUrl,
   computeDashboardStats,
   evaluateQuiz,
@@ -635,6 +637,26 @@ test('buildParentShareMessage formats exact parent share message', () => {
   assert.equal(
     buildParentShareMessage('Youssef', 'YOUSSEF-6EME-4821'),
     "Bonjour, voici le code secret de Youssef : YOUSSEF-6EME-4821. Entrez-le dans l'Espace Parent."
+  );
+});
+
+test('buildParentWhatsAppProfMessage and buildParentWhatsAppProfUrl build dynamic WhatsApp link with encodeURIComponent', () => {
+  const driss = { prenom: 'Driss', nom: 'Naji', classe: 'CP' as const };
+  const expectedMsg =
+    "Bonjour, je suis le parent de Driss Naji (CP). J'ai une question sur son suivi sur ROBOTIX.";
+  assert.equal(buildParentWhatsAppProfMessage(driss), expectedMsg);
+  assert.equal(
+    buildParentWhatsAppProfUrl(driss),
+    `https://wa.me/212635230749?text=${encodeURIComponent(expectedMsg)}`
+  );
+
+  const youssef = { prenom: 'Youssef', nom: 'El Amrani', classe: '6ème' as const };
+  const expectedYoussefMsg =
+    "Bonjour, je suis le parent de Youssef El Amrani (6ème). J'ai une question sur son suivi sur ROBOTIX.";
+  assert.equal(buildParentWhatsAppProfMessage(youssef), expectedYoussefMsg);
+  assert.equal(
+    buildParentWhatsAppProfUrl(youssef),
+    `https://wa.me/212635230749?text=${encodeURIComponent(expectedYoussefMsg)}`
   );
 });
 

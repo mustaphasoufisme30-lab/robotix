@@ -10,6 +10,7 @@ import type {
 } from '../types';
 import {
   BADGE_CATALOG,
+  buildParentWhatsAppProfUrl,
   formatShortDate,
   getAvatarEmoji,
   getParentScopedChildData,
@@ -185,6 +186,17 @@ export function ParentDashboardView({
             </div>
           </div>
         </section>
+
+        {/* Bouton Contacter le Prof sur WhatsApp */}
+        <a
+          href={buildParentWhatsAppProfUrl(child)}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="w-full flex items-center justify-center gap-2 bg-[#25D366] hover:bg-[#1ebe5d] hover:shadow-md active:scale-[0.99] text-white font-bold text-center rounded-[12px] p-[12px] transition-all"
+        >
+          <span aria-hidden="true">💬</span>
+          <span>Contacter le Prof sur WhatsApp</span>
+        </a>
 
         {/* Résultats des Exercices & Évaluations */}
         <section className="bg-white rounded-3xl border border-slate-200 p-6 space-y-4">

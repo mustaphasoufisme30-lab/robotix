@@ -757,6 +757,24 @@ export function buildParentShareMessage(prenom: string, codeEleve: string): stri
   return `Bonjour, voici le code secret de ${cleanPrenom} : ${cleanCode}. Entrez-le dans l'Espace Parent.`;
 }
 
+export const PROF_WHATSAPP_NUMBER = '212635230749';
+
+export function buildParentWhatsAppProfMessage(
+  child: Pick<Student, 'prenom' | 'nom' | 'classe'>
+): string {
+  const fullName = `${child.prenom ?? ''} ${child.nom ?? ''}`.replace(/\s+/g, ' ').trim() || 'mon enfant';
+  const cleanClasse = String(child.classe ?? '').trim();
+  const childLabel = cleanClasse ? `${fullName} (${cleanClasse})` : fullName;
+  return `Bonjour, je suis le parent de ${childLabel}. J'ai une question sur son suivi sur ROBOTIX.`;
+}
+
+export function buildParentWhatsAppProfUrl(
+  child: Pick<Student, 'prenom' | 'nom' | 'classe'>
+): string {
+  const message = buildParentWhatsAppProfMessage(child);
+  return `https://wa.me/${PROF_WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;
+}
+
 export function verifyParentChildLink(params: {
   codeEcoleInput: string;
   codeEleveInput: string;
