@@ -132,3 +132,9 @@ export function saveParentId(parentId: string): void {
 export function clearParentSession(): void {
   clearCookie(PARENT_COOKIE);
 }
+export async function signInProfWithGoogle() {
+  const { signInWithPopup } = await import('firebase/auth');
+  const result = await signInWithPopup(auth, googleProvider);
+  return result.user;
+}
+
