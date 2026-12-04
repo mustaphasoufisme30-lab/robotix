@@ -9,6 +9,7 @@ import {
   savePendingRequestId,
   saveStudentId,
 } from './firebase';
+import { signInProfWithGoogle } from './firebase';
 import { useRobotixData } from './hooks/useRobotixData';
 import type { ActiveTab, Lesson, NiveauClasse } from './types';
 import { filterScratchExercisesForStudent } from './utils/robotixLogic';
