@@ -108,13 +108,23 @@ export default function App() {
     });
   }, [activeStudent, data.students, data.ensureStudentCode]);
 
-  const handleOpenModeProf = () => {
-    if (isProfMode) {
-      setActiveTab('prof');
-    } else {
-      setShowPinModal(true);
-    }
-  };
+  const handleOpenModeProf = async () => {
+  if (isProfMode) {
+    setActiveTab('prof');
+    return;
+  }
+  try {
+    const user = await signInProfWithGoogle();
+    console.log('Prof connecté avec Google :', user.email);
+    setIsProfMode(true);
+    setShowPinModal(false);
+    setShowParentModal(false);
+    setActiveTab('prof');
+  } catch (e) {
+    console.error(e);
+    alert('Connexion Google annulée ou échouée. Réessaie.');
+  }
+};
 
   const handleUnlockProf = () => {
     setIsProfMode(true);
