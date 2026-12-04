@@ -1,5 +1,7 @@
 import { Lock, LogOut, ShieldCheck } from 'lucide-react';
 import type { ActiveTab, Student } from '../types';
+import { useLanguage } from '../context/LanguageContext';
+import { LanguageSwitcher } from './LanguageSwitcher';
 
 interface TopNavProps {
   activeTab: ActiveTab;
@@ -11,14 +13,6 @@ interface TopNavProps {
   scratchCount?: number;
   onClickModeProf: () => void;
 }
-
-const NAV_ITEMS: { id: Exclude<ActiveTab, 'prof'>; label: string; mobileLabel?: string; emoji?: string; isScratch?: boolean }[] = [
-  { id: 'accueil', label: 'Accueil', emoji: '🏠' },
-  { id: 'lecons', label: 'Leçons', emoji: '📚' },
-  { id: 'scratch', label: 'Studio Scratch', mobileLabel: 'Scratch', isScratch: true },
-  { id: 'ateliers', label: 'Ateliers', emoji: '🔧' },
-  { id: 'profil', label: 'Mon Profil', mobileLabel: 'Profil', emoji: '🏅' },
-];
 
 function OrangeScratchCatIcon() {
   return (
@@ -44,25 +38,42 @@ export function TopNav({
   scratchCount = 0,
   onClickModeProf,
 }: TopNavProps) {
+  const { t } = useLanguage();
+
+  const navItems: {
+    id: Exclude<ActiveTab, 'prof'>;
+    label: string;
+    mobileLabel?: string;
+    emoji?: string;
+    isScratch?: boolean;
+  }[] = [
+    { id: 'accueil', label: t.navAccueil, emoji: '🏠' },
+    { id: 'lecons', label: t.navLecons, emoji: '📚' },
+    { id: 'scratch', label: t.navScratch, mobileLabel: t.navScratchMobile, isScratch: true },
+    { id: 'ateliers', label: t.navAteliers, emoji: '🔧' },
+    { id: 'profil', label: t.navProfil, mobileLabel: t.navProfilMobile, emoji: '🏅' },
+  ];
+
   return (
     <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200">
-      <div className="max-w-6xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
-        {/* Zone 1: Brand wordmark single-line */}
+      <div className="max-w-6xl mx-auto px-2.5 sm:px-6 h-16 flex items-center justify-between gap-1.5 sm:gap-3">
+        {/* Zone 1: Brand wordmark ALWAYS ROBOTIX in Latin */}
         <button
           type="button"
           onClick={() => onSelectTab('accueil')}
-          className="font-display text-lg sm:text-xl font-extrabold tracking-tight text-blue-600 hover:text-blue-700 transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 sm:gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg px-1"
+          className="text-base sm:text-xl font-extrabold tracking-tight text-blue-600 hover:text-blue-700 transition-colors whitespace-nowrap shrink-0 flex items-center gap-1 sm:gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg px-1"
+          dir="ltr"
         >
           <span aria-hidden="true">🤖</span>
-          <span>ROBOTIX</span>
+          <span className="robotix-logo-brand">ROBOTIX</span>
         </button>
 
         {/* Zone 2: 5 primary navigation tabs */}
         <nav
           aria-label="Navigation principale"
-          className="hidden lg:flex items-center gap-3 xl:gap-5"
+          className="hidden lg:flex items-center gap-2 xl:gap-4"
         >
-          {NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const isActive = activeTab === item.id;
             return (
               <button
@@ -87,7 +98,7 @@ export function TopNav({
                 )}
                 <span>{item.label}</span>
                 {item.isScratch && scratchCount > 0 && (
-                  <span className="ml-0.5 px-1.5 py-0.5 rounded-md bg-orange-500 text-white font-mono text-[10px] font-extrabold leading-none">
+                  <span className="ms-0.5 px-1.5 py-0.5 rounded-md bg-orange-500 text-white font-mono text-[10px] font-extrabold leading-none">
                     {scratchCount}
                   </span>
                 )}
@@ -103,36 +114,41 @@ export function TopNav({
           })}
         </nav>
 
-        {/* Zone 3: Student Logout + Discreet Mode Prof action */}
-        <div className="flex items-center gap-2 shrink-0">
+        {/* Zone 3: Language Switcher + Student Logout + Mode Prof */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <LanguageSwitcher compact />
           {student && onLogoutStudent && (
             <button
               type="button"
               onClick={onLogoutStudent}
-              title={`Déconnecter ${student.prenom} ${student.nom}`}
-              className="px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 border border-rose-200 bg-rose-50/90 text-rose-700 hover:bg-rose-100 hover:border-rose-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+              aria-label={t.logout}
+              title={`${t.logout} (${student.prenom} ${student.nom})`}
+              className="px-2 sm:px-3 py-1.5 sm:py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 border border-rose-200 bg-rose-50/90 text-rose-700 hover:bg-rose-100 hover:border-rose-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
             >
               <LogOut className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>Déconnexion</span>
+              <span className="hidden sm:inline">{t.logout}</span>
             </button>
           )}
           <button
             type="button"
             onClick={onClickModeProf}
-            className={`px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+            aria-label={isProfMode ? t.espaceProf : t.modeProf}
+            className={`px-2 sm:px-3 py-1.5 sm:py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
               isProfMode
                 ? 'bg-amber-500 text-slate-950 hover:bg-amber-400'
                 : 'text-slate-500 hover:text-slate-800 hover:bg-slate-100 border border-slate-200'
             }`}
           >
             {isProfMode ? (
-              <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             ) : (
-              <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+              <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             )}
-            <span>{isProfMode ? 'Espace Prof' : 'Mode Prof'}</span>
+            <span className="hidden sm:inline">
+              {isProfMode ? t.espaceProf : t.modeProf}
+            </span>
             {isProfMode && pendingCount > 0 && (
-              <span className="ml-0.5 font-mono text-[11px] font-bold">({pendingCount})</span>
+              <span className="font-mono text-[11px] font-bold">({pendingCount})</span>
             )}
           </button>
         </div>
@@ -143,7 +159,7 @@ export function TopNav({
         aria-label="Navigation mobile"
         className="lg:hidden border-t border-slate-100 bg-white px-1.5 py-1.5 grid grid-cols-5 gap-1"
       >
-        {NAV_ITEMS.map((item) => {
+        {navItems.map((item) => {
           const isActive = activeTab === item.id;
           return (
             <button
@@ -169,7 +185,7 @@ export function TopNav({
               <span className="truncate max-w-full">{item.mobileLabel ?? item.label}</span>
               {item.isScratch && scratchCount > 0 && (
                 <span
-                  className={`absolute top-0.5 right-1 px-1 rounded font-mono text-[9px] font-extrabold leading-tight ${
+                  className={`absolute top-0.5 end-1 px-1 rounded font-mono text-[9px] font-extrabold leading-tight ${
                     isActive ? 'bg-white text-orange-600' : 'bg-orange-500 text-white'
                   }`}
                 >

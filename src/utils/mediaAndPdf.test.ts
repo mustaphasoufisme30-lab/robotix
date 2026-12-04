@@ -354,4 +354,55 @@ test('downloadResumePdf rejects with "Photo non chargée, réessayez" and never 
   );
 });
 
+test('buildResumePdfDoc supports EN and AR (with canvas-rendered Arabic pages) while keeping mouse.jpg and Prof MAHFOUD Mustapha footer', () => {
+  const logoFilePath = path.resolve(process.cwd(), 'public/logo-ecole.png');
+  const rawBase64 = fs.readFileSync(logoFilePath).toString('base64');
+  const samplePhoto: PdfResumeImageAsset = {
+    dataUrl: `data:image/jpeg;base64,${rawBase64}`,
+    name: 'mouse.jpg',
+    naturalWidth: 800,
+    naturalHeight: 600,
+    format: 'JPEG',
+  };
+
+  // English Résumé PDF
+  const enDoc = buildResumePdfDoc(
+    {
+      schoolName: 'Groupe Scolaire Jail Al Amal',
+      lessonTitle: 'The Mouse',
+      niveau: 'CP',
+      resumeText: 'Hello kids! Today we discover the computer mouse.',
+      lang: 'en',
+    },
+    null,
+    [samplePhoto]
+  );
+  const enRaw = enDoc.output();
+  assert.ok(enRaw.includes('Lesson Summary'), 'EN PDF should contain English heading');
+  assert.ok(enRaw.includes('The Mouse'), 'EN PDF should contain translated lesson title');
+  assert.ok(enRaw.includes('Level CP'), 'EN PDF should contain English level label');
+  assert.ok(enRaw.includes('mouse.jpg'), 'EN PDF should keep mouse.jpg image');
+  assert.ok(enRaw.includes('Prof MAHFOUD Mustapha'), 'EN PDF should preserve Prof MAHFOUD Mustapha footer');
+
+  // Arabic Résumé PDF with rendered RTL canvas page + mouse.jpg
+  const arDoc = buildResumePdfDoc(
+    {
+      schoolName: 'Groupe Scolaire Jail Al Amal',
+      lessonTitle: 'الفأرة',
+      niveau: 'CP',
+      resumeText: 'مرحباً يا أطفال! اليوم نكتشف فأرة الحاسوب.',
+      lang: 'ar',
+    },
+    null,
+    [samplePhoto],
+    [{ dataUrl: `data:image/jpeg;base64,${rawBase64}`, heightMm: 85 }]
+  );
+  const arRaw = arDoc.output();
+  assert.ok(arRaw.startsWith('%PDF-'), 'AR PDF should be valid PDF');
+  assert.ok(arRaw.includes('/Subtype /Image'), 'AR PDF should embed RTL Arabic canvas image and photo');
+  assert.ok(arRaw.includes('mouse.jpg'), 'AR PDF should keep mouse.jpg caption and photo');
+  assert.ok(arRaw.includes('Prof MAHFOUD Mustapha'), 'AR PDF should preserve Prof MAHFOUD Mustapha footer');
+});
+
+
 

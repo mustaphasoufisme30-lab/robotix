@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { ArrowLeft, ExternalLink } from 'lucide-react';
 import type { Lesson } from '../types';
 import { formatAnneePrimaire, resolveRechercheLink } from '../utils/robotixLogic';
+import { useLanguage } from '../context/LanguageContext';
+import { formatLevelForLang, getTranslatedLessonTitle } from '../utils/i18n';
 
 interface LessonRechercheTabProps {
   lesson: Lesson;
@@ -18,6 +20,8 @@ export function LessonRechercheTab({
   onOpenEditRecherche,
   onDeleteRecherche,
 }: LessonRechercheTabProps) {
+  const { lang, t } = useLanguage();
+  const translatedTitle = getTranslatedLessonTitle(lesson, lang);
   const rawUrl = (lesson.recherche_URL ?? '').trim();
   const [iframeBlocked, setIframeBlocked] = useState(false);
   const [iframeLoaded, setIframeLoaded] = useState(false);
@@ -45,12 +49,10 @@ export function LessonRechercheTab({
           🔍
         </div>
         <h2 className="font-display text-xl font-extrabold text-slate-900">
-          Aucune recherche ajoutée pour cette leçon
+          {t.rechercheNoneTitle}
         </h2>
         <p className="text-sm text-slate-600 max-w-md mx-auto">
-          {isProfMode
-            ? 'Ajoute un lien Google Drive, YouTube, Wikipedia ou tout autre site éducatif pour tes élèves.'
-            : "Ton Professeur n'a pas encore ajouté de recherche pour cette leçon."}
+          {isProfMode ? t.rechercheNoneProf : t.rechercheNoneStudent}
         </p>
         <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
           {isProfMode && onOpenEditRecherche && (
@@ -59,7 +61,7 @@ export function LessonRechercheTab({
               onClick={() => onOpenEditRecherche(lesson)}
               className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold inline-flex items-center gap-2 shadow-sm transition-colors"
             >
-              <span>➕ Ajouter une Recherche</span>
+              <span>{t.lessonsAddRecherche}</span>
             </button>
           )}
           <button
@@ -67,8 +69,8 @@ export function LessonRechercheTab({
             onClick={onBackToLessons}
             className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-bold inline-flex items-center gap-2 transition-colors"
           >
-            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-            <span>Retour aux leçons</span>
+            <ArrowLeft className="w-4 h-4 rtl:rotate-180" aria-hidden="true" />
+            <span>{t.lessonsBackToLessons}</span>
           </button>
         </div>
       </section>
@@ -87,11 +89,12 @@ export function LessonRechercheTab({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="text-xs font-bold text-blue-600 uppercase tracking-wide">
-            🔍 Recherche · {formatAnneePrimaire(lesson.classe)} ({lesson.classe}) ·{' '}
+            🔍 {t.lessonsTabRecherche} ·{' '}
+            {lang === 'fr' ? formatAnneePrimaire(lesson.classe) : formatLevelForLang(lesson.classe, lang)} ({lesson.classe}) ·{' '}
             {resolved.providerLabel}
           </p>
           <h2 className="font-display text-xl sm:text-2xl font-extrabold text-slate-900 mt-0.5">
-            {lesson.titre}
+            {translatedTitle}
           </h2>
         </div>
 
@@ -102,7 +105,7 @@ export function LessonRechercheTab({
               onClick={() => onOpenEditRecherche(lesson)}
               className="px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
             >
-              <span>✏️ Modifier</span>
+              <span>{t.lessonsEditBtn}</span>
             </button>
           )}
           {isProfMode && onDeleteRecherche && (
@@ -112,7 +115,7 @@ export function LessonRechercheTab({
               onClick={handleDelete}
               className="px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 disabled:opacity-60 text-rose-700 border border-rose-200 text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
             >
-              <span>{deleting ? 'Suppression…' : '🗑️ Supprimer'}</span>
+              <span>{deleting ? '…' : t.lessonsDeleteBtn}</span>
             </button>
           )}
           <button
@@ -120,8 +123,8 @@ export function LessonRechercheTab({
             onClick={onBackToLessons}
             className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition-colors"
           >
-            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-            <span>Retour aux leçons</span>
+            <ArrowLeft className="w-4 h-4 rtl:rotate-180" aria-hidden="true" />
+            <span>{t.lessonsBackToLessons}</span>
           </button>
         </div>
       </div>
@@ -136,13 +139,13 @@ export function LessonRechercheTab({
                   🎬
                 </span>
                 <p className="text-xs sm:text-sm font-bold">
-                  Chargement de la vidéo ({resolved.providerLabel})…
+                  {t.rechercheLoadingVideo(resolved.providerLabel)}
                 </p>
               </div>
             )}
             <iframe
               src={resolved.embedUrl}
-              title={`Recherche vidéo : ${lesson.titre}`}
+              title={translatedTitle}
               className="relative z-10 w-full h-full border-0"
               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
               allowFullScreen
@@ -153,16 +156,14 @@ export function LessonRechercheTab({
 
           {iframeBlocked && (
             <div className="rounded-2xl bg-amber-50 border border-amber-200 p-5 text-center space-y-3">
-              <p className="text-sm font-bold text-slate-900">
-                Ce site ne peut pas s&apos;afficher ici. Clique pour ouvrir la recherche :
-              </p>
+              <p className="text-sm font-bold text-slate-900">{t.rechercheBlockedMsg}</p>
               <a
                 href={resolved.originalUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-extrabold shadow-sm transition-colors"
               >
-                <span>🔗 Ouvrir la recherche</span>
+                <span>{t.rechercheOpenExternal}</span>
                 <ExternalLink className="w-4 h-4" aria-hidden="true" />
               </a>
             </div>

@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf';
 import type { ExerciseQuestion, NiveauClasse, Student } from '../types';
 import { isAnswerCorrect, validateProjectFileSize, validateSb3File } from './robotixLogic';
+import { TRANSLATIONS, type AppLang } from './i18n';
 
 /**
  * Compresse une image côté navigateur en base64 JPEG (adapté à la limite 1 Mo de Firestore, sans Firebase Storage).
@@ -710,16 +711,263 @@ function drawResumePdfFooters(doc: jsPDF, margin: number): void {
   }
 }
 
+export interface PdfArabicTextPageAsset {
+  dataUrl: string;
+  heightMm: number;
+}
+
+/**
+ * Rend le titre, le sous-titre et la carte #FFFBEB d'un résumé en ARABE (RTL) sur des canvas haute résolution
+ * via la police Cairo du navigateur afin de garantir une liaison arabe parfaite dans jsPDF.
+ */
+async function renderArabicResumePagesToCanvas(params: {
+  lessonTitle: string;
+  niveau: NiveauClasse;
+  resumeText: string;
+  contentWidthMm: number;
+  firstPageMaxHeightMm: number;
+  continuationPageMaxHeightMm: number;
+  hasImages: boolean;
+}): Promise<PdfArabicTextPageAsset[]> {
+  if (typeof document === 'undefined' || typeof window === 'undefined') {
+    return [];
+  }
+
+  // Attendre que Cairo soit chargée avant de dessiner sur le canvas (timeout 2s)
+  try {
+    if (document.fonts?.ready) {
+      await Promise.race([
+        document.fonts.ready,
+        new Promise((resolve) => window.setTimeout(resolve, 2000)),
+      ]);
+    }
+  } catch {
+    // Continue with available system Arabic font if FontFaceSet fails
+  }
+
+  const pxPerMm = 96 / 25.4;
+  const scale = 2.5; // Haute résolution pour texte net à l'impression
+  const widthCssPx = params.contentWidthMm * pxPerMm;
+  const fontFamily = '"Cairo", "Tahoma", "Arial", sans-serif';
+
+  const measureCanvas = document.createElement('canvas');
+  measureCanvas.width = Math.ceil(widthCssPx * scale);
+  measureCanvas.height = 100;
+  const mCtx = measureCanvas.getContext('2d');
+  if (!mCtx) return [];
+
+  const stripComplexEmoji = (s: string) =>
+    s.replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]/gu, '').trim();
+
+  const wrapCanvasText = (
+    ctx: CanvasRenderingContext2D,
+    text: string,
+    maxPx: number
+  ): string[] => {
+    const words = text.split(/\s+/).filter(Boolean);
+    if (words.length === 0) return [];
+    const lines: string[] = [];
+    let current = '';
+    for (const word of words) {
+      const candidate = current ? `${current} ${word}` : word;
+      if (ctx.measureText(candidate).width <= maxPx) {
+        current = candidate;
+      } else {
+        if (current) lines.push(current);
+        current = word;
+      }
+    }
+    if (current) lines.push(current);
+    return lines;
+  };
+
+  const titleText = TRANSLATIONS.ar.resumePdfTitle;
+  const subtitleText = TRANSLATIONS.ar.resumePdfSubtitle(
+    stripComplexEmoji(params.lessonTitle || ''),
+    params.niveau
+  );
+  const rawParagraphs = splitResumeParagraphs(params.resumeText || '')
+    .map((p) => stripComplexEmoji(p))
+    .filter((p) => p.length > 0);
+  const shouldRenderCard = rawParagraphs.length > 0 || !params.hasImages;
+  const finalParagraphs =
+    rawParagraphs.length > 0 ? rawParagraphs : [TRANSLATIONS.ar.resumePdfEmptyFallback];
+
+  const titleFontPx = 25;
+  const titleLineH = 34;
+  const subFontPx = 13.5;
+  const subLineH = 20;
+  const bodyFontPx = 18.5;
+  const bodyLineH = Math.round(bodyFontPx * 1.75);
+  const paraGapPx = 12;
+  const cardPadX = 24;
+  const cardPadY = 22;
+  const headerGapPx = 14;
+
+  mCtx.font = `800 ${titleFontPx}px ${fontFamily}`;
+  const titleLines = wrapCanvasText(mCtx, titleText, widthCssPx);
+
+  mCtx.font = `600 ${subFontPx}px ${fontFamily}`;
+  const subLines = wrapCanvasText(mCtx, subtitleText, widthCssPx);
+
+  const headerBlockPx =
+    titleLines.length * titleLineH + 4 + subLines.length * subLineH + headerGapPx;
+
+  interface ArabicLineItem {
+    text: string;
+    gapBeforePx: number;
+  }
+  const allBodyItems: ArabicLineItem[] = [];
+  if (shouldRenderCard) {
+    mCtx.font = `600 ${bodyFontPx}px ${fontFamily}`;
+    const bodyMaxPx = widthCssPx - cardPadX * 2;
+    finalParagraphs.forEach((para, pIdx) => {
+      const wrapped = wrapCanvasText(mCtx, para, bodyMaxPx);
+      wrapped.forEach((line, lIdx) => {
+        allBodyItems.push({
+          text: line,
+          gapBeforePx: pIdx > 0 && lIdx === 0 ? paraGapPx : 0,
+        });
+      });
+    });
+  }
+
+  // Pagination des lignes dans des blocs canvas adaptés aux marges A4
+  const pagesSpec: { includeHeader: boolean; items: ArabicLineItem[] }[] = [];
+  const firstMaxPx = Math.max(180, params.firstPageMaxHeightMm * pxPerMm);
+  const contMaxPx = Math.max(220, params.continuationPageMaxHeightMm * pxPerMm);
+
+  if (!shouldRenderCard) {
+    pagesSpec.push({ includeHeader: true, items: [] });
+  } else {
+    let includeHeader = true;
+    let currentItems: ArabicLineItem[] = [];
+    let currentCardBodyPx = 0;
+
+    for (const item of allBodyItems) {
+      const gap = currentItems.length === 0 ? 0 : item.gapBeforePx;
+      const limitPx = includeHeader ? firstMaxPx : contMaxPx;
+      const topUsedPx = includeHeader ? headerBlockPx : 0;
+      const nextTotalPx = topUsedPx + cardPadY * 2 + currentCardBodyPx + gap + bodyLineH;
+
+      if (currentItems.length > 0 && nextTotalPx > limitPx) {
+        pagesSpec.push({ includeHeader, items: currentItems });
+        includeHeader = false;
+        currentItems = [{ text: item.text, gapBeforePx: 0 }];
+        currentCardBodyPx = bodyLineH;
+      } else {
+        currentItems.push({ text: item.text, gapBeforePx: gap });
+        currentCardBodyPx += gap + bodyLineH;
+      }
+    }
+    if (currentItems.length > 0) {
+      pagesSpec.push({ includeHeader, items: currentItems });
+    }
+  }
+
+  const renderedPages: PdfArabicTextPageAsset[] = [];
+
+  for (const spec of pagesSpec) {
+    const bodyHeightPx = spec.items.reduce(
+      (acc, it, idx) => acc + (idx === 0 ? 0 : it.gapBeforePx) + bodyLineH,
+      0
+    );
+    const cardHeightPx = spec.items.length > 0 ? cardPadY * 2 + bodyHeightPx : 0;
+    const totalCssH =
+      (spec.includeHeader ? headerBlockPx : 0) + cardHeightPx + 4;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.ceil(widthCssPx * scale);
+    canvas.height = Math.ceil(totalCssH * scale);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) continue;
+
+    ctx.scale(scale, scale);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, widthCssPx, totalCssH);
+    ctx.direction = 'rtl';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'top';
+
+    let yPx = 0;
+
+    if (spec.includeHeader) {
+      ctx.font = `800 ${titleFontPx}px ${fontFamily}`;
+      ctx.fillStyle = RESUME_DESIGN_TOKENS.titleColorHex;
+      for (const tLine of titleLines) {
+        ctx.fillText(tLine, widthCssPx - 2, yPx);
+        yPx += titleLineH;
+      }
+      yPx += 4;
+
+      ctx.font = `600 ${subFontPx}px ${fontFamily}`;
+      ctx.fillStyle = RESUME_DESIGN_TOKENS.subtitleColorHex;
+      for (const sLine of subLines) {
+        ctx.fillText(sLine, widthCssPx - 2, yPx);
+        yPx += subLineH;
+      }
+      yPx += headerGapPx;
+    }
+
+    if (spec.items.length > 0) {
+      const r = 14;
+      const x0 = 1;
+      const w = widthCssPx - 2;
+      const h = cardHeightPx;
+
+      ctx.beginPath();
+      ctx.moveTo(x0 + r, yPx);
+      ctx.lineTo(x0 + w - r, yPx);
+      ctx.quadraticCurveTo(x0 + w, yPx, x0 + w, yPx + r);
+      ctx.lineTo(x0 + w, yPx + h - r);
+      ctx.quadraticCurveTo(x0 + w, yPx + h, x0 + w - r, yPx + h);
+      ctx.lineTo(x0 + r, yPx + h);
+      ctx.quadraticCurveTo(x0, yPx + h, x0, yPx + h - r);
+      ctx.lineTo(x0, yPx + r);
+      ctx.quadraticCurveTo(x0, yPx, x0 + r, yPx);
+      ctx.closePath();
+
+      ctx.fillStyle = RESUME_DESIGN_TOKENS.cardBgHex;
+      ctx.fill();
+      ctx.strokeStyle = RESUME_DESIGN_TOKENS.cardBorderHex;
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      ctx.font = `600 ${bodyFontPx}px ${fontFamily}`;
+      ctx.fillStyle = RESUME_DESIGN_TOKENS.bodyColorHex;
+
+      let textYPx = yPx + cardPadY;
+      spec.items.forEach((it, idx) => {
+        if (idx > 0 && it.gapBeforePx > 0) {
+          textYPx += it.gapBeforePx;
+        }
+        ctx.fillText(it.text, x0 + w - cardPadX, textYPx);
+        textYPx += bodyLineH;
+      });
+    }
+
+    renderedPages.push({
+      dataUrl: canvas.toDataURL('image/png'),
+      heightMm: totalCssH / pxPerMm,
+    });
+  }
+
+  return renderedPages;
+}
+
 export function buildResumePdfDoc(
   params: {
     schoolName: string;
     lessonTitle: string;
     niveau: NiveauClasse;
     resumeText: string;
+    lang?: AppLang;
   },
   logo: PdfLogoAsset | null = null,
-  loadedImages: PdfResumeImageAsset[] = []
+  loadedImages: PdfResumeImageAsset[] = [],
+  arabicTextPages: PdfArabicTextPageAsset[] = []
 ): jsPDF {
+  const lang: AppLang = params.lang ?? 'fr';
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
@@ -729,137 +977,151 @@ export function buildResumePdfDoc(
 
   const headerEndY = drawSchoolPdfHeader(doc, { margin, logo });
 
-  // Titre du résumé : 22pt, gras, #1E3A8A, aligné à gauche (identique au site)
-  let y = headerEndY + 7;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(RESUME_DESIGN_TOKENS.pdfTitlePt);
-  doc.setTextColor(...RESUME_DESIGN_TOKENS.titleColorRgb);
-  const titleLines = wrapPdfTextSafely(doc, 'Résumé de la leçon', contentWidth);
-  const titleLineHeightMm = RESUME_DESIGN_TOKENS.pdfTitlePt * 0.352778 * 1.25;
-  for (const tLine of titleLines) {
-    doc.text(tLine, margin, y, { align: 'left' });
-    y += titleLineHeightMm;
-  }
+  let cursorY = headerEndY + 4;
+  let renderedTextSection = false;
 
-  // Sous-titre : leçon + Niveau - Version publiée, couleur gris #6B7280, aligné à gauche
-  const cleanTitle = cleanPdfText(params.lessonTitle || '');
-  const subtitleText = cleanTitle
-    ? `${cleanTitle}  -  Niveau ${params.niveau} - Version publiée`
-    : `Niveau ${params.niveau} - Version publiée`;
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(RESUME_DESIGN_TOKENS.pdfSubtitlePt);
-  doc.setTextColor(...RESUME_DESIGN_TOKENS.subtitleColorRgb);
-  const subtitleLines = wrapPdfTextSafely(doc, subtitleText, contentWidth);
-  const subtitleLineHeightMm = 5;
-  y += 0.5;
-  for (const sLine of subtitleLines) {
-    doc.text(sLine, margin, y, { align: 'left' });
-    y += subtitleLineHeightMm;
-  }
-
-  y += 4;
-
-  // 1) Bloc texte du résumé dans la carte jaune clair #FFFBEB (si du texte existe ou aucune image)
-  const rawParagraphs = splitResumeParagraphs(params.resumeText || '');
-  const cleanedParagraphs = rawParagraphs
-    .map((p) => cleanPdfText(p))
-    .filter((p) => p.length > 0);
-  const shouldRenderTextCard = cleanedParagraphs.length > 0 || loadedImages.length === 0;
-
-  let cursorY = y;
-
-  if (shouldRenderTextCard) {
-    const finalParagraphs =
-      cleanedParagraphs.length > 0 ? cleanedParagraphs : ['Résumé non renseigné.'];
-    const cardPaddingX = 8;
-    const cardPaddingY = 8;
-    const textMaxWidth = contentWidth - cardPaddingX * 2;
-    const bodyFontPt = RESUME_DESIGN_TOKENS.pdfBodyPt; // 14.5pt (dans 14pt–15pt)
-    const lineHeightMm = bodyFontPt * 0.352778 * RESUME_DESIGN_TOKENS.pdfLineHeightFactor; // ~8.7mm (interligne 1.7)
-    const paraGapMm = RESUME_DESIGN_TOKENS.pdfParagraphGapMm; // ~12px entre paragraphes
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(bodyFontPt);
-
-    interface PdfTextItem {
-      line: string;
-      gapBeforeMm: number;
-    }
-
-    const allItems: PdfTextItem[] = [];
-    finalParagraphs.forEach((para, pIdx) => {
-      const wrapped = wrapPdfTextSafely(doc, para, textMaxWidth);
-      wrapped.forEach((line, lIdx) => {
-        allItems.push({
-          line,
-          gapBeforeMm: pIdx > 0 && lIdx === 0 ? paraGapMm : 0,
-        });
-      });
-    });
-
-    // Pagination propre : chaque page reçoit sa propre carte #FFFBEB bien délimitée sans aucune coupure
-    const pages: { cardTopY: number; items: PdfTextItem[] }[] = [];
-    let currentCardTopY = y;
-    let currentItems: PdfTextItem[] = [];
-    let cursorHeight = cardPaddingY;
-
-    const getMaxCardHeight = (cardTopY: number) => bottomLimitY - cardTopY;
-
-    for (const item of allItems) {
-      const gap = currentItems.length === 0 ? 0 : item.gapBeforeMm;
-      const nextHeight = cursorHeight + gap + lineHeightMm;
-      const maxCardH = getMaxCardHeight(currentCardTopY);
-
-      if (currentItems.length > 0 && nextHeight + cardPaddingY > maxCardH) {
-        pages.push({ cardTopY: currentCardTopY, items: currentItems });
-        currentCardTopY = margin;
-        currentItems = [{ line: item.line, gapBeforeMm: 0 }];
-        cursorHeight = cardPaddingY + lineHeightMm;
-      } else {
-        currentItems.push({ line: item.line, gapBeforeMm: gap });
-        cursorHeight = nextHeight;
-      }
-    }
-
-    if (currentItems.length > 0) {
-      pages.push({ cardTopY: currentCardTopY, items: currentItems });
-    }
-
-    // Dessin de chaque page texte : fond blanc + carte #FFFBEB avec bordure douce #FDE68A + texte #1F2937 aligné à gauche
-    pages.forEach((pageData, pageIndex) => {
-      if (pageIndex > 0) {
+  if (lang === 'ar' && arabicTextPages.length > 0) {
+    // Rendu arabe RTL haute résolution (police Cairo reliée + carte #FFFBEB)
+    arabicTextPages.forEach((pageImg, idx) => {
+      if (idx > 0) {
         doc.addPage();
+        cursorY = margin;
       }
+      const maxH = bottomLimitY - cursorY;
+      const drawH = Math.min(pageImg.heightMm, maxH);
+      doc.addImage(pageImg.dataUrl, 'PNG', margin, cursorY, contentWidth, drawH);
+      cursorY += drawH;
+      renderedTextSection = true;
+    });
+  } else {
+    // Rendu vectoriel propre (FR / EN ou secours hors-navigateur)
+    const tr = TRANSLATIONS[lang === 'en' ? 'en' : 'fr'];
+    let y = headerEndY + 7;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(RESUME_DESIGN_TOKENS.pdfTitlePt);
+    doc.setTextColor(...RESUME_DESIGN_TOKENS.titleColorRgb);
+    const titleLines = wrapPdfTextSafely(doc, tr.resumePdfTitle, contentWidth);
+    const titleLineHeightMm = RESUME_DESIGN_TOKENS.pdfTitlePt * 0.352778 * 1.25;
+    for (const tLine of titleLines) {
+      doc.text(tLine, margin, y, { align: 'left' });
+      y += titleLineHeightMm;
+    }
 
-      const totalTextHeight = pageData.items.reduce(
-        (acc, it, i) => acc + (i === 0 ? 0 : it.gapBeforeMm) + lineHeightMm,
-        0
-      );
-      const cardHeight = Math.min(
-        getMaxCardHeight(pageData.cardTopY),
-        cardPaddingY * 2 + totalTextHeight
-      );
+    const cleanTitle = cleanPdfText(params.lessonTitle || '');
+    const subtitleText = tr.resumePdfSubtitle(cleanTitle, params.niveau);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(RESUME_DESIGN_TOKENS.pdfSubtitlePt);
+    doc.setTextColor(...RESUME_DESIGN_TOKENS.subtitleColorRgb);
+    const subtitleLines = wrapPdfTextSafely(doc, subtitleText, contentWidth);
+    const subtitleLineHeightMm = 5;
+    y += 0.5;
+    for (const sLine of subtitleLines) {
+      doc.text(sLine, margin, y, { align: 'left' });
+      y += subtitleLineHeightMm;
+    }
 
-      doc.setFillColor(...RESUME_DESIGN_TOKENS.cardBgRgb);
-      doc.setDrawColor(...RESUME_DESIGN_TOKENS.cardBorderRgb);
-      doc.setLineWidth(0.35);
-      doc.roundedRect(margin, pageData.cardTopY, contentWidth, cardHeight, 4, 4, 'FD');
+    y += 4;
+
+    const rawParagraphs = splitResumeParagraphs(params.resumeText || '');
+    const cleanedParagraphs = rawParagraphs
+      .map((p) => cleanPdfText(p))
+      .filter((p) => p.length > 0);
+    const shouldRenderTextCard = cleanedParagraphs.length > 0 || loadedImages.length === 0;
+
+    cursorY = y;
+
+    if (shouldRenderTextCard) {
+      renderedTextSection = true;
+      const finalParagraphs =
+        cleanedParagraphs.length > 0 ? cleanedParagraphs : [tr.resumePdfEmptyFallback];
+      const cardPaddingX = 8;
+      const cardPaddingY = 8;
+      const textMaxWidth = contentWidth - cardPaddingX * 2;
+      const bodyFontPt = RESUME_DESIGN_TOKENS.pdfBodyPt;
+      const lineHeightMm = bodyFontPt * 0.352778 * RESUME_DESIGN_TOKENS.pdfLineHeightFactor;
+      const paraGapMm = RESUME_DESIGN_TOKENS.pdfParagraphGapMm;
 
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(bodyFontPt);
-      doc.setTextColor(...RESUME_DESIGN_TOKENS.bodyColorRgb);
 
-      let textY = pageData.cardTopY + cardPaddingY + bodyFontPt * 0.352778 * 0.85;
-      pageData.items.forEach((it, idx) => {
-        if (idx > 0 && it.gapBeforeMm > 0) {
-          textY += it.gapBeforeMm;
-        }
-        doc.text(it.line, margin + cardPaddingX, textY, { align: 'left' });
-        textY += lineHeightMm;
+      interface PdfTextItem {
+        line: string;
+        gapBeforeMm: number;
+      }
+
+      const allItems: PdfTextItem[] = [];
+      finalParagraphs.forEach((para, pIdx) => {
+        const wrapped = wrapPdfTextSafely(doc, para, textMaxWidth);
+        wrapped.forEach((line, lIdx) => {
+          allItems.push({
+            line,
+            gapBeforeMm: pIdx > 0 && lIdx === 0 ? paraGapMm : 0,
+          });
+        });
       });
 
-      cursorY = pageData.cardTopY + cardHeight;
-    });
+      const pages: { cardTopY: number; items: PdfTextItem[] }[] = [];
+      let currentCardTopY = y;
+      let currentItems: PdfTextItem[] = [];
+      let cursorHeight = cardPaddingY;
+
+      const getMaxCardHeight = (cardTopY: number) => bottomLimitY - cardTopY;
+
+      for (const item of allItems) {
+        const gap = currentItems.length === 0 ? 0 : item.gapBeforeMm;
+        const nextHeight = cursorHeight + gap + lineHeightMm;
+        const maxCardH = getMaxCardHeight(currentCardTopY);
+
+        if (currentItems.length > 0 && nextHeight + cardPaddingY > maxCardH) {
+          pages.push({ cardTopY: currentCardTopY, items: currentItems });
+          currentCardTopY = margin;
+          currentItems = [{ line: item.line, gapBeforeMm: 0 }];
+          cursorHeight = cardPaddingY + lineHeightMm;
+        } else {
+          currentItems.push({ line: item.line, gapBeforeMm: gap });
+          cursorHeight = nextHeight;
+        }
+      }
+
+      if (currentItems.length > 0) {
+        pages.push({ cardTopY: currentCardTopY, items: currentItems });
+      }
+
+      pages.forEach((pageData, pageIndex) => {
+        if (pageIndex > 0) {
+          doc.addPage();
+        }
+
+        const totalTextHeight = pageData.items.reduce(
+          (acc, it, i) => acc + (i === 0 ? 0 : it.gapBeforeMm) + lineHeightMm,
+          0
+        );
+        const cardHeight = Math.min(
+          getMaxCardHeight(pageData.cardTopY),
+          cardPaddingY * 2 + totalTextHeight
+        );
+
+        doc.setFillColor(...RESUME_DESIGN_TOKENS.cardBgRgb);
+        doc.setDrawColor(...RESUME_DESIGN_TOKENS.cardBorderRgb);
+        doc.setLineWidth(0.35);
+        doc.roundedRect(margin, pageData.cardTopY, contentWidth, cardHeight, 4, 4, 'FD');
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(bodyFontPt);
+        doc.setTextColor(...RESUME_DESIGN_TOKENS.bodyColorRgb);
+
+        let textY = pageData.cardTopY + cardPaddingY + bodyFontPt * 0.352778 * 0.85;
+        pageData.items.forEach((it, idx) => {
+          if (idx > 0 && it.gapBeforeMm > 0) {
+            textY += it.gapBeforeMm;
+          }
+          doc.text(it.line, margin + cardPaddingX, textY, { align: 'left' });
+          textY += lineHeightMm;
+        });
+
+        cursorY = pageData.cardTopY + cardHeight;
+      });
+    }
   }
 
   // 2) Photos du résumé dans le même ordre que sur le site (ex : mouse.jpg)
@@ -872,7 +1134,7 @@ export function buildResumePdfDoc(
     const maxSinglePageImageHeightMm =
       bottomLimitY - margin - captionGapMm - captionHeightMm - 2;
 
-    if (shouldRenderTextCard) {
+    if (renderedTextSection) {
       cursorY += 6;
     }
 
@@ -933,6 +1195,7 @@ export async function downloadResumePdf(
     niveau: NiveauClasse;
     resumeText: string;
     images?: ResumeImageInput[];
+    lang?: AppLang;
   },
   options?: {
     imageLoader?: (input: ResumeImageInput) => Promise<PdfResumeImageAsset>;
@@ -946,11 +1209,35 @@ export async function downloadResumePdf(
     options?.imageLoader ?? loadResumeImageForPdf
   );
   const logo = await loadSchoolLogoForPdf();
-  const doc = buildResumePdfDoc(params, logo, loadedImages);
+
+  const lang: AppLang = params.lang ?? 'fr';
+  let arabicTextPages: PdfArabicTextPageAsset[] = [];
+  if (lang === 'ar') {
+    // Estimer l'espace disponible sur la page 1 sous l'en-tête de l'école (marge 20mm)
+    const estimatedLogoHeightMm = logo
+      ? computePdfLogoDimensionsMm(logo.naturalWidth, logo.naturalHeight).heightMm + 4
+      : 0;
+    const estimatedHeaderEndY = 10 + estimatedLogoHeightMm + 8 + 5.5 + 5 + 4;
+    const margin = RESUME_DESIGN_TOKENS.pdfMarginMm;
+    arabicTextPages = await renderArabicResumePagesToCanvas({
+      lessonTitle: params.lessonTitle,
+      niveau: params.niveau,
+      resumeText: params.resumeText,
+      contentWidthMm: 210 - margin * 2,
+      firstPageMaxHeightMm: 297 - estimatedHeaderEndY - margin,
+      continuationPageMaxHeightMm: 297 - margin * 2,
+      hasImages: loadedImages.length > 0,
+    });
+  }
+
+  const doc = buildResumePdfDoc(params, logo, loadedImages, arabicTextPages);
   if (!options?.skipSave) {
-    const fileName = `ROBOTIX_Resume_${params.niveau}_${params.lessonTitle
+    const slug = params.lessonTitle
       .replace(/[^a-zA-Z0-9]+/g, '_')
-      .slice(0, 32)}.pdf`;
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 32);
+    const suffix = slug ? `${slug}_${lang.toUpperCase()}` : lang.toUpperCase();
+    const fileName = `ROBOTIX_Resume_${params.niveau}_${suffix}.pdf`;
     doc.save(fileName);
   }
   return doc;

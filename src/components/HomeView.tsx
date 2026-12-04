@@ -3,10 +3,15 @@ import { ArrowRight, BookOpen, Wrench, Trophy, Heart, Star, FileText } from 'luc
 import type { ActiveTab, Atelier, Lesson, School, Student } from '../types';
 import {
   filterLessonsForStudent,
-  formatTargetGroupLabel,
   getAvatarEmoji,
   getRobotixLevel,
 } from '../utils/robotixLogic';
+import { useLanguage } from '../context/LanguageContext';
+import {
+  formatTargetGroupForLang,
+  getTranslatedLessonTitle,
+  translateRobotixLevelName,
+} from '../utils/i18n';
 
 interface HomeViewProps {
   student: Student | null;
@@ -27,6 +32,7 @@ export function HomeView({
   onNavigate,
   onOpenLessonFromHome,
 }: HomeViewProps) {
+  const { lang, t } = useLanguage();
   const [heroErr, setHeroErr] = useState(false);
 
   const publishedAteliers = ateliers.filter((a) => a.statut === 'publie');
@@ -51,17 +57,16 @@ export function HomeView({
         <div className="lg:col-span-7 bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 flex flex-col justify-between">
           <div>
             <p className="text-sm font-semibold text-blue-600 mb-2">
-              {school ? `🏫 ${school.nomEcole}` : '🇲🇦 École Primaire ROBOTIX'}
+              {school ? `🏫 ${school.nomEcole}` : t.homeDefaultSchool}
               {student ? ` · ${student.classe} · ${student.groupe}` : ''}
             </p>
             <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-slate-900 leading-tight mb-4">
               {student
-                ? `Bonjour ${student.prenom} ${getAvatarEmoji(student.avatar)} ! Prêt pour une nouvelle mission ?`
-                : 'Bienvenue dans ton laboratoire ROBOTIX ! 🤖'}
+                ? t.homeWelcomeStudent(student.prenom, getAvatarEmoji(student.avatar))
+                : t.homeWelcomeGuest}
             </h1>
             <p className="text-slate-600 text-base leading-relaxed max-w-xl mb-6">
-              Découvre les secrets de la robotique et de Scratch, réussis tes défis pour gagner
-              des médailles 🥇 et partage tes inventions dans la galerie des Ateliers !
+              {t.homeSubtitle}
             </p>
           </div>
 
@@ -72,8 +77,8 @@ export function HomeView({
               className="px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm transition-colors flex items-center gap-2 whitespace-nowrap shadow-sm"
             >
               <BookOpen className="w-4 h-4" aria-hidden="true" />
-              <span>Explorer mes Leçons</span>
-              <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              <span>{t.homeBtnLessons}</span>
+              <ArrowRight className="w-4 h-4 rtl:rotate-180" aria-hidden="true" />
             </button>
             <button
               type="button"
@@ -81,7 +86,7 @@ export function HomeView({
               className="px-5 py-3 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-bold text-sm transition-colors flex items-center gap-2 whitespace-nowrap shadow-sm"
             >
               <span aria-hidden="true">🐱</span>
-              <span>Studio Scratch</span>
+              <span>{t.homeBtnScratch}</span>
             </button>
             <button
               type="button"
@@ -89,7 +94,7 @@ export function HomeView({
               className="px-5 py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold text-sm transition-colors flex items-center gap-2 whitespace-nowrap"
             >
               <Wrench className="w-4 h-4" aria-hidden="true" />
-              <span>Voir les Ateliers</span>
+              <span>{t.homeBtnAteliers}</span>
             </button>
           </div>
         </div>
@@ -98,7 +103,7 @@ export function HomeView({
           {!heroErr ? (
             <img
               src="/src/assets/images/hero_robotix_classroom_1796152914851.jpg"
-              alt="Classe de robotique et programmation Scratch ROBOTIX"
+              alt="ROBOTIX"
               referrerPolicy="no-referrer"
               onError={() => setHeroErr(true)}
               className="w-full h-full object-cover"
@@ -106,7 +111,7 @@ export function HomeView({
           ) : (
             <div className="p-8 text-center">
               <div className="text-6xl mb-2">🤖🧩</div>
-              <p className="font-display font-bold text-blue-700">ROBOTIX Maroc</p>
+              <p className="robotix-logo-brand font-bold text-blue-700">ROBOTIX</p>
             </div>
           )}
         </div>
@@ -120,9 +125,9 @@ export function HomeView({
               {levelInfo.emoji}
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-xs font-medium text-slate-500">Mon niveau actuel</p>
+              <p className="text-xs font-medium text-slate-500">{t.homeCurrentLevel}</p>
               <p className="font-display text-lg font-extrabold text-slate-900 truncate">
-                {levelInfo.nom}
+                {translateRobotixLevelName(levelInfo.nom, lang)}
               </p>
               <div className="mt-2 h-2 w-full bg-slate-100 rounded-full overflow-hidden">
                 <div
@@ -135,14 +140,14 @@ export function HomeView({
 
           <div className="bg-white rounded-2xl border border-slate-200 p-5 flex items-center justify-between">
             <div>
-              <p className="text-xs font-medium text-slate-500">Points Robotix</p>
+              <p className="text-xs font-medium text-slate-500">{t.homeRobotixPoints}</p>
               <p className="font-display text-3xl font-extrabold text-blue-600 tabular-nums mt-0.5">
                 {student.points} <span className="text-base font-semibold text-slate-500">pts</span>
               </p>
               <p className="text-xs text-slate-500 mt-1">
                 {levelInfo.nextThreshold
-                  ? `Encore ${levelInfo.pointsToNext} pts pour monter !`
-                  : 'Niveau maximum atteint 👑'}
+                  ? t.homePointsToNext(levelInfo.pointsToNext)
+                  : t.homeMaxLevel}
               </p>
             </div>
             <span className="text-4xl" aria-hidden="true">
@@ -153,15 +158,15 @@ export function HomeView({
           <button
             type="button"
             onClick={() => onNavigate('profil')}
-            className="bg-white hover:bg-slate-50 rounded-2xl border border-slate-200 p-5 flex items-center justify-between text-left transition-colors"
+            className="bg-white hover:bg-slate-50 rounded-2xl border border-slate-200 p-5 flex items-center justify-between text-start transition-colors"
           >
             <div>
-              <p className="text-xs font-medium text-slate-500">Mes Badges gagnés</p>
+              <p className="text-xs font-medium text-slate-500">{t.homeMyBadges}</p>
               <p className="font-display text-3xl font-extrabold text-amber-600 tabular-nums mt-0.5">
                 {student.badges.length}
               </p>
               <p className="text-xs text-blue-600 font-semibold mt-1 inline-flex items-center gap-1">
-                <span>Voir ma collection</span>
+                <span>{t.homeSeeCollection}</span>
                 <Trophy className="w-3.5 h-3.5" aria-hidden="true" />
               </p>
             </div>
@@ -178,27 +183,23 @@ export function HomeView({
           <div className="flex items-center justify-between gap-4 mb-5">
             <h2 className="font-display text-xl font-extrabold text-slate-900">
               {student
-                ? `📚 Leçons de ${student.classe} - ${student.groupe}`
-                : '📚 Dernières Leçons'}
+                ? t.homeStudentLessons(student.classe, student.groupe)
+                : t.homeLatestLessons}
             </h2>
             <button
               type="button"
               onClick={() => onNavigate('lecons')}
               className="text-sm font-semibold text-blue-600 hover:text-blue-700 whitespace-nowrap"
             >
-              Tout voir →
+              {t.homeSeeAll}
             </button>
           </div>
 
           {studentLessons.length === 0 ? (
             <div className="rounded-2xl bg-slate-50 border border-slate-200 p-6 text-center">
               <div className="text-4xl mb-2">📖</div>
-              <p className="font-semibold text-slate-800">
-                Aucune leçon publiée pour le moment
-              </p>
-              <p className="text-sm text-slate-500 mt-1">
-                Ton Professeur prépare tes prochaines aventures Scratch et robotique !
-              </p>
+              <p className="font-semibold text-slate-800">{t.homeNoLessons}</p>
+              <p className="text-sm text-slate-500 mt-1">{t.homeNoLessonsSub}</p>
             </div>
           ) : (
             <div className="space-y-3">
@@ -207,15 +208,21 @@ export function HomeView({
                   key={lesson.id}
                   type="button"
                   onClick={() => onOpenLessonFromHome(lesson)}
-                  className="w-full text-left p-4 rounded-2xl border border-slate-200 hover:border-blue-300 hover:bg-blue-50/40 transition-colors flex items-center justify-between gap-4"
+                  className="w-full text-start p-4 rounded-2xl border border-slate-200 hover:border-blue-300 hover:bg-blue-50/40 transition-colors flex items-center justify-between gap-4"
                 >
                   <div className="min-w-0">
-                    <p className="font-bold text-slate-900 truncate">{lesson.titre}</p>
+                    <p className="font-bold text-slate-900 truncate">
+                      {getTranslatedLessonTitle(lesson, lang)}
+                    </p>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      {lesson.classe} · {formatTargetGroupLabel(lesson.groupe)} · Résumé, Exercice &amp; Évaluation
+                      {lesson.classe} · {formatTargetGroupForLang(lesson.groupe, lang)} ·{' '}
+                      {t.homeLessonMeta}
                     </p>
                   </div>
-                  <ArrowRight className="w-4 h-4 text-blue-600 shrink-0" aria-hidden="true" />
+                  <ArrowRight
+                    className="w-4 h-4 text-blue-600 shrink-0 rtl:rotate-180"
+                    aria-hidden="true"
+                  />
                 </button>
               ))}
             </div>
@@ -227,14 +234,14 @@ export function HomeView({
             <div className="flex items-center justify-between gap-2 mb-4">
               <h2 className="font-display text-xl font-extrabold text-slate-900 flex items-center gap-2">
                 <Star className="w-5 h-5 text-amber-500 fill-amber-400" aria-hidden="true" />
-                <span>Projet de la semaine</span>
+                <span>{t.homeProjectOfWeek}</span>
               </h2>
               <button
                 type="button"
                 onClick={() => onNavigate('ateliers')}
                 className="text-sm font-semibold text-blue-600 hover:text-blue-700 whitespace-nowrap"
               >
-                Galerie →
+                {t.homeGallery}
               </button>
             </div>
 
@@ -261,7 +268,7 @@ export function HomeView({
                   {featuredAtelier.titre}
                 </h3>
                 <p className="text-xs text-slate-500 mt-1">
-                  Par {featuredAtelier.prenom} {featuredAtelier.nom} · {featuredAtelier.classe} ·{' '}
+                  {featuredAtelier.prenom} {featuredAtelier.nom} · {featuredAtelier.classe} ·{' '}
                   {featuredAtelier.groupe}
                 </p>
                 <p className="text-sm text-slate-600 mt-2 line-clamp-2">
@@ -269,24 +276,22 @@ export function HomeView({
                 </p>
                 <div className="mt-3 flex items-center gap-2 text-xs font-semibold text-rose-600">
                   <Heart className="w-4 h-4 fill-rose-500" aria-hidden="true" />
-                  <span className="tabular-nums">{featuredAtelier.likes} J&apos;aime</span>
+                  <span className="tabular-nums">
+                    {featuredAtelier.likes} {t.homeLikes}
+                  </span>
                 </div>
               </div>
             ) : (
               <div className="rounded-2xl bg-slate-50 border border-slate-200 p-6 text-center">
                 <div className="text-4xl mb-2">🔧✨</div>
-                <p className="font-semibold text-slate-800">
-                  Sois le premier à publier ton projet !
-                </p>
-                <p className="text-sm text-slate-500 mt-1 mb-4">
-                  Prends en photo ton robot ou ton jeu Scratch et partage-le dans les Ateliers.
-                </p>
+                <p className="font-semibold text-slate-800">{t.homeFirstProject}</p>
+                <p className="text-sm text-slate-500 mt-1 mb-4">{t.homeFirstProjectSub}</p>
                 <button
                   type="button"
                   onClick={() => onNavigate('ateliers')}
                   className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors"
                 >
-                  Aller aux Ateliers
+                  {t.homeGoAteliers}
                 </button>
               </div>
             )}

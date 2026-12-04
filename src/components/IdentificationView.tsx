@@ -18,6 +18,9 @@ import {
   getAvatarEmoji,
   verifySchoolCode,
 } from '../utils/robotixLogic';
+import { useLanguage } from '../context/LanguageContext';
+import { formatTargetGroupForLang } from '../utils/i18n';
+import { LanguageSwitcher } from './LanguageSwitcher';
 
 interface IdentificationViewProps {
   schools: School[];
@@ -51,6 +54,7 @@ export function IdentificationView({
   onOpenProfModal,
   onOpenParentModal,
 }: IdentificationViewProps) {
+  const { lang, t } = useLanguage();
   const [codeEcole, setCodeEcole] = useState('');
   const [nom, setNom] = useState('');
   const [prenom, setPrenom] = useState('');
@@ -158,34 +162,38 @@ export function IdentificationView({
 
   return (
     <div className="min-h-screen bg-[#F7F9FC] flex flex-col">
-      {/* Top Bar minimaliste pour Identification + accès Espace Parent & Mode Prof */}
+      {/* Top Bar minimaliste pour Identification + sélecteur de langue + accès Espace Parent & Mode Prof */}
       <header className="bg-white border-b border-slate-200">
-        <div className="max-w-6xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-6">
-          <div className="font-display text-lg sm:text-xl font-extrabold tracking-tight text-blue-600 flex items-center gap-1.5 sm:gap-2 whitespace-nowrap shrink-0">
+        <div className="max-w-6xl mx-auto px-2.5 sm:px-6 h-16 flex items-center justify-between gap-1.5 sm:gap-4">
+          <div
+            className="text-base sm:text-xl font-extrabold tracking-tight text-blue-600 flex items-center gap-1 sm:gap-2 whitespace-nowrap shrink-0"
+            dir="ltr"
+          >
             <span aria-hidden="true">🤖</span>
-            <span>ROBOTIX</span>
+            <span className="robotix-logo-brand">ROBOTIX</span>
           </div>
-          <div className="hidden md:block text-sm text-slate-500 truncate">
-            {primarySchool
-              ? `🏫 ${primarySchool.nomEcole}`
-              : '🇲🇦 Robotique & Scratch · CP à 6ème'}
+          <div className="hidden lg:block text-sm text-slate-500 truncate">
+            {primarySchool ? `🏫 ${primarySchool.nomEcole}` : t.idTopSubtitle}
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <LanguageSwitcher compact />
             <button
               type="button"
               onClick={onOpenParentModal}
-              className="px-2.5 sm:px-3.5 py-2 rounded-lg text-xs font-bold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5"
+              aria-label={t.espaceParent}
+              className="px-2 sm:px-3 py-1.5 sm:py-2 rounded-lg text-xs font-bold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5"
             >
               <span aria-hidden="true">👨‍👩‍👧</span>
-              <span>Espace Parent</span>
+              <span className="hidden sm:inline">{t.espaceParent}</span>
             </button>
             <button
               type="button"
               onClick={onOpenProfModal}
-              className="px-2.5 sm:px-3.5 py-2 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-slate-200 transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5"
+              aria-label={t.modeProf}
+              className="px-2 sm:px-3 py-1.5 sm:py-2 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-slate-200 transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5"
             >
-              <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Mode Prof</span>
+              <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span className="hidden sm:inline">{t.modeProf}</span>
             </button>
           </div>
         </div>
@@ -197,7 +205,7 @@ export function IdentificationView({
             role="alert"
             className="mb-6 rounded-2xl bg-amber-50 border border-amber-200 p-4 text-sm text-amber-900"
           >
-            <strong>⚠️ Connexion Firestore :</strong> {firestoreWarning}
+            <strong>⚠️ Firestore :</strong> {firestoreWarning}
           </div>
         )}
 
@@ -205,15 +213,14 @@ export function IdentificationView({
           {/* Colonne gauche : Visuel de bienvenue + explication enfant */}
           <div className="lg:col-span-5 bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 flex flex-col justify-between">
             <div>
-              <p className="text-sm font-semibold text-blue-600 mb-2">
-                👋 Bienvenue sur ROBOTIX !
-              </p>
+              <p className="text-sm font-semibold text-blue-600 mb-2">{t.idWelcomeBadge}</p>
               <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-slate-900 leading-tight mb-4">
-                Prêt à programmer des robots et jouer avec Scratch ? 🚀
+                {t.idHeroTitle}
               </h1>
               <p className="text-slate-600 text-base leading-relaxed mb-6">
-                Avant de découvrir tes leçons, quiz et ateliers créatifs, identifie-toi avec le{' '}
-                <strong className="text-slate-900">Code École</strong> donné par ton Professeur.
+                {t.idHeroBodyPrefix}
+                <strong className="text-slate-900">{t.idHeroBodyCode}</strong>
+                {t.idHeroBodySuffix}
               </p>
             </div>
 
@@ -221,7 +228,7 @@ export function IdentificationView({
               {!imgError ? (
                 <img
                   src="/src/assets/images/identification_robot_mascot_1796152916359.jpg"
-                  alt="Mascotte robot ROBOTIX accueillant les élèves"
+                  alt="ROBOTIX"
                   referrerPolicy="no-referrer"
                   onError={() => setImgError(true)}
                   className="w-full h-full object-cover"
@@ -229,17 +236,17 @@ export function IdentificationView({
               ) : (
                 <div className="text-center p-6">
                   <div className="text-6xl mb-2">🤖</div>
-                  <p className="font-display font-bold text-blue-700">Atelier ROBOTIX</p>
+                  <p className="robotix-logo-brand font-bold text-blue-700">ROBOTIX</p>
                 </div>
               )}
             </div>
 
             <div className="mt-6 pt-5 border-t border-slate-100 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate-500">
-              <span>📚 Du CP à la 6ème</span>
+              <span>{t.idFeatureLevels}</span>
               <span aria-hidden="true">·</span>
-              <span>🏅 Badges & Points</span>
+              <span>{t.idFeatureBadges}</span>
               <span aria-hidden="true">·</span>
-              <span>🔧 Galerie d&apos;Ateliers</span>
+              <span>{t.idFeatureAteliers}</span>
             </div>
           </div>
 
@@ -252,23 +259,21 @@ export function IdentificationView({
                 </div>
                 <div className="inline-flex items-center gap-2 text-emerald-700 font-semibold text-sm mb-3">
                   <CheckCircle2 className="w-5 h-5" aria-hidden="true" />
-                  <span>Demande envoyée avec succès</span>
+                  <span>{t.idPendingSent}</span>
                 </div>
                 <h2 className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900 mb-3">
-                  Demande envoyée ! Demande à ton Prof de valider 🎉
+                  {t.idPendingTitle}
                 </h2>
                 <p className="text-slate-600 text-sm leading-relaxed mb-6">
-                  Bonjour{' '}
                   <strong className="text-slate-900">
                     {pendingRequest.prenom} {pendingRequest.nom}
                   </strong>{' '}
-                  ({pendingRequest.classe} · {pendingRequest.groupe}). Dès que ton Prof cliquera
-                  sur <strong>Accepter</strong>, tu entreras automatiquement dans ROBOTIX !
+                  ({pendingRequest.classe} · {pendingRequest.groupe})
                 </p>
 
                 <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 mb-6 flex items-center justify-center gap-3 text-sm text-slate-600">
                   <Clock className="w-4 h-4 text-blue-600 shrink-0" aria-hidden="true" />
-                  <span>En attente de validation en temps réel par le Professeur…</span>
+                  <span>{t.idPendingWait}</span>
                 </div>
 
                 <button
@@ -277,7 +282,7 @@ export function IdentificationView({
                   className="inline-flex items-center gap-2 text-xs font-semibold text-slate-500 hover:text-slate-800 transition-colors"
                 >
                   <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Modifier mes informations ou changer d&apos;élève</span>
+                  <span>{t.idPendingReset}</span>
                 </button>
               </div>
             ) : (
@@ -285,11 +290,9 @@ export function IdentificationView({
                 <div className="flex items-center justify-between gap-4 mb-6">
                   <div>
                     <h2 className="font-display text-2xl font-extrabold text-slate-900">
-                      🔑 Identification Élève
+                      {t.idFormTitle}
                     </h2>
-                    <p className="text-sm text-slate-500 mt-1">
-                      Remplis ta fiche pour rejoindre ton école.
-                    </p>
+                    <p className="text-sm text-slate-500 mt-1">{t.idFormSubtitle}</p>
                   </div>
                 </div>
 
@@ -338,7 +341,7 @@ export function IdentificationView({
                       htmlFor="id-code-ecole"
                       className="block text-sm font-semibold text-slate-700 mb-1.5"
                     >
-                      🔐 Code École secret
+                      {t.idSchoolCodeLabel}
                     </label>
                     <input
                       id="id-code-ecole"
@@ -346,7 +349,7 @@ export function IdentificationView({
                       required
                       value={codeEcole}
                       onChange={(e) => setCodeEcole(e.target.value)}
-                      placeholder="Ex : ROBOTIX-FEZ-2026"
+                      placeholder="ROBOTIX-FEZ-2026"
                       className="w-full px-4 py-3 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none font-mono uppercase tracking-wider text-slate-900"
                     />
                   </div>
@@ -358,7 +361,7 @@ export function IdentificationView({
                         htmlFor="id-prenom"
                         className="block text-sm font-semibold text-slate-700 mb-1.5"
                       >
-                        🙂 Prénom
+                        {t.idFirstNameLabel}
                       </label>
                       <input
                         id="id-prenom"
@@ -366,7 +369,7 @@ export function IdentificationView({
                         required
                         value={prenom}
                         onChange={(e) => setPrenom(e.target.value)}
-                        placeholder="Ex : Youssef"
+                        placeholder="Youssef"
                         className="w-full px-4 py-3 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none text-slate-900"
                       />
                     </div>
@@ -375,7 +378,7 @@ export function IdentificationView({
                         htmlFor="id-nom"
                         className="block text-sm font-semibold text-slate-700 mb-1.5"
                       >
-                        📛 Nom de famille
+                        {t.idLastNameLabel}
                       </label>
                       <input
                         id="id-nom"
@@ -383,7 +386,7 @@ export function IdentificationView({
                         required
                         value={nom}
                         onChange={(e) => setNom(e.target.value)}
-                        placeholder="Ex : El Amrani"
+                        placeholder="El Amrani"
                         className="w-full px-4 py-3 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none text-slate-900"
                       />
                     </div>
@@ -396,7 +399,7 @@ export function IdentificationView({
                         htmlFor="id-classe"
                         className="block text-sm font-semibold text-slate-700 mb-1.5"
                       >
-                        🎒 Classe
+                        {t.idClassLabel}
                       </label>
                       <select
                         id="id-classe"
@@ -413,7 +416,7 @@ export function IdentificationView({
                     </div>
                     <div>
                       <span className="block text-sm font-semibold text-slate-700 mb-1.5">
-                        👥 Groupe
+                        {t.idGroupLabel}
                       </span>
                       <div className="grid grid-cols-2 gap-2">
                         {GROUPES.map((g) => {
@@ -429,7 +432,7 @@ export function IdentificationView({
                                   : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                               }`}
                             >
-                              {g}
+                              {formatTargetGroupForLang(g === 'Groupe A' ? 'A' : 'B', lang)}
                             </button>
                           );
                         })}
@@ -440,17 +443,18 @@ export function IdentificationView({
                   {/* Choix Avatar (Fille ou Garçon) */}
                   <div>
                     <span className="block text-sm font-semibold text-slate-700 mb-2">
-                      🎭 Choisis ton Avatar
+                      {t.idAvatarLabel}
                     </span>
                     <div className="grid grid-cols-2 gap-3">
                       {AVATARS.map((item) => {
                         const selected = avatar === item.key;
+                        const avatarLabel = item.key === 'fille' ? t.idGirl : t.idBoy;
                         return (
                           <button
                             key={item.key}
                             type="button"
                             onClick={() => setAvatar(item.key)}
-                            aria-label={`Choisir avatar ${item.label}`}
+                            aria-label={avatarLabel}
                             aria-pressed={selected}
                             className={`flex items-center justify-center gap-3 py-3.5 px-4 rounded-2xl border-2 transition-all ${
                               selected
@@ -462,7 +466,7 @@ export function IdentificationView({
                               {item.emoji}
                             </span>
                             <span className="text-sm font-bold text-slate-800">
-                              {item.label}
+                              {avatarLabel}
                             </span>
                           </button>
                         );
@@ -476,10 +480,8 @@ export function IdentificationView({
                     className="w-full py-3.5 px-6 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-bold text-base transition-colors flex items-center justify-center gap-2 shadow-sm"
                   >
                     <Sparkles className="w-5 h-5" aria-hidden="true" />
-                    <span>
-                      {submitting ? 'Envoi en cours…' : "Envoyer ma demande d'accès"}
-                    </span>
-                    <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                    <span>{submitting ? t.idSubmittingBtn : t.idSubmitBtn}</span>
+                    <ArrowRight className="w-4 h-4 rtl:rotate-180" aria-hidden="true" />
                   </button>
                 </form>
 
@@ -490,12 +492,10 @@ export function IdentificationView({
                       <h3 className="font-display text-xl font-extrabold flex items-center gap-2">
                         <span aria-hidden="true">🔓</span>
                         <span className="bg-gradient-to-r from-emerald-600 via-teal-600 to-blue-600 bg-clip-text text-transparent">
-                          Connexion
+                          {t.idQuickLoginTitle}
                         </span>
                       </h3>
-                      <p className="text-xs text-slate-600 mt-1">
-                        Tu es déjà inscrit et validé ? Entre ton Nom et ton Prénom pour accéder directement à ton espace élève.
-                      </p>
+                      <p className="text-xs text-slate-600 mt-1">{t.idQuickLoginSubtitle}</p>
                     </div>
 
                     {connexionError && (
@@ -514,7 +514,7 @@ export function IdentificationView({
                             htmlFor="connexion-nom"
                             className="block text-sm font-semibold text-slate-700 mb-1.5"
                           >
-                            📛 Nom
+                            {t.idQuickLoginLastName}
                           </label>
                           <input
                             id="connexion-nom"
@@ -524,7 +524,7 @@ export function IdentificationView({
                               setLoginNom(e.target.value);
                               if (connexionError) setConnexionError(null);
                             }}
-                            placeholder="Ex : El Amrani"
+                            placeholder="El Amrani"
                             className="w-full px-4 py-2.5 rounded-xl border border-emerald-200 bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200 outline-none text-slate-900"
                           />
                         </div>
@@ -533,7 +533,7 @@ export function IdentificationView({
                             htmlFor="connexion-prenom"
                             className="block text-sm font-semibold text-slate-700 mb-1.5"
                           >
-                            🙂 Prénom
+                            {t.idFirstNameLabel}
                           </label>
                           <input
                             id="connexion-prenom"
@@ -543,7 +543,7 @@ export function IdentificationView({
                               setLoginPrenom(e.target.value);
                               if (connexionError) setConnexionError(null);
                             }}
-                            placeholder="Ex : Youssef"
+                            placeholder="Youssef"
                             className="w-full px-4 py-2.5 rounded-xl border border-emerald-200 bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200 outline-none text-slate-900"
                           />
                         </div>
@@ -555,7 +555,7 @@ export function IdentificationView({
                         className="w-full py-3 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-base transition-colors flex items-center justify-center gap-2 shadow-sm"
                       >
                         <LogIn className="w-5 h-5" aria-hidden="true" />
-                        <span>{connecting ? 'Vérification…' : 'Connecter'}</span>
+                        <span>{connecting ? t.idQuickLoginChecking : t.idQuickLoginBtn}</span>
                       </button>
                     </form>
                   </div>
@@ -565,18 +565,16 @@ export function IdentificationView({
                 <div className="mt-5 rounded-2xl bg-indigo-50/70 border border-indigo-200 p-4 flex flex-wrap items-center justify-between gap-3">
                   <div className="min-w-0">
                     <p className="font-display text-sm font-extrabold text-indigo-950">
-                      👨‍👩‍👧 Vous êtes Parent ?
+                      {t.idParentBoxTitle}
                     </p>
-                    <p className="text-xs text-indigo-800/80 mt-0.5">
-                      Suivez les progrès et projets de votre enfant avec le Code École + Code Élève.
-                    </p>
+                    <p className="text-xs text-indigo-800/80 mt-0.5">{t.idParentBoxSubtitle}</p>
                   </div>
                   <button
                     type="button"
                     onClick={onOpenParentModal}
                     className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold whitespace-nowrap transition-colors shadow-xs"
                   >
-                    Accéder à l&apos;Espace Parent
+                    {t.idParentBoxBtn}
                   </button>
                 </div>
               </div>

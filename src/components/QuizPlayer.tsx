@@ -3,6 +3,8 @@ import { CheckCircle2, XCircle, Download, Trophy, FileText, Image as ImageIcon }
 import type { Exercise, Lesson, Result, School, Student } from '../types';
 import { evaluateQuiz, formatShortDate, isAnswerCorrect } from '../utils/robotixLogic';
 import { downloadEvaluationPdf, downloadExercisePdf } from '../utils/mediaAndPdf';
+import { useLanguage } from '../context/LanguageContext';
+import { getTranslatedLessonTitle, getTranslatedQuestion } from '../utils/i18n';
 
 interface QuizPlayerProps {
   lesson: Lesson;
@@ -32,6 +34,7 @@ export function QuizPlayer({
   existingResult,
   onRecordResult,
 }: QuizPlayerProps) {
+  const { lang, t } = useLanguage();
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [checkedIds, setCheckedIds] = useState<Record<string, boolean>>({});
   const [finished, setFinished] = useState(false);
@@ -54,6 +57,7 @@ export function QuizPlayer({
   const isPublished = hasQuestions || hasAttachedFile;
 
   const questions = exercise?.questions ?? [];
+  const translatedLessonTitle = getTranslatedLessonTitle(lesson, lang);
 
   // Score en direct /20 basé sur les questions déjà validées
   const liveScoreSur20 = useMemo(() => {
@@ -75,13 +79,9 @@ export function QuizPlayer({
       <div className="bg-white rounded-3xl border border-slate-200 p-10 text-center">
         <div className="text-5xl mb-3">🛠️🤖</div>
         <h3 className="font-display text-xl font-extrabold text-slate-900">
-          {type === 'evaluation'
-            ? "Le Prof prépare encore l'évaluation"
-            : "Le Prof prépare encore l'exercice"}
+          {type === 'evaluation' ? t.quizNotReadyEval : t.quizNotReadyEx}
         </h3>
-        <p className="text-sm text-slate-500 mt-2 max-w-md mx-auto">
-          Dès que ton Professeur cliquera sur <strong>Publier</strong>, le contenu apparaîtra ici automatiquement !
-        </p>
+        <p className="text-sm text-slate-500 mt-2 max-w-md mx-auto">{t.quizNotReadySub}</p>
       </div>
     );
   }
@@ -97,7 +97,7 @@ export function QuizPlayer({
             ) : (
               <FileText className="w-5 h-5 text-rose-600" aria-hidden="true" />
             )}
-            <span>{exercise.fichier_nom || "Fiche d'exercice du Professeur"}</span>
+            <span>{exercise.fichier_nom || translatedLessonTitle}</span>
           </div>
           <a
             href={exercise.fichier_URL}
@@ -107,7 +107,7 @@ export function QuizPlayer({
             className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-sm"
           >
             <Download className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Ouvrir / Télécharger le fichier</span>
+            <span>{t.resumeOpenFileBtn}</span>
           </a>
         </div>
 
@@ -115,14 +115,14 @@ export function QuizPlayer({
         exercise.fichier_URL.startsWith('data:image/') ? (
           <img
             src={exercise.fichier_URL}
-            alt={`Fiche d'exercice pour ${lesson.titre}`}
+            alt={translatedLessonTitle}
             referrerPolicy="no-referrer"
             className="w-full max-h-[540px] object-contain rounded-2xl border border-slate-100 bg-slate-50"
           />
         ) : exercise.fichier_URL.startsWith('data:application/pdf') ? (
           <iframe
             src={exercise.fichier_URL}
-            title={`PDF Exercice ${lesson.titre}`}
+            title={`PDF ${translatedLessonTitle}`}
             className="w-full h-[500px] rounded-2xl border border-slate-200"
           />
         ) : null}
@@ -153,13 +153,13 @@ export function QuizPlayer({
           <div>
             <p className="text-sm font-bold text-blue-600">
               {existingResult.badgeGagne ||
-                (type === 'evaluation' ? 'Évaluation déjà terminée' : 'Exercice déjà terminé')}
+                (type === 'evaluation' ? t.quizAlreadyDoneEval : t.quizAlreadyDoneEx)}
             </p>
             <h3 className="font-display text-3xl sm:text-4xl font-extrabold text-slate-900 mt-1 tabular-nums">
-              Ta note : {existingResult.score} / 20
+              {t.quizYourGrade(existingResult.score)}
             </h3>
             <p className="text-sm text-slate-600 mt-2">
-              Terminé le {formatShortDate(existingResult.date)} · Résultat enregistré dans ton profil !
+              {t.quizDoneOn(formatShortDate(existingResult.date))}
             </p>
           </div>
 
@@ -182,7 +182,7 @@ export function QuizPlayer({
                 className="px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold inline-flex items-center gap-2 shadow-sm"
               >
                 <Download className="w-4 h-4" aria-hidden="true" />
-                <span>Télécharger mon Évaluation en PDF</span>
+                <span>{t.quizDownloadEvalPdf}</span>
               </button>
             </div>
           )}
@@ -236,11 +236,11 @@ export function QuizPlayer({
       <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
         <div>
           <p className="text-xs font-semibold text-slate-500">
-            {type === 'evaluation' ? '🎯 Évaluation notée sur 20' : '🧩 Exercice interactif'} ·{' '}
-            {checkedCount}/{questions.length} réponses vérifiées
+            {type === 'evaluation' ? t.quizEvalHeader : t.quizExHeader} ·{' '}
+            {t.quizVerifiedCount(checkedCount, questions.length)}
           </p>
-          <p className="font-display text-lg font-extrabold text-slate-900 mt-0.5">
-            {lesson.titre}
+          <p dir="auto" className="font-display text-lg font-extrabold text-slate-900 mt-0.5">
+            {translatedLessonTitle}
           </p>
         </div>
 
@@ -259,11 +259,11 @@ export function QuizPlayer({
               className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
             >
               <Download className="w-3.5 h-3.5 text-blue-600" aria-hidden="true" />
-              <span>Télécharger en PDF</span>
+              <span>{t.quizDownloadPdf}</span>
             </button>
           )}
-          <div className="text-right">
-            <p className="text-xs font-medium text-slate-500">Score en direct</p>
+          <div className="text-end">
+            <p className="text-xs font-medium text-slate-500">{t.quizLiveScore}</p>
             <p className="font-mono text-2xl font-extrabold text-blue-600 tabular-nums">
               {liveScoreSur20} / 20
             </p>
@@ -277,6 +277,7 @@ export function QuizPlayer({
           const isChecked = Boolean(checkedIds[q.id]);
           const studentAns = answers[q.id] ?? '';
           const correct = isChecked && isAnswerCorrect(q, studentAns);
+          const translated = getTranslatedQuestion(q, lang);
 
           return (
             <div
@@ -290,12 +291,12 @@ export function QuizPlayer({
               }`}
             >
               <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
-                <h4 className="font-display text-base sm:text-lg font-bold text-slate-900">
-                  <span className="text-blue-600 mr-1.5">Q{idx + 1}.</span>
-                  {q.question}
+                <h4 dir="auto" className="font-display text-base sm:text-lg font-bold text-slate-900">
+                  <span className="text-blue-600 me-1.5">Q{idx + 1}.</span>
+                  {translated.question}
                 </h4>
                 <span className="font-mono text-xs font-bold text-slate-600 whitespace-nowrap shrink-0">
-                  Barème : {q.points} pts
+                  {t.quizPointsScale(q.points)}
                 </span>
               </div>
 
@@ -309,26 +310,26 @@ export function QuizPlayer({
                     onChange={(e) =>
                       setAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))
                     }
-                    placeholder="Écris ta réponse ici…"
-                    aria-label={`Réponse pour la question ${idx + 1}`}
+                    placeholder={t.quizAnswerPlaceholder}
+                    aria-label={`Q${idx + 1}`}
                     className="w-full px-4 py-3 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-blue-500 outline-none text-sm font-semibold text-slate-900 disabled:opacity-75"
                   />
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {q.choix.map((choice, cIdx) => {
-                    const selected = studentAns === choice;
-                    const isRightChoice =
-                      isChecked && isAnswerCorrect(q, choice);
+                  {translated.choix.map((choiceObj, cIdx) => {
+                    const selected = studentAns === choiceObj.raw;
+                    const isRightChoice = isChecked && isAnswerCorrect(q, choiceObj.raw);
                     return (
                       <button
                         key={cIdx}
                         type="button"
+                        dir="auto"
                         disabled={isChecked}
                         onClick={() =>
-                          setAnswers((prev) => ({ ...prev, [q.id]: choice }))
+                          setAnswers((prev) => ({ ...prev, [q.id]: choiceObj.raw }))
                         }
-                        className={`text-left px-4 py-3 rounded-xl border-2 text-sm font-semibold transition-all ${
+                        className={`text-start px-4 py-3 rounded-xl border-2 text-sm font-semibold transition-all ${
                           isChecked
                             ? isRightChoice
                               ? 'border-emerald-500 bg-emerald-50 text-emerald-900'
@@ -340,7 +341,7 @@ export function QuizPlayer({
                               : 'border-slate-200 bg-white hover:border-blue-300 text-slate-800'
                         }`}
                       >
-                        {choice}
+                        {choiceObj.label}
                       </button>
                     );
                   })}
@@ -356,7 +357,7 @@ export function QuizPlayer({
                     onClick={() => handleValidateQuestion(q.id)}
                     className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-xs font-bold transition-colors"
                   >
-                    Vérifier ma réponse
+                    {t.quizCheckAnswer}
                   </button>
                 </div>
               ) : (
@@ -375,10 +376,14 @@ export function QuizPlayer({
                   <div>
                     <p className="font-bold">
                       {correct
-                        ? `Bravo ! +${q.points} points 🎉`
-                        : `Oups ! La bonne réponse était : « ${q.bonneReponse} »`}
+                        ? t.quizCorrectMsg(q.points)
+                        : t.quizWrongMsg(translated.bonneReponseLabel)}
                     </p>
-                    <p className="text-xs mt-1 opacity-90">{q.explication}</p>
+                    {translated.explication && (
+                      <p dir="auto" className="text-xs mt-1 opacity-90">
+                        {translated.explication}
+                      </p>
+                    )}
                   </div>
                 </div>
               )}
@@ -396,11 +401,7 @@ export function QuizPlayer({
             className="px-8 py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-base transition-colors shadow-sm flex items-center gap-2"
           >
             <Trophy className="w-5 h-5" aria-hidden="true" />
-            <span>
-              {allChecked
-                ? 'Voir mon résultat et mon Badge !'
-                : 'Terminer et calculer ma note /20'}
-            </span>
+            <span>{allChecked ? t.quizFinishSeeResult : t.quizFinishCalculate}</span>
           </button>
         </div>
       ) : (
@@ -409,16 +410,11 @@ export function QuizPlayer({
           <div>
             <p className="text-sm font-bold text-blue-600">{outcome.medalLabel}</p>
             <h3 className="font-display text-3xl sm:text-4xl font-extrabold text-slate-900 mt-1 tabular-nums">
-              Ta note : {outcome.scoreSur20} / 20
+              {t.quizYourGrade(outcome.scoreSur20)}
             </h3>
             <p className="text-sm text-slate-600 mt-2">
-              {outcome.correctCount} bonne(s) réponse(s) sur {outcome.totalQuestions} ·{' '}
-              <strong className="text-emerald-700">+{outcome.earnedXp} Points Robotix</strong>{' '}
-              {savingResult
-                ? '(enregistrement…)'
-                : savedOnce
-                  ? 'ajoutés à ton profil !'
-                  : ''}
+              {t.quizSummaryLine(outcome.correctCount, outcome.totalQuestions, outcome.earnedXp)}{' '}
+              {savingResult ? '…' : savedOnce ? t.quizAddedToProfile : ''}
             </p>
           </div>
 
@@ -441,7 +437,7 @@ export function QuizPlayer({
                 className="px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold inline-flex items-center gap-2 shadow-sm"
               >
                 <Download className="w-4 h-4" aria-hidden="true" />
-                <span>Télécharger mon Évaluation en PDF</span>
+                <span>{t.quizDownloadEvalPdf}</span>
               </button>
             </div>
           )}

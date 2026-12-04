@@ -32,6 +32,12 @@ import {
   mapGeminiQuestionsToExerciseQuestions,
 } from '../utils/robotixLogic';
 import { callGoogleGemini, type GeminiPart } from '../utils/geminiClient';
+import { useLanguage } from '../context/LanguageContext';
+import {
+  getTranslatedLessonResume,
+  getTranslatedLessonTitle,
+  hasArabicChars,
+} from '../utils/i18n';
 
 interface LessonResumeTabProps {
   lesson: Lesson;
@@ -76,6 +82,7 @@ export function LessonResumeTab({
   existingEvaluation,
   onSwitchSubTab,
 }: LessonResumeTabProps) {
+  const { lang, t } = useLanguage();
   // États d'upload manuel
   const [urlInput, setUrlInput] = useState(
     lesson.resumePDF_URL && lesson.resumePDF_URL.startsWith('http') ? lesson.resumePDF_URL : ''
@@ -441,19 +448,28 @@ export function LessonResumeTab({
 
   const hasPublishedSummary =
     lesson.statut === 'publie' && (Boolean(lesson.resume.trim()) || Boolean(lesson.resumePDF_URL));
-  const resumeParagraphs = splitResumeParagraphs(lesson.resume);
+  const translatedLessonTitle = getTranslatedLessonTitle(lesson, lang);
+  const translatedResumeText = getTranslatedLessonResume(lesson, lang);
+  const resumeParagraphs = splitResumeParagraphs(translatedResumeText);
 
   const handleDownloadResumePdf = async () => {
     setPdfError(null);
     setDownloadingPdf(true);
     try {
       const images = extractResumeImagesForPdf(lesson);
+      const pdfLang =
+        lang === 'en'
+          ? 'en'
+          : hasArabicChars(translatedResumeText) || hasArabicChars(translatedLessonTitle)
+            ? 'ar'
+            : 'fr';
       await downloadResumePdf({
         schoolName: school?.nomEcole ?? 'École Primaire ROBOTIX',
-        lessonTitle: lesson.titre,
+        lessonTitle: translatedLessonTitle,
         niveau: lesson.niveau,
-        resumeText: lesson.resume,
+        resumeText: translatedResumeText,
         images,
+        lang: pdfLang,
       });
     } catch (err) {
       setPdfError(err instanceof Error && err.message ? err.message : PHOTO_LOAD_ERROR_MESSAGE);
@@ -470,13 +486,12 @@ export function LessonResumeTab({
         className="w-full max-w-[800px] mx-auto bg-white rounded-[16px] border border-slate-200/90 shadow-sm p-5 overflow-x-hidden box-border font-resume"
       >
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-5 min-w-0">
-          <div className="min-w-0 text-left">
-            <h3 className="font-resume text-[22px] sm:text-[26px] font-extrabold text-[#1E3A8A] leading-snug text-left break-words">
-              📖 Résumé de la leçon
+          <div className="min-w-0 text-start">
+            <h3 className="font-resume text-[22px] sm:text-[26px] font-extrabold text-[#1E3A8A] leading-snug text-start break-words">
+              {t.resumeTitle}
             </h3>
-            <p className="font-resume text-[13px] font-semibold text-[#6B7280] mt-1 text-left">
-              Niveau {lesson.niveau} -{' '}
-              {lesson.statut === 'publie' ? 'Version publiée' : 'Version brouillon'}
+            <p className="font-resume text-[13px] font-semibold text-[#6B7280] mt-1 text-start">
+              {t.resumeSubtitle(lesson.niveau, lesson.statut === 'publie')}
             </p>
           </div>
 
@@ -484,7 +499,7 @@ export function LessonResumeTab({
             <button
               type="button"
               disabled={downloadingPdf}
-              aria-label="Télécharger le résumé en PDF"
+              aria-label={t.resumeDownloadBtn}
               onClick={handleDownloadResumePdf}
               className="self-start sm:self-auto inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-[14px] font-bold px-4 py-[10px] leading-none transition-colors whitespace-nowrap shrink-0 max-w-full shadow-xs"
             >
@@ -493,7 +508,7 @@ export function LessonResumeTab({
               ) : (
                 <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
               )}
-              <span>{downloadingPdf ? 'Préparation…' : 'Télécharger'}</span>
+              <span>{downloadingPdf ? t.resumeDownloadingBtn : t.resumeDownloadBtn}</span>
             </button>
           )}
         </div>
@@ -514,7 +529,7 @@ export function LessonResumeTab({
               onClick={handleFocusResumeEditor}
               className="px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs sm:text-sm font-bold transition-colors whitespace-nowrap"
             >
-              ✏️ {hasPublishedSummary ? 'Modifier le résumé' : 'Rédiger le résumé'}
+              ✏️ {hasPublishedSummary ? t.resumeEditBtn : t.resumeWriteBtn}
             </button>
             {(Boolean(lesson.resume.trim()) ||
               Boolean(lesson.resumeBrouillon?.trim()) ||
@@ -524,7 +539,7 @@ export function LessonResumeTab({
                 onClick={() => setConfirmDeleteResume(true)}
                 className="px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs sm:text-sm font-bold transition-colors whitespace-nowrap"
               >
-                🗑️ Supprimer le résumé
+                🗑️ {t.resumeDeleteBtn}
               </button>
             )}
           </div>
@@ -534,12 +549,10 @@ export function LessonResumeTab({
           <div className="rounded-[16px] bg-[#FFFBEB] border border-[#FDE68A] p-6 text-center">
             <div className="text-5xl mb-3">📝🤖</div>
             <p className="font-resume text-lg font-extrabold text-[#1E3A8A]">
-              Le Prof prépare encore le résumé de cette leçon !
+              {t.resumeEmptyTitle}
             </p>
             <p className="font-resume text-sm text-[#6B7280] mt-1">
-              {isProfMode
-                ? 'Utilise les outils ci-dessous (import manuel ou génération IA) puis clique sur « Publier le Résumé ».'
-                : 'Reviens très vite pour découvrir tous les secrets de cette leçon.'}
+              {isProfMode ? t.resumeEmptySubProf : t.resumeEmptySubStudent}
             </p>
           </div>
         ) : (
@@ -547,12 +560,13 @@ export function LessonResumeTab({
             {resumeParagraphs.length > 0 && (
               <div
                 data-testid="resume-content-box"
-                className="w-full max-w-full rounded-[16px] bg-[#FFFBEB] border border-[#FDE68A] p-5 text-left overflow-x-hidden space-y-[12px]"
+                dir={hasArabicChars(translatedResumeText) ? 'rtl' : 'ltr'}
+                className="w-full max-w-full rounded-[16px] bg-[#FFFBEB] border border-[#FDE68A] p-5 text-start overflow-x-hidden space-y-[12px]"
               >
                 {resumeParagraphs.map((paragraph, idx) => (
                   <p
                     key={idx}
-                    className="font-resume text-[18px] sm:text-[19px] text-[#1F2937] leading-[1.7] text-left break-words [overflow-wrap:anywhere] whitespace-pre-line m-0"
+                    className="font-resume text-[18px] sm:text-[19px] text-[#1F2937] leading-[1.7] text-start break-words [overflow-wrap:anywhere] whitespace-pre-line m-0"
                   >
                     {paragraph}
                   </p>
@@ -569,7 +583,7 @@ export function LessonResumeTab({
                     ) : (
                       <FileText className="w-5 h-5 text-rose-600 shrink-0" aria-hidden="true" />
                     )}
-                    <span className="break-words">{lesson.resumeFileName || 'Document du Professeur'}</span>
+                    <span className="break-words">{lesson.resumeFileName || 'Document'}</span>
                   </div>
                   <a
                     href={lesson.resumePDF_URL}
@@ -579,7 +593,7 @@ export function LessonResumeTab({
                     className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
                   >
                     <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                    <span>Ouvrir / Télécharger le fichier</span>
+                    <span>{t.resumeOpenFileBtn}</span>
                   </a>
                 </div>
 
@@ -587,7 +601,7 @@ export function LessonResumeTab({
                 lesson.resumePDF_URL.startsWith('data:image/') ? (
                   <img
                     src={lesson.resumePDF_URL}
-                    alt={`Support de cours pour ${lesson.titre}`}
+                    alt={translatedLessonTitle}
                     referrerPolicy="no-referrer"
                     className="w-full max-h-[520px] object-contain rounded-xl border border-slate-100 bg-slate-50"
                   />

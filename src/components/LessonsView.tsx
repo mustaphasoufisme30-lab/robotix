@@ -33,6 +33,12 @@ import { LessonRechercheTab } from './LessonRechercheTab';
 import { ProfRechercheForm } from './ProfRechercheForm';
 import { ExerciseProfBuilder } from './ExerciseProfBuilder';
 import { QuizPlayer } from './QuizPlayer';
+import { useLanguage } from '../context/LanguageContext';
+import {
+  formatLevelForLang,
+  formatTargetGroupForLang,
+  getTranslatedLessonTitle,
+} from '../utils/i18n';
 
 interface LessonsViewProps {
   lessons: Lesson[];
@@ -103,6 +109,7 @@ export function LessonsView({
   onSaveExercise,
   onRecordResult,
 }: LessonsViewProps) {
+  const { lang, t } = useLanguage();
   // Filtres Mode Prof uniquement ("Voir par Classe : Toutes / CP / CE1 / CE2 / CM1 / CM2 / 6ème")
   const [profClassFilter, setProfClassFilter] = useState<'Toutes' | NiveauClasse>('Toutes');
   const [profGroupFilter, setProfGroupFilter] = useState<'Tous' | TargetGroupe>('Tous');
@@ -346,8 +353,8 @@ export function LessonsView({
             }}
             className="inline-flex items-center gap-2 text-sm font-bold text-slate-600 hover:text-blue-600 transition-colors"
           >
-            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-            <span>Retour aux leçons</span>
+            <ArrowLeft className="w-4 h-4 rtl:rotate-180" aria-hidden="true" />
+            <span>{t.lessonsBackToLessons}</span>
           </button>
 
           {isProfMode && (
@@ -368,7 +375,7 @@ export function LessonsView({
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  👁️ Afficher
+                  {t.lessonsShowBtn}
                 </button>
                 <button
                   type="button"
@@ -381,7 +388,7 @@ export function LessonsView({
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  🙈 Masquer
+                  {t.lessonsHideBtn}
                 </button>
               </div>
               <button
@@ -390,7 +397,7 @@ export function LessonsView({
                 className="px-3 py-1.5 rounded-lg text-xs font-bold text-rose-600 hover:bg-rose-50 border border-rose-200 inline-flex items-center gap-1.5"
               >
                 <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Supprimer cette leçon</span>
+                <span>{t.lessonsDeleteThisLesson}</span>
               </button>
             </div>
           )}
@@ -402,18 +409,20 @@ export function LessonsView({
             <div>
               <div className="flex flex-wrap items-center gap-2 mb-1">
                 <p className="text-xs font-semibold text-blue-600">
-                  {LEVEL_EMOJIS[activeLesson.classe]} Classe {activeLesson.classe} (
-                  {formatAnneePrimaire(activeLesson.classe)}) ·{' '}
-                  {formatTargetGroupLabel(activeLesson.groupe)}
+                  {LEVEL_EMOJIS[activeLesson.classe]}{' '}
+                  {lang === 'fr'
+                    ? `Classe ${activeLesson.classe} (${formatAnneePrimaire(activeLesson.classe)})`
+                    : formatLevelForLang(activeLesson.classe, lang)}{' '}
+                  · {formatTargetGroupForLang(activeLesson.groupe, lang)}
                 </p>
                 {isProfMode && activeLesson.masquee && (
                   <span className="px-2 py-0.5 rounded-md bg-amber-100 border border-amber-300 text-[11px] font-extrabold text-amber-900">
-                    🙈 Masquée
+                    {t.lessonsHiddenBadge}
                   </span>
                 )}
               </div>
-              <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900">
-                {activeLesson.titre}
+              <h1 dir="auto" className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900">
+                {getTranslatedLessonTitle(activeLesson, lang)}
               </h1>
             </div>
 
@@ -475,7 +484,7 @@ export function LessonsView({
               }`}
             >
               <BookOpen className="w-4 h-4" aria-hidden="true" />
-              <span>Résumé</span>
+              <span>{t.lessonsTabResume}</span>
             </button>
             <button
               type="button"
@@ -489,7 +498,7 @@ export function LessonsView({
               }`}
             >
               <Puzzle className="w-4 h-4" aria-hidden="true" />
-              <span>Exercice</span>
+              <span>{t.lessonsTabExercise}</span>
             </button>
             <button
               type="button"
@@ -503,7 +512,7 @@ export function LessonsView({
               }`}
             >
               <ClipboardCheck className="w-4 h-4" aria-hidden="true" />
-              <span>Évaluation</span>
+              <span>{t.lessonsTabEvaluation}</span>
             </button>
             <button
               type="button"
@@ -517,7 +526,7 @@ export function LessonsView({
               }`}
             >
               <Search className="w-4 h-4" aria-hidden="true" />
-              <span>Recherche</span>
+              <span>{t.lessonsTabRecherche}</span>
               {Boolean(activeLesson.recherche_URL?.trim()) && (
                 <span className="w-2 h-2 rounded-full bg-indigo-500" aria-hidden="true" />
               )}
@@ -660,12 +669,14 @@ export function LessonsView({
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="font-display text-3xl font-extrabold text-slate-900">
-            📚 Leçons de Robotique &amp; Scratch
+            {t.lessonsPageTitle}
           </h1>
           <p className="text-slate-600 text-sm mt-1">
             {isProfMode
-              ? 'Gère les leçons et évaluations de toutes les classes et groupes en temps réel.'
-              : 'Découvre uniquement les leçons et évaluations préparées pour ta classe et ton groupe.'}
+              ? t.lessonsPageSubProf
+              : student
+                ? t.lessonsPageSubStudent(student.classe, student.groupe)
+                : t.lessonsPageSubProf}
           </p>
         </div>
 
@@ -681,7 +692,7 @@ export function LessonsView({
               }
               className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold transition-colors flex items-center gap-2 whitespace-nowrap shadow-sm"
             >
-              <span>➕ Ajouter une Recherche</span>
+              <span>{t.lessonsAddRecherche}</span>
             </button>
             <button
               type="button"
@@ -689,7 +700,7 @@ export function LessonsView({
               className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold transition-colors flex items-center gap-2 whitespace-nowrap shadow-sm"
             >
               <Plus className="w-4 h-4" aria-hidden="true" />
-              <span>Créer une leçon</span>
+              <span>{t.lessonsCreateLesson}</span>
             </button>
           </div>
         )}
@@ -749,12 +760,10 @@ export function LessonsView({
       {isProfMode && (
         <div className="bg-white rounded-3xl border border-slate-200 p-4 sm:p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <span className="text-sm font-extrabold text-slate-800">
-              🏫 Voir par Classe :
-            </span>
+            <span className="text-sm font-extrabold text-slate-800">{t.lessonsViewByClass}</span>
             <div className="flex items-center gap-2">
               <label htmlFor="prof-lesson-group-filter" className="text-xs font-bold text-slate-600">
-                Groupe :
+                {t.lessonsGroupFilter}
               </label>
               <select
                 id="prof-lesson-group-filter"
@@ -762,16 +771,16 @@ export function LessonsView({
                 onChange={(e) => setProfGroupFilter(e.target.value as 'Tous' | TargetGroupe)}
                 className="px-3 py-1.5 rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold text-slate-800"
               >
-                <option value="Tous">Tous les groupes</option>
-                <option value="A">Groupe A</option>
-                <option value="B">Groupe B</option>
+                <option value="Tous">{t.lessonsAllGroups}</option>
+                <option value="A">{formatTargetGroupForLang('A', lang)}</option>
+                <option value="B">{formatTargetGroupForLang('B', lang)}</option>
               </select>
             </div>
           </div>
 
           <div
             role="tablist"
-            aria-label="Voir par Classe"
+            aria-label={t.lessonsViewByClass}
             className="flex flex-wrap gap-2"
           >
             <button
@@ -785,7 +794,7 @@ export function LessonsView({
                   : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-blue-300'
               }`}
             >
-              Toutes ({lessons.length})
+              {t.lessonsAllClasses} ({lessons.length})
             </button>
             {CLASSES.map((level) => {
               const active = profClassFilter === level;
@@ -919,33 +928,33 @@ export function LessonsView({
       {/* Barre de recherche (filtre strictement les leçons autorisées côté élève) */}
       <div className="relative">
         <Search
-          className="w-4 h-4 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none"
+          className="w-4 h-4 text-slate-400 absolute start-4 top-1/2 -translate-y-1/2 pointer-events-none"
           aria-hidden="true"
         />
         <input
           type="search"
-          aria-label="Rechercher une leçon"
+          aria-label={t.lessonsSearchPlaceholderProf}
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           placeholder={
             isStudentOnly && student
-              ? `Rechercher dans mes leçons de ${student.classe}…`
-              : 'Rechercher une leçon par titre ou contenu…'
+              ? t.lessonsSearchPlaceholderStudent(student.classe)
+              : t.lessonsSearchPlaceholderProf
           }
-          className="w-full pl-11 pr-4 py-3 rounded-2xl border border-slate-200 bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none text-sm text-slate-900"
+          className="w-full ps-11 pe-4 py-3 rounded-2xl border border-slate-200 bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none text-sm text-slate-900"
         />
       </div>
 
-      {/* CÔTÉ PROF : Liste dédiée des Recherches ajoutées ("Leçon 1 - 3ème année - [▶ Voir] [✏️ Modifier] [🗑️ Supprimer]") */}
+      {/* CÔTÉ PROF : Liste dédiée des Recherches ajoutées */}
       {isProfMode &&
         displayedLessons.some((l) => Boolean(l.recherche_URL?.trim())) && (
           <section
-            aria-label="Recherches enregistrées"
+            aria-label={t.lessonsRecherchesTitle}
             className="bg-white rounded-3xl border border-indigo-200 p-5 sm:p-6 space-y-3"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-display text-lg font-extrabold text-slate-900">
-                🔍 Recherches des leçons
+                {t.lessonsRecherchesTitle}
               </h2>
               <button
                 type="button"
@@ -957,7 +966,7 @@ export function LessonsView({
                 }
                 className="px-3.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-extrabold transition-colors"
               >
-                ➕ Ajouter une Recherche
+                {t.lessonsAddRecherche}
               </button>
             </div>
             <div className="space-y-2">
@@ -969,14 +978,18 @@ export function LessonsView({
                     className="rounded-2xl border border-slate-200 bg-slate-50/70 px-4 py-3 flex flex-wrap items-center justify-between gap-3"
                   >
                     <p className="text-sm font-bold text-slate-900 min-w-0">
-                      <span>{lesson.titre}</span>
+                      <span dir="auto">{getTranslatedLessonTitle(lesson, lang)}</span>
                       <span className="text-slate-400 mx-1.5">-</span>
                       <span className="text-indigo-700">
-                        {formatAnneePrimaire(lesson.classe)}
+                        {lang === 'fr'
+                          ? formatAnneePrimaire(lesson.classe)
+                          : formatLevelForLang(lesson.classe, lang)}
                       </span>
-                      <span className="text-xs font-semibold text-slate-500 ml-1.5">
-                        ({lesson.classe})
-                      </span>
+                      {lang === 'fr' && (
+                        <span className="text-xs font-semibold text-slate-500 ms-1.5">
+                          ({lesson.classe})
+                        </span>
+                      )}
                     </p>
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
                       <button
@@ -987,7 +1000,7 @@ export function LessonsView({
                         }}
                         className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-colors whitespace-nowrap"
                       >
-                        ▶ Voir
+                        {t.lessonsViewBtn}
                       </button>
                       <button
                         type="button"
@@ -996,14 +1009,14 @@ export function LessonsView({
                         }
                         className="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-bold transition-colors whitespace-nowrap"
                       >
-                        ✏️ Modifier
+                        {t.lessonsEditBtn}
                       </button>
                       <button
                         type="button"
                         onClick={() => handleDeleteRecherche(lesson)}
                         className="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition-colors whitespace-nowrap"
                       >
-                        🗑️ Supprimer
+                        {t.lessonsDeleteBtn}
                       </button>
                     </div>
                   </div>
@@ -1023,18 +1036,10 @@ export function LessonsView({
                 : '📚'}
           </div>
           <h2 className="font-display text-xl font-extrabold text-slate-900">
-            {searchQuery.trim()
-              ? 'Aucune leçon trouvée pour cette recherche'
-              : isStudentOnly && student
-                ? `Aucune leçon disponible pour ${student.classe} - ${student.groupe}`
-                : profClassFilter !== 'Toutes'
-                  ? `Aucune leçon pour la classe ${profClassFilter}`
-                  : 'Aucune leçon créée pour le moment'}
+            {searchQuery.trim() ? t.lessonsEmptySearch : t.lessonsEmptyTitle}
           </h2>
           <p className="text-sm text-slate-500 mt-1.5 max-w-md mx-auto">
-            {isProfMode
-              ? 'Clique sur « Créer une leçon » pour ajouter une nouvelle leçon en choisissant sa Classe et son Groupe.'
-              : 'Ton Professeur ajoutera bientôt de nouvelles leçons pour ta classe !'}
+            {isProfMode ? t.lessonsEmptySubProf : t.lessonsEmptySubStudent}
           </p>
         </div>
       ) : (
@@ -1054,6 +1059,7 @@ export function LessonsView({
             const hasPublishedEval = visibleEv?.statut === 'publie';
             const hasRecherche = Boolean(lesson.recherche_URL?.trim());
             const isHidden = lesson.masquee === true;
+            const translatedTitle = getTranslatedLessonTitle(lesson, lang);
 
             return (
               <article
@@ -1070,41 +1076,47 @@ export function LessonsView({
                     setSelectedLessonId(lesson.id);
                     setSubTab('resume');
                   }}
-                  className="text-left space-y-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-2xl"
+                  className="text-start space-y-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-2xl"
                 >
                   <div>
                     <div className="flex flex-wrap items-center gap-2 mb-2">
                       <span className="px-2.5 py-0.5 rounded-lg bg-blue-50 border border-blue-200 text-xs font-extrabold text-blue-700">
-                        {LEVEL_EMOJIS[lesson.classe]} {lesson.classe} ·{' '}
-                        {formatAnneePrimaire(lesson.classe)}
+                        {LEVEL_EMOJIS[lesson.classe]}{' '}
+                        {lang === 'fr'
+                          ? `${lesson.classe} · ${formatAnneePrimaire(lesson.classe)}`
+                          : formatLevelForLang(lesson.classe, lang)}
                       </span>
                       <span className="px-2.5 py-0.5 rounded-lg bg-slate-100 border border-slate-200 text-xs font-bold text-slate-700">
-                        {formatTargetGroupLabel(lesson.groupe)}
+                        {formatTargetGroupForLang(lesson.groupe, lang)}
                       </span>
                       {isProfMode && isHidden && (
                         <span className="px-2.5 py-0.5 rounded-lg bg-amber-100 border border-amber-300 text-xs font-extrabold text-amber-900">
-                          🙈 Masquée
+                          {t.lessonsHiddenBadge}
                         </span>
                       )}
                       <span className="text-xs font-semibold text-slate-500">
-                        · Leçon {idx + 1} ·{' '}
-                        {lesson.statut === 'publie' ? 'Publiée ✅' : 'Brouillon ✏️'}
+                        · {t.lessonsNumberLabel(idx + 1)} ·{' '}
+                        {lesson.statut === 'publie' ? t.lessonsPublished : t.lessonsDraft}
                       </span>
                     </div>
-                    <h3 className="font-display text-xl font-extrabold text-slate-900">
-                      {lesson.titre}
+                    <h3 dir="auto" className="font-display text-xl font-extrabold text-slate-900">
+                      {translatedTitle}
                     </h3>
                   </div>
 
                   <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-medium text-slate-600">
-                    <span>📖 Résumé</span>
+                    <span>📖 {t.lessonsTabResume}</span>
                     <span aria-hidden="true">·</span>
-                    <span>{hasPublishedEx ? '🧩 Exercice prêt' : '🧩 Exercice'}</span>
+                    <span>
+                      {hasPublishedEx ? t.lessonsReadyExercise : `🧩 ${t.lessonsTabExercise}`}
+                    </span>
                     <span aria-hidden="true">·</span>
-                    <span>{hasPublishedEval ? '🎯 Évaluation prête' : '🎯 Évaluation'}</span>
+                    <span>
+                      {hasPublishedEval ? t.lessonsReadyEval : `🎯 ${t.lessonsTabEvaluation}`}
+                    </span>
                     <span aria-hidden="true">·</span>
                     <span className={hasRecherche ? 'text-indigo-700 font-bold' : ''}>
-                      {hasRecherche ? '🔍 Recherche prête' : '🔍 Recherche'}
+                      {hasRecherche ? t.lessonsReadyRecherche : `🔍 ${t.lessonsTabRecherche}`}
                     </span>
                   </div>
                 </button>
@@ -1129,7 +1141,7 @@ export function LessonsView({
                               : 'text-slate-600 hover:text-slate-900'
                           }`}
                         >
-                          👁️ Afficher
+                          {t.lessonsShowBtn}
                         </button>
                         <button
                           type="button"
@@ -1142,7 +1154,7 @@ export function LessonsView({
                               : 'text-slate-600 hover:text-slate-900'
                           }`}
                         >
-                          🙈 Masquer
+                          {t.lessonsHideBtn}
                         </button>
                       </div>
 
@@ -1155,7 +1167,7 @@ export function LessonsView({
                           }}
                           className="px-2.5 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-bold transition-colors whitespace-nowrap"
                         >
-                          📝 Résumé
+                          📝 {t.lessonsTabResume}
                         </button>
                         <button
                           type="button"
@@ -1173,21 +1185,21 @@ export function LessonsView({
                               : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200'
                           }`}
                         >
-                          🔍 Recherche
+                          🔍 {t.lessonsTabRecherche}
                         </button>
                         <button
                           type="button"
                           onClick={() => handleOpenEditLesson(lesson)}
                           className="px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-bold transition-colors whitespace-nowrap"
                         >
-                          ✏️ Modifier
+                          {t.lessonsEditBtn}
                         </button>
                         <button
                           type="button"
                           onClick={() => setLessonToDelete(lesson)}
                           className="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition-colors whitespace-nowrap"
                         >
-                          🗑️ Supprimer
+                          {t.lessonsDeleteBtn}
                         </button>
                       </div>
                     </div>
@@ -1200,7 +1212,7 @@ export function LessonsView({
                         }
                         className="w-full py-1.5 px-3 rounded-xl bg-slate-50 hover:bg-indigo-50 text-indigo-700 border border-dashed border-indigo-200 text-xs font-bold transition-colors"
                       >
-                        ➕ Ajouter une Recherche
+                        {t.lessonsAddRecherche}
                       </button>
                     )}
                   </div>
@@ -1214,7 +1226,7 @@ export function LessonsView({
                       }}
                       className="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-extrabold shadow-xs transition-colors flex items-center justify-center gap-2"
                     >
-                      <span>🔍 Voir la Recherche</span>
+                      <span>{t.lessonsSeeRecherche}</span>
                     </button>
                   </div>
                 ) : null}

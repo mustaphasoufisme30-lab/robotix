@@ -5,6 +5,7 @@
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
   --font-resume: "Nunito", "Baloo 2", "Quicksand", ui-sans-serif, system-ui, sans-serif;
+  --font-arabic: "Cairo", "Nunito", ui-sans-serif, system-ui, sans-serif;
 }
 
 @layer base {
@@ -22,6 +23,27 @@
   .font-resume {
     font-family: var(--font-resume);
     text-wrap: normal;
+  }
+
+  [dir="rtl"] body {
+    font-family: var(--font-arabic);
+  }
+
+  [dir="rtl"] h1,
+  [dir="rtl"] h2,
+  [dir="rtl"] h3,
+  [dir="rtl"] .font-display {
+    font-family: var(--font-arabic);
+  }
+
+  [dir="rtl"] .font-resume {
+    font-family: var(--font-arabic);
+  }
+
+  .robotix-logo-brand {
+    font-family: var(--font-display) !important;
+    direction: ltr;
+    unicode-bidi: isolate;
   }
 }
 

@@ -7,6 +7,8 @@ import {
   getAvatarEmoji,
   getRobotixLevel,
 } from '../utils/robotixLogic';
+import { useLanguage } from '../context/LanguageContext';
+import { getTranslatedLessonTitle, translateRobotixLevelName } from '../utils/i18n';
 
 interface ProfileViewProps {
   student: Student | null;
@@ -57,6 +59,7 @@ export function ProfileView({
   onOpenScratch,
   onSwitchStudent,
 }: ProfileViewProps) {
+  const { lang, t } = useLanguage();
   const [copiedCode, setCopiedCode] = useState(false);
 
   if (!student) {
@@ -64,19 +67,14 @@ export function ProfileView({
       <div className="bg-white rounded-3xl border border-slate-200 p-10 text-center">
         <div className="text-5xl mb-3">🎓</div>
         <h1 className="font-display text-2xl font-extrabold text-slate-900">
-          Profil Élève non connecté
+          {t.profileNotConnected}
         </h1>
-        <p className="text-sm text-slate-600 mt-2 max-w-md mx-auto mb-6">
-          Tu consultes actuellement l&apos;application en Mode Professeur. Pour voir un profil élève
-          en particulier, ouvre l&apos;onglet <strong>Espace Prof → Tableau de bord</strong> ou
-          identifie un élève.
-        </p>
         <button
           type="button"
           onClick={onSwitchStudent}
-          className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold"
+          className="mt-5 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold"
         >
-          Ouvrir la page Identification Élève
+          {t.profileOpenIdentification}
         </button>
       </div>
     );
@@ -177,7 +175,7 @@ export function ProfileView({
                 {student.prenom} {student.nom}
               </h1>
               <p className="text-sm font-bold text-slate-700 mt-1">
-                {levelInfo.emoji} Niveau : {levelInfo.nom}
+                {levelInfo.emoji} {translateRobotixLevelName(levelInfo.nom, lang)}
               </p>
             </div>
           </div>
@@ -342,13 +340,15 @@ export function ProfileView({
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {myResults.slice(0, 12).map((res) => {
-                  const lessonTitle =
-                    lessons.find((l) => l.id === res.lessonId)?.titre ?? 'Leçon ROBOTIX';
+                  const foundLesson = lessons.find((l) => l.id === res.lessonId);
+                  const lessonTitle = foundLesson
+                    ? getTranslatedLessonTitle(foundLesson, lang)
+                    : 'ROBOTIX';
                   return (
                     <tr key={res.id}>
                       <td className="py-3 pr-4 font-semibold text-slate-900">{lessonTitle}</td>
                       <td className="py-3 px-4 text-slate-600">
-                        {res.type === 'evaluation' ? 'Évaluation' : 'Exercice'}
+                        {res.type === 'evaluation' ? t.lessonsTabEvaluation : t.lessonsTabExercise}
                       </td>
                       <td className="py-3 px-4 font-mono font-bold text-blue-600 tabular-nums">
                         {res.score} / 20

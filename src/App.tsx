@@ -23,8 +23,10 @@ import { ProfDashboardView } from './components/ProfDashboardView';
 import { ProfPinModal } from './components/ProfPinModal';
 import { ParentAuthModal } from './components/ParentAuthModal';
 import { ParentDashboardView } from './components/ParentDashboardView';
+import { useLanguage } from './context/LanguageContext';
 
 export default function App() {
+  const { t } = useLanguage();
   const data = useRobotixData();
 
   const [studentId, setStudentId] = useState<string | null>(() => getSavedStudentId());
@@ -152,10 +154,8 @@ export default function App() {
     return (
       <div className="min-h-screen bg-[#F7F9FC] flex flex-col items-center justify-center p-6 text-center">
         <div className="text-5xl mb-4">🤖</div>
-        <h1 className="font-display text-2xl font-extrabold text-blue-600">ROBOTIX</h1>
-        <p className="text-sm text-slate-500 mt-2">
-          Connexion en temps réel à ton école…
-        </p>
+        <h1 className="robotix-logo-brand text-2xl font-extrabold text-blue-600">ROBOTIX</h1>
+        <p className="text-sm text-slate-500 mt-2">{t.loadingSchool}</p>
       </div>
     );
   }
@@ -393,9 +393,10 @@ export default function App() {
       <footer className="border-t border-slate-200 bg-white mt-12">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
           <span>
-            🤖 ROBOTIX · {primarySchool?.nomEcole || 'École Primaire au Maroc'} (CP à 6ème)
+            🤖 <span className="robotix-logo-brand font-extrabold text-blue-600">ROBOTIX</span> ·{' '}
+            {primarySchool?.nomEcole || t.footerSchoolFallback}
           </span>
-          <span>Robotique &amp; Scratch · Copyright@Mahfoud2026</span>
+          <span>{t.footerCopyright}</span>
         </div>
       </footer>
 

@@ -17,6 +17,8 @@ import {
   getRobotixLevel,
 } from '../utils/robotixLogic';
 import { triggerSb3Download } from '../utils/mediaAndPdf';
+import { useLanguage } from '../context/LanguageContext';
+import { LanguageSwitcher } from './LanguageSwitcher';
 
 interface ParentDashboardViewProps {
   parent: ParentAccount;
@@ -39,6 +41,7 @@ export function ParentDashboardView({
   ateliers,
   onLogout,
 }: ParentDashboardViewProps) {
+  const { t } = useLanguage();
   const scoped = getParentScopedChildData({
     eleveId: parent.eleveId,
     students,
@@ -55,17 +58,14 @@ export function ParentDashboardView({
         <div className="bg-white rounded-3xl border border-slate-200 max-w-md w-full p-8 space-y-4">
           <div className="text-5xl">👨‍👩‍👧</div>
           <h1 className="font-display text-2xl font-extrabold text-slate-900">
-            Compte enfant introuvable
+            {t.parentNotFound}
           </h1>
-          <p className="text-sm text-slate-600">
-            La fiche de l&apos;élève lié n&apos;est plus disponible. Reconnecte-toi avec le code fourni par le Professeur.
-          </p>
           <button
             type="button"
             onClick={onLogout}
             className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold"
           >
-            Retour à l&apos;accueil
+            {t.parentBackHome}
           </button>
         </div>
       </div>
@@ -87,30 +87,34 @@ export function ParentDashboardView({
     <div className="min-h-screen bg-[#F7F9FC] flex flex-col">
       {/* Header Espace Parent */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="text-xl" aria-hidden="true">
-              🤖
-            </span>
-            <span className="font-display text-lg sm:text-xl font-extrabold tracking-tight text-blue-600 whitespace-nowrap">
-              ROBOTIX
+        <div className="max-w-5xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="flex items-center gap-1.5 whitespace-nowrap" dir="ltr">
+              <span className="text-xl" aria-hidden="true">
+                🤖
+              </span>
+              <span className="robotix-logo-brand text-lg sm:text-xl font-extrabold tracking-tight text-blue-600">
+                ROBOTIX
+              </span>
             </span>
             <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200 text-xs font-bold text-indigo-700 whitespace-nowrap">
-              👨‍👩‍👧 Espace Parent
+              {t.parentSpaceBadge}
             </span>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+            <LanguageSwitcher compact />
             <span className="hidden md:inline text-xs font-semibold text-slate-600">
               {parent.nom}
             </span>
             <button
               type="button"
               onClick={onLogout}
-              className="px-3 py-2 rounded-lg text-xs font-semibold border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
+              aria-label={t.logout}
+              className="px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg text-xs font-semibold border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
             >
-              <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Déconnexion</span>
+              <LogOut className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span className="hidden sm:inline">{t.logout}</span>
             </button>
           </div>
         </div>
@@ -366,9 +370,10 @@ export function ParentDashboardView({
       <footer className="border-t border-slate-200 bg-white mt-12">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 py-5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
           <span>
-            🤖 ROBOTIX · {school?.nomEcole || 'École Primaire au Maroc'} (CP à 6ème)
+            🤖 <span className="robotix-logo-brand font-extrabold text-blue-600">ROBOTIX</span> ·{' '}
+            {school?.nomEcole || t.footerSchoolFallback}
           </span>
-          <span>Robotique &amp; Scratch · Copyright@Mahfoud2026</span>
+          <span>{t.footerCopyright}</span>
         </div>
       </footer>
     </div>
