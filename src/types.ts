@@ -20,6 +20,8 @@ export interface StudentRequest {
   id: string;
   nom: string;
   prenom: string;
+  nomArabe?: string;
+  prenomArabe?: string;
   classe: NiveauClasse;
   groupe: GroupeClasse;
   avatar: AvatarKey;
@@ -32,6 +34,8 @@ export interface Student {
   id: string;
   nom: string;
   prenom: string;
+  nomArabe?: string;
+  prenomArabe?: string;
   classe: NiveauClasse;
   groupe: GroupeClasse;
   codeEcole?: string;

@@ -68,9 +68,16 @@ export interface UiTranslations {
   idFeatureAteliers: string;
   idFormTitle: string;
   idFormSubtitle: string;
+  idChooseLangLabel: string;
   idSchoolCodeLabel: string;
   idFirstNameLabel: string;
   idLastNameLabel: string;
+  idLastNameFrLabel: string;
+  idFirstNameFrLabel: string;
+  idFrenchNameHint: string;
+  idFrenchNameRequiredError: string;
+  idLastNameArLabel: string;
+  idFirstNameArLabel: string;
   idClassLabel: string;
   idGroupLabel: string;
   idAvatarLabel: string;
@@ -249,9 +256,16 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     idFeatureAteliers: '🔧 معرض الورشات',
     idFormTitle: '🔑 تسجيل التلميذ',
     idFormSubtitle: 'املأ بطاقتك للانضمام إلى مدرستك.',
+    idChooseLangLabel: '🌍 اختر لغتك أولاً',
     idSchoolCodeLabel: '🔐 رمز المدرسة السري',
     idFirstNameLabel: '🙂 الاسم الشخصي',
     idLastNameLabel: '📛 الاسم العائلي',
+    idLastNameFrLabel: 'Nom en français *',
+    idFirstNameFrLabel: 'Prénom en français *',
+    idFrenchNameHint: 'حروف فرنسية فقط — تتحول تلقائياً إلى أحرف كبيرة (MAJUSCULE)',
+    idFrenchNameRequiredError: 'اكتب اسمك العائلي والشخصي بالفرنسية، هذا إجباري',
+    idLastNameArLabel: '📛 الاسم العائلي بالعربية',
+    idFirstNameArLabel: '🙂 الاسم الشخصي بالعربية',
     idClassLabel: '🎒 القسم / المستوى',
     idGroupLabel: '👥 الفوج',
     idAvatarLabel: '🎭 اختر صورتك الرمزية',
@@ -425,9 +439,16 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     idFeatureAteliers: "🔧 Galerie d'Ateliers",
     idFormTitle: '🔑 Identification Élève',
     idFormSubtitle: 'Remplis ta fiche pour rejoindre ton école.',
+    idChooseLangLabel: '🌍 Choisis d’abord ta langue',
     idSchoolCodeLabel: '🔐 Code École secret',
     idFirstNameLabel: '🙂 Prénom',
     idLastNameLabel: '📛 Nom de famille',
+    idLastNameFrLabel: 'Nom en français *',
+    idFirstNameFrLabel: 'Prénom en français *',
+    idFrenchNameHint: 'Lettres uniquement — conversion automatique en MAJUSCULES',
+    idFrenchNameRequiredError: "Écris ton nom et prénom en français, c'est obligatoire",
+    idLastNameArLabel: '📛 Nom en arabe (facultatif)',
+    idFirstNameArLabel: '🙂 Prénom en arabe (facultatif)',
     idClassLabel: '🎒 Classe',
     idGroupLabel: '👥 Groupe',
     idAvatarLabel: '🎭 Choisis ton Avatar',
@@ -603,9 +624,16 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     idFeatureAteliers: '🔧 Workshop Gallery',
     idFormTitle: '🔑 Student Registration',
     idFormSubtitle: 'Fill in your profile to join your school.',
+    idChooseLangLabel: '🌍 Choose your language first',
     idSchoolCodeLabel: '🔐 Secret School Code',
     idFirstNameLabel: '🙂 First Name',
     idLastNameLabel: '📛 Last Name',
+    idLastNameFrLabel: 'Nom en français *',
+    idFirstNameFrLabel: 'Prénom en français *',
+    idFrenchNameHint: 'Letters only — automatically converted to UPPERCASE',
+    idFrenchNameRequiredError: 'Please write your last name and first name in French, it is required',
+    idLastNameArLabel: '📛 Last name in Arabic (optional)',
+    idFirstNameArLabel: '🙂 First name in Arabic (optional)',
     idClassLabel: '🎒 Class',
     idGroupLabel: '👥 Group',
     idAvatarLabel: '🎭 Choose your Avatar',

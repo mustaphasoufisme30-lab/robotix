@@ -1192,8 +1192,43 @@ export function resolveRechercheLink(rawUrl: string): ResolvedRechercheLink {
 }
 
 /**
- * Filtre en temps réel la liste des élèves validés côté Prof
- * (recherche par Nom, Prénom, Classe / année primaire, Numéro ou Code Élève + filtre Classe & Groupe).
+ * Convertit automatiquement un nom/prénom français en MAJUSCULES,
+ * en n'autorisant que les lettres latines (accents normalisés) et l'espace.
+ * Bloque les chiffres et les symboles, y compris au Copier-Coller.
+ */
+export function sanitizeFrenchNameInput(value: string): string {
+  return (value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z\s]/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .toUpperCase();
+}
+
+/**
+ * Retourne le nom complet en français en MAJUSCULES (ex : "AYA BENALI")
+ * et le nom complet en arabe optionnel pour l'affichage côté Prof.
+ */
+export function formatProfStudentNames(student: {
+  prenom: string;
+  nom: string;
+  prenomArabe?: string;
+  nomArabe?: string;
+}): { frenchFullName: string; arabicFullName: string } {
+  const frenchFullName = `${student.prenom ?? ''} ${student.nom ?? ''}`
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toUpperCase();
+  const arabicFullName = `${student.prenomArabe ?? ''} ${student.nomArabe ?? ''}`
+    .trim()
+    .replace(/\s+/g, ' ');
+  return { frenchFullName, arabicFullName };
+}
+
+/**
+ * Filtre et trie en temps réel la liste des élèves validés côté Prof
+ * (tri alphabétique et recherche prioritaire sur le Nom et Prénom en français en MAJUSCULES,
+ * plus Classe / année primaire, Numéro ou Code Élève et nom arabe éventuel).
  */
 export function filterValidatedStudentsForProf(
   students: Student[],
@@ -1207,18 +1242,21 @@ export function filterValidatedStudentsForProf(
   const groupe = filters.groupe ?? 'Tous';
   const query = normalizeAnswerText(filters.searchQuery ?? '');
 
-  return students.filter((s) => {
+  const filtered = students.filter((s) => {
     if (classe !== 'Toutes' && s.classe !== classe) return false;
     if (groupe !== 'Tous' && s.groupe !== groupe) return false;
     if (!query) return true;
 
+    const { frenchFullName, arabicFullName } = formatProfStudentNames(s);
+    const reversedFrench = `${s.nom ?? ''} ${s.prenom ?? ''}`.trim().toUpperCase();
     const anneeFr = formatAnneePrimaire(s.classe);
     const haystack = normalizeAnswerText(
       [
-        s.nom,
-        s.prenom,
-        `${s.prenom} ${s.nom}`,
-        `${s.nom} ${s.prenom}`,
+        frenchFullName,
+        reversedFrench,
+        (s.nom ?? '').toUpperCase(),
+        (s.prenom ?? '').toUpperCase(),
+        arabicFullName,
         s.classe,
         anneeFr,
         s.codeEleve ?? '',
@@ -1227,4 +1265,11 @@ export function filterValidatedStudentsForProf(
     );
     return haystack.includes(query);
   });
+
+  return filtered.sort((a, b) => {
+    const nameA = formatProfStudentNames(a).frenchFullName;
+    const nameB = formatProfStudentNames(b).frenchFullName;
+    return nameA.localeCompare(nameB, 'fr', { sensitivity: 'base' });
+  });
 }
+

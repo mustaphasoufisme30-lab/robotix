@@ -118,6 +118,11 @@ export function useRobotixData() {
             id: d.id,
             nom: String(data.nom ?? ''),
             prenom: String(data.prenom ?? ''),
+            nomArabe: typeof data.nomArabe === 'string' && data.nomArabe.trim() ? data.nomArabe.trim() : undefined,
+            prenomArabe:
+              typeof data.prenomArabe === 'string' && data.prenomArabe.trim()
+                ? data.prenomArabe.trim()
+                : undefined,
             classe: (data.classe as NiveauClasse) ?? 'CP',
             groupe: (data.groupe as GroupeClasse) ?? 'Groupe A',
             avatar: (data.avatar === 'fille' ? 'fille' : 'garcon') as AvatarKey,
@@ -145,6 +150,11 @@ export function useRobotixData() {
             id: d.id,
             nom: String(data.nom ?? ''),
             prenom: String(data.prenom ?? ''),
+            nomArabe: typeof data.nomArabe === 'string' && data.nomArabe.trim() ? data.nomArabe.trim() : undefined,
+            prenomArabe:
+              typeof data.prenomArabe === 'string' && data.prenomArabe.trim()
+                ? data.prenomArabe.trim()
+                : undefined,
             classe: (data.classe as NiveauClasse) ?? 'CP',
             groupe: (data.groupe as GroupeClasse) ?? 'Groupe A',
             codeEcole: String(data.codeEcole ?? ''),
@@ -439,11 +449,17 @@ export function useRobotixData() {
   const createStudentRequest = useCallback(
     async (payload: Omit<StudentRequest, 'id' | 'createdAt' | 'codeEleve'>): Promise<string> => {
       try {
-        const autoCode = generateStudentCode(payload.prenom, payload.classe);
+        const cleanNom = payload.nom.trim().toUpperCase();
+        const cleanPrenom = payload.prenom.trim().toUpperCase();
+        const cleanNomArabe = payload.nomArabe?.trim() || '';
+        const cleanPrenomArabe = payload.prenomArabe?.trim() || '';
+        const autoCode = generateStudentCode(cleanPrenom, payload.classe);
         const ref = await addDoc(collection(db, 'requests'), {
           ...payload,
-          nom: payload.nom.trim(),
-          prenom: payload.prenom.trim(),
+          nom: cleanNom,
+          prenom: cleanPrenom,
+          nomArabe: cleanNomArabe,
+          prenomArabe: cleanPrenomArabe,
           codeEcole: payload.codeEcole.trim().toUpperCase(),
           codeEleve: autoCode,
           createdAt: new Date().toISOString(),
@@ -460,13 +476,17 @@ export function useRobotixData() {
   const acceptStudentRequest = useCallback(
     async (request: StudentRequest, existingCodes: string[] = []) => {
       try {
+        const cleanNom = request.nom.trim().toUpperCase();
+        const cleanPrenom = request.prenom.trim().toUpperCase();
         const codeEleve =
           request.codeEleve?.trim().toUpperCase() ||
-          generateStudentCode(request.prenom, request.classe, existingCodes);
+          generateStudentCode(cleanPrenom, request.classe, existingCodes);
         // On réutilise l'ID de la demande comme studentId pour la bascule instantanée côté élève
         await setDoc(doc(db, 'students', request.id), {
-          nom: request.nom,
-          prenom: request.prenom,
+          nom: cleanNom,
+          prenom: cleanPrenom,
+          nomArabe: request.nomArabe?.trim() || '',
+          prenomArabe: request.prenomArabe?.trim() || '',
           classe: request.classe,
           groupe: request.groupe,
           codeEcole: request.codeEcole,

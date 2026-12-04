@@ -44,6 +44,7 @@ import {
   filterResultsForProf,
   filterValidatedStudentsForProf,
   formatNiveauOptionLabel,
+  formatProfStudentNames,
   formatShortDate,
   getAvatarEmoji,
   getRobotixLevel,
@@ -505,9 +506,10 @@ export function ProfDashboardView({
                     const codeCopied = copiedKey === `code-${st.id}`;
                     const msgCopied = copiedKey === `msg-${st.id}`;
                     const isRegenerating = regenBusyId === st.id;
+                    const { frenchFullName, arabicFullName } = formatProfStudentNames(st);
                     return (
                       <tr key={st.id} className="hover:bg-slate-50/70 align-middle">
-                        <td className="py-3.5 pr-3">
+                        <td className="py-3.5 pe-3">
                           <div
                             aria-hidden="true"
                             className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center text-2xl shrink-0"
@@ -516,9 +518,18 @@ export function ProfDashboardView({
                           </div>
                         </td>
                         <td className="py-3.5 px-3 whitespace-nowrap">
-                          <div className="font-bold text-slate-900">{st.prenom}</div>
+                          <div className="font-bold text-slate-900 flex flex-wrap items-center gap-1.5">
+                            <span dir="ltr" className="tracking-wide">
+                              {frenchFullName}
+                            </span>
+                            {arabicFullName && (
+                              <span dir="rtl" className="text-xs font-semibold text-slate-500">
+                                ({arabicFullName})
+                              </span>
+                            )}
+                          </div>
                           <div className="text-xs text-slate-500">
-                            {st.nom} · {st.points} pts
+                            {st.classe} · {st.points} pts
                             {st.derniereActivite ? ` · ${formatShortDate(st.derniereActivite)}` : ''}
                           </div>
                         </td>
@@ -822,8 +833,13 @@ export function ProfDashboardView({
                       {getAvatarEmoji(req.avatar)}
                     </div>
                     <div>
-                      <p className="font-display text-lg font-extrabold text-slate-900">
-                        {req.prenom} {req.nom}
+                      <p className="font-display text-lg font-extrabold text-slate-900 flex flex-wrap items-center gap-1.5">
+                        <span dir="ltr">{formatProfStudentNames(req).frenchFullName}</span>
+                        {formatProfStudentNames(req).arabicFullName && (
+                          <span dir="rtl" className="text-sm font-semibold text-slate-500">
+                            ({formatProfStudentNames(req).arabicFullName})
+                          </span>
+                        )}
                       </p>
                       <p className="text-xs text-slate-600">
                         {req.classe} · {req.groupe} · Code saisi :{' '}

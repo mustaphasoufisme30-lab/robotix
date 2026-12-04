@@ -16,10 +16,11 @@ import {
   GROUPES,
   findStudentByNomPrenom,
   getAvatarEmoji,
+  sanitizeFrenchNameInput,
   verifySchoolCode,
 } from '../utils/robotixLogic';
 import { useLanguage } from '../context/LanguageContext';
-import { formatTargetGroupForLang } from '../utils/i18n';
+import { LANGUAGE_OPTIONS, formatTargetGroupForLang } from '../utils/i18n';
 import { LanguageSwitcher } from './LanguageSwitcher';
 
 interface IdentificationViewProps {
@@ -32,6 +33,8 @@ interface IdentificationViewProps {
     codeEcole: string;
     nom: string;
     prenom: string;
+    nomArabe?: string;
+    prenomArabe?: string;
     classe: NiveauClasse;
     groupe: GroupeClasse;
     avatar: AvatarKey;
@@ -54,10 +57,12 @@ export function IdentificationView({
   onOpenProfModal,
   onOpenParentModal,
 }: IdentificationViewProps) {
-  const { lang, t } = useLanguage();
+  const { lang, setLang, t } = useLanguage();
   const [codeEcole, setCodeEcole] = useState('');
-  const [nom, setNom] = useState('');
-  const [prenom, setPrenom] = useState('');
+  const [nomFr, setNomFr] = useState('');
+  const [prenomFr, setPrenomFr] = useState('');
+  const [nomArabe, setNomArabe] = useState('');
+  const [prenomArabe, setPrenomArabe] = useState('');
   const [classe, setClasse] = useState<NiveauClasse>('CE2');
   const [groupe, setGroupe] = useState<GroupeClasse>('Groupe A');
   const [avatar, setAvatar] = useState<AvatarKey>('fille');
@@ -123,19 +128,22 @@ export function IdentificationView({
     e.preventDefault();
     setErrorMsg(null);
 
+    const cleanNomFr = sanitizeFrenchNameInput(nomFr).trim();
+    const cleanPrenomFr = sanitizeFrenchNameInput(prenomFr).trim();
+
+    if (!cleanNomFr || !cleanPrenomFr) {
+      setErrorMsg(t.idFrenchNameRequiredError);
+      return;
+    }
+
     const matchedSchool = verifySchoolCode(codeEcole, schools);
     if (!matchedSchool) {
       setErrorMsg('Code incorrect, demande à ton Prof');
       return;
     }
 
-    if (!prenom.trim() || !nom.trim()) {
-      setErrorMsg('Écris bien ton Prénom et ton Nom pour continuer !');
-      return;
-    }
-
     // Si l'élève est déjà validé dans Firestore (même nom + prénom, même inversés), on le reconnecte directement !
-    const existingStudent = findStudentByNomPrenom(nom, prenom, students);
+    const existingStudent = findStudentByNomPrenom(cleanNomFr, cleanPrenomFr, students);
     if (existingStudent) {
       onReconnectValidatedStudent(existingStudent.id);
       return;
@@ -145,8 +153,10 @@ export function IdentificationView({
     try {
       await onSubmitRequest({
         codeEcole: matchedSchool.codeEcole,
-        nom: nom.trim(),
-        prenom: prenom.trim(),
+        nom: cleanNomFr,
+        prenom: cleanPrenomFr,
+        nomArabe: nomArabe.trim(),
+        prenomArabe: prenomArabe.trim(),
         classe,
         groupe,
         avatar,
@@ -334,7 +344,46 @@ export function IdentificationView({
                   </div>
                 )}
 
-                <form onSubmit={handleSubmit} className="space-y-5">
+                <form onSubmit={handleSubmit} noValidate className="space-y-5">
+                  {/* 1. Choix de la langue d'abord : [ AR ] [ FR ] [ EN ] */}
+                  <div
+                    data-testid="registration-lang-picker"
+                    className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5"
+                  >
+                    <span className="block text-xs font-extrabold text-slate-700 mb-2">
+                      {t.idChooseLangLabel}
+                    </span>
+                    <div
+                      role="group"
+                      aria-label={t.idChooseLangLabel}
+                      dir="ltr"
+                      className="grid grid-cols-3 gap-2"
+                    >
+                      {LANGUAGE_OPTIONS.map((opt) => {
+                        const active = lang === opt.code;
+                        return (
+                          <button
+                            key={opt.code}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => {
+                              setLang(opt.code);
+                              if (errorMsg) setErrorMsg(null);
+                            }}
+                            className={`py-2 px-3 rounded-xl text-sm font-extrabold border transition-all flex items-center justify-center gap-1.5 ${
+                              active
+                                ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                                : 'bg-white text-slate-700 border-slate-200 hover:border-blue-300'
+                            }`}
+                          >
+                            <span aria-hidden="true">{opt.flag}</span>
+                            <span>{opt.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
                   {/* Code École */}
                   <div>
                     <label
@@ -348,45 +397,105 @@ export function IdentificationView({
                       type="text"
                       required
                       value={codeEcole}
-                      onChange={(e) => setCodeEcole(e.target.value)}
+                      onChange={(e) => {
+                        setCodeEcole(e.target.value);
+                        if (errorMsg) setErrorMsg(null);
+                      }}
                       placeholder="ROBOTIX-FEZ-2026"
                       className="w-full px-4 py-3 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none font-mono uppercase tracking-wider text-slate-900"
                     />
                   </div>
 
-                  {/* Prénom et Nom */}
+                  {/* Nom & Prénom en français (TOUJOURS obligatoires, en rouge avec *, MAJUSCULES automatiques) */}
+                  <div className="rounded-2xl bg-red-50/45 border border-red-200 p-4 space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label
+                          htmlFor="id-nom-fr"
+                          dir="ltr"
+                          className="block text-sm font-extrabold text-red-600 mb-1.5 text-left"
+                        >
+                          {t.idLastNameFrLabel}
+                        </label>
+                        <input
+                          id="id-nom-fr"
+                          data-testid="input-nom-fr"
+                          type="text"
+                          dir="ltr"
+                          required
+                          autoCapitalize="characters"
+                          value={nomFr}
+                          onChange={(e) => {
+                            setNomFr(sanitizeFrenchNameInput(e.target.value));
+                            if (errorMsg) setErrorMsg(null);
+                          }}
+                          placeholder="BENALI"
+                          className="w-full px-4 py-3 rounded-xl border border-red-300 bg-white focus:border-red-500 focus:ring-2 focus:ring-red-200 outline-none uppercase font-bold tracking-wide text-slate-900"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="id-prenom-fr"
+                          dir="ltr"
+                          className="block text-sm font-extrabold text-red-600 mb-1.5 text-left"
+                        >
+                          {t.idFirstNameFrLabel}
+                        </label>
+                        <input
+                          id="id-prenom-fr"
+                          data-testid="input-prenom-fr"
+                          type="text"
+                          dir="ltr"
+                          required
+                          autoCapitalize="characters"
+                          value={prenomFr}
+                          onChange={(e) => {
+                            setPrenomFr(sanitizeFrenchNameInput(e.target.value));
+                            if (errorMsg) setErrorMsg(null);
+                          }}
+                          placeholder="AYA"
+                          className="w-full px-4 py-3 rounded-xl border border-red-300 bg-white focus:border-red-500 focus:ring-2 focus:ring-red-200 outline-none uppercase font-bold tracking-wide text-slate-900"
+                        />
+                      </div>
+                    </div>
+                    <p className="text-xs font-semibold text-red-700/90">{t.idFrenchNameHint}</p>
+                  </div>
+
+                  {/* Nom & Prénom en arabe (affichés en AR comme avant, facultatifs en FR/EN) */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <label
-                        htmlFor="id-prenom"
+                        htmlFor="id-prenom-ar"
                         className="block text-sm font-semibold text-slate-700 mb-1.5"
                       >
-                        {t.idFirstNameLabel}
+                        {t.idFirstNameArLabel}
                       </label>
                       <input
-                        id="id-prenom"
+                        id="id-prenom-ar"
+                        data-testid="input-prenom-ar"
                         type="text"
-                        required
-                        value={prenom}
-                        onChange={(e) => setPrenom(e.target.value)}
-                        placeholder="Youssef"
+                        dir="rtl"
+                        value={prenomArabe}
+                        onChange={(e) => setPrenomArabe(e.target.value)}
+                        placeholder="آية"
                         className="w-full px-4 py-3 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none text-slate-900"
                       />
                     </div>
                     <div>
                       <label
-                        htmlFor="id-nom"
+                        htmlFor="id-nom-ar"
                         className="block text-sm font-semibold text-slate-700 mb-1.5"
                       >
-                        {t.idLastNameLabel}
+                        {t.idLastNameArLabel}
                       </label>
                       <input
-                        id="id-nom"
+                        id="id-nom-ar"
+                        data-testid="input-nom-ar"
                         type="text"
-                        required
-                        value={nom}
-                        onChange={(e) => setNom(e.target.value)}
-                        placeholder="El Amrani"
+                        dir="rtl"
+                        value={nomArabe}
+                        onChange={(e) => setNomArabe(e.target.value)}
+                        placeholder="بنعلي"
                         className="w-full px-4 py-3 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none text-slate-900"
                       />
                     </div>

@@ -32,8 +32,10 @@ import {
   PROF_RECHERCHE_TIP,
   formatAnneePrimaire,
   formatNiveauOptionLabel,
+  formatProfStudentNames,
   parseGoogleGeminiHttpResponse,
   resolveRechercheLink,
+  sanitizeFrenchNameInput,
   validateProfCodeChange,
   validateProjectFileSize,
   validateRechercheUrl,
@@ -1159,9 +1161,36 @@ test('filterValidatedStudentsForProf filters live by name, first name, class, st
     []
   );
 
-  // Effacer -> tout le monde réapparaît
+  // Effacer -> tout le monde réapparaît, trié alphabétiquement sur le nom français MAJUSCULE
   assert.deepEqual(
     filterValidatedStudentsForProf(roster, { searchQuery: '', classe: 'Toutes', groupe: 'Tous' }).map((s) => s.id),
     ['st-aya-cp', 'st-aya-ce2', 'st-youssef-cp']
   );
 });
+
+test('sanitizeFrenchNameInput auto-uppercases letters, strips digits/symbols/accents, and works on paste', () => {
+  assert.equal(sanitizeFrenchNameInput('aya benali'), 'AYA BENALI');
+  assert.equal(sanitizeFrenchNameInput('aya123!@# benali_45'), 'AYA BENALI');
+  assert.equal(sanitizeFrenchNameInput('Élodie François-2026'), 'ELODIE FRANCOIS');
+  assert.equal(sanitizeFrenchNameInput('   youssef   el amrani  '), ' YOUSSEF EL AMRANI ');
+  assert.equal(sanitizeFrenchNameInput('آية 123'), ' ');
+});
+
+test('formatProfStudentNames formats UPPERCASE French full name and optional Arabic name cleanly', () => {
+  const withArabic = formatProfStudentNames({
+    prenom: 'aya',
+    nom: 'benali',
+    prenomArabe: 'آية',
+    nomArabe: 'بنعلي',
+  });
+  assert.equal(withArabic.frenchFullName, 'AYA BENALI');
+  assert.equal(withArabic.arabicFullName, 'آية بنعلي');
+
+  const frenchOnly = formatProfStudentNames({
+    prenom: 'Driss',
+    nom: 'Naji',
+  });
+  assert.equal(frenchOnly.frenchFullName, 'DRISS NAJI');
+  assert.equal(frenchOnly.arabicFullName, '');
+});
+
