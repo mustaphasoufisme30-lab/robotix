@@ -1191,7 +1191,40 @@ export function resolveRechercheLink(rawUrl: string): ResolvedRechercheLink {
   };
 }
 
+/**
+ * Filtre en temps réel la liste des élèves validés côté Prof
+ * (recherche par Nom, Prénom, Classe / année primaire, Numéro ou Code Élève + filtre Classe & Groupe).
+ */
+export function filterValidatedStudentsForProf(
+  students: Student[],
+  filters: {
+    searchQuery?: string;
+    classe?: 'Toutes' | NiveauClasse;
+    groupe?: 'Tous' | GroupeClasse;
+  }
+): Student[] {
+  const classe = filters.classe ?? 'Toutes';
+  const groupe = filters.groupe ?? 'Tous';
+  const query = normalizeAnswerText(filters.searchQuery ?? '');
 
+  return students.filter((s) => {
+    if (classe !== 'Toutes' && s.classe !== classe) return false;
+    if (groupe !== 'Tous' && s.groupe !== groupe) return false;
+    if (!query) return true;
 
-
-
+    const anneeFr = formatAnneePrimaire(s.classe);
+    const haystack = normalizeAnswerText(
+      [
+        s.nom,
+        s.prenom,
+        `${s.prenom} ${s.nom}`,
+        `${s.nom} ${s.prenom}`,
+        s.classe,
+        anneeFr,
+        s.codeEleve ?? '',
+        s.id,
+      ].join(' ')
+    );
+    return haystack.includes(query);
+  });
+}

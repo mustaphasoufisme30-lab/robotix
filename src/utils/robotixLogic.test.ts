@@ -13,6 +13,7 @@ import {
   filterResultsForProf,
   filterScratchExercisesForStudent,
   filterScratchProjectsForProf,
+  filterValidatedStudentsForProf,
   filterVisibleLessonsForStudent,
   findStudentByNomPrenom,
   generateStudentCode,
@@ -1076,5 +1077,91 @@ test('masquee flag hides lessons from students without deleting them and restore
   assert.equal(restored.recherche_URL, 'https://youtu.be/dQw4w9WgXcQ');
 });
 
+test('filterValidatedStudentsForProf filters live by name, first name, class, student code, and combined class dropdown', () => {
+  const roster: Student[] = [
+    {
+      id: 'st-aya-cp',
+      nom: 'Benali',
+      prenom: 'Aya',
+      classe: 'CP',
+      groupe: 'Groupe A',
+      codeEleve: 'AYA-CP-4821',
+      avatar: 'fille',
+      points: 40,
+      badges: [],
+      derniereActivite: '2026-12-03',
+    },
+    {
+      id: 'st-aya-ce2',
+      nom: 'El Idrissi',
+      prenom: 'Aya',
+      classe: 'CE2',
+      groupe: 'Groupe B',
+      codeEleve: 'AYA-CE2-9012',
+      avatar: 'fille',
+      points: 65,
+      badges: [],
+      derniereActivite: '2026-12-03',
+    },
+    {
+      id: 'st-youssef-cp',
+      nom: 'Amrani',
+      prenom: 'Youssef',
+      classe: 'CP',
+      groupe: 'Groupe A',
+      codeEleve: 'YOUSSEF-CP-7733',
+      avatar: 'garcon',
+      points: 30,
+      badges: [],
+      derniereActivite: '2026-12-03',
+    },
+  ];
 
+  // Recherche "Aya" -> uniquement les 2 Aya
+  assert.deepEqual(
+    filterValidatedStudentsForProf(roster, { searchQuery: 'Aya' }).map((s) => s.id),
+    ['st-aya-cp', 'st-aya-ce2']
+  );
 
+  // Recherche par nom de famille (insensible à la casse)
+  assert.deepEqual(
+    filterValidatedStudentsForProf(roster, { searchQuery: 'amrani' }).map((s) => s.id),
+    ['st-youssef-cp']
+  );
+
+  // Recherche par code élève / numéro
+  assert.deepEqual(
+    filterValidatedStudentsForProf(roster, { searchQuery: '9012' }).map((s) => s.id),
+    ['st-aya-ce2']
+  );
+
+  // Recherche par libellé d'année primaire
+  assert.deepEqual(
+    filterValidatedStudentsForProf(roster, { searchQuery: '3ème année' }).map((s) => s.id),
+    ['st-aya-ce2']
+  );
+
+  // Filtre classe seul (CP)
+  assert.deepEqual(
+    filterValidatedStudentsForProf(roster, { classe: 'CP' }).map((s) => s.id),
+    ['st-aya-cp', 'st-youssef-cp']
+  );
+
+  // Recherche + filtre classe combinés ("Aya" + CP)
+  assert.deepEqual(
+    filterValidatedStudentsForProf(roster, { searchQuery: 'Aya', classe: 'CP' }).map((s) => s.id),
+    ['st-aya-cp']
+  );
+
+  // Aucun résultat -> tableau vide
+  assert.deepEqual(
+    filterValidatedStudentsForProf(roster, { searchQuery: 'InconnuXYZ' }),
+    []
+  );
+
+  // Effacer -> tout le monde réapparaît
+  assert.deepEqual(
+    filterValidatedStudentsForProf(roster, { searchQuery: '', classe: 'Toutes', groupe: 'Tous' }).map((s) => s.id),
+    ['st-aya-cp', 'st-aya-ce2', 'st-youssef-cp']
+  );
+});

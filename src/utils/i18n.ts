@@ -209,6 +209,16 @@ export interface UiTranslations {
   parentSpaceBadge: string;
   parentNotFound: string;
   parentBackHome: string;
+
+  // Prof Validated Students Filter
+  profValidatedStudentsTitle: string;
+  profSearchStudentPlaceholder: string;
+  profAllClasses: string;
+  profAllGroups: string;
+  profClearFilterBtn: string;
+  profNoStudentFound: string;
+  profValidatedCount: (count: number) => string;
+  profFoundCount: (count: number) => string;
 }
 
 export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
@@ -377,6 +387,15 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     parentSpaceBadge: '👨‍👩‍👧 فضاء الولي',
     parentNotFound: 'حساب الطفل غير موجود',
     parentBackHome: 'العودة إلى الرئيسية',
+
+    profValidatedStudentsTitle: '👨‍🎓 التلاميذ المقبولون',
+    profSearchStudentPlaceholder: 'البحث عن تلميذ...',
+    profAllClasses: 'جميع الأقسام',
+    profAllGroups: 'جميع الأفواج',
+    profClearFilterBtn: 'مسح',
+    profNoStudentFound: 'لا يوجد أي تلميذ',
+    profValidatedCount: (n) => `${n} تلميذ مقبول`,
+    profFoundCount: (n) => `${n} تلميذ موجود`,
   },
 
   fr: {
@@ -546,6 +565,15 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     parentSpaceBadge: '👨‍👩‍👧 Espace Parent',
     parentNotFound: 'Compte enfant introuvable',
     parentBackHome: "Retour à l'accueil",
+
+    profValidatedStudentsTitle: '👨‍🎓 Élèves validés',
+    profSearchStudentPlaceholder: 'Rechercher un élève...',
+    profAllClasses: 'Toutes les classes',
+    profAllGroups: 'Tous les groupes',
+    profClearFilterBtn: 'Effacer',
+    profNoStudentFound: 'Aucun élève trouvé',
+    profValidatedCount: (n) => `${n} ${n > 1 ? 'élèves validés' : 'élève validé'}`,
+    profFoundCount: (n) => `${n} ${n > 1 ? 'élèves trouvés' : 'élève trouvé'}`,
   },
 
   en: {
@@ -715,6 +743,15 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     parentSpaceBadge: '👨‍👩‍👧 Parent Space',
     parentNotFound: 'Child account not found',
     parentBackHome: 'Back to Home',
+
+    profValidatedStudentsTitle: '👨‍🎓 Validated Students',
+    profSearchStudentPlaceholder: 'Search a student...',
+    profAllClasses: 'All classes',
+    profAllGroups: 'All groups',
+    profClearFilterBtn: 'Clear',
+    profNoStudentFound: 'No student found',
+    profValidatedCount: (n) => `${n} ${n === 1 ? 'validated student' : 'validated students'}`,
+    profFoundCount: (n) => `${n} ${n === 1 ? 'student found' : 'students found'}`,
   },
 };
 

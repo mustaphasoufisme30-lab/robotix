@@ -17,6 +17,7 @@ import {
   Copy,
   RefreshCw,
   MessageSquare,
+  Search,
 } from 'lucide-react';
 import type {
   Atelier,
@@ -41,11 +42,15 @@ import {
   buildParentShareMessage,
   computeDashboardStats,
   filterResultsForProf,
+  filterValidatedStudentsForProf,
+  formatNiveauOptionLabel,
   formatShortDate,
   getAvatarEmoji,
   getRobotixLevel,
 } from '../utils/robotixLogic';
 import { ProfScratchSection } from './ProfScratchSection';
+import { useLanguage } from '../context/LanguageContext';
+import { formatLevelForLang, formatTargetGroupForLang } from '../utils/i18n';
 
 async function copyToClipboard(text: string): Promise<boolean> {
   try {
@@ -141,9 +146,11 @@ export function ProfDashboardView({
   onPreviewScratchAsStudent,
   onExitProfMode,
 }: ProfDashboardViewProps) {
+  const { lang, t } = useLanguage();
   const [section, setSection] = useState<ProfSection>(
     schools.length === 0 ? 'settings' : requests.length > 0 ? 'requests' : 'dashboard'
   );
+  const [studentSearch, setStudentSearch] = useState('');
   const [filterClasse, setFilterClasse] = useState<'Toutes' | NiveauClasse>('Toutes');
   const [filterGroupe, setFilterGroupe] = useState<'Tous' | GroupeClasse>('Tous');
   const [resultFilterType, setResultFilterType] = useState<'tous' | 'evaluation' | 'exercice'>(
@@ -188,11 +195,19 @@ export function ProfDashboardView({
   const pendingAteliers = ateliers.filter((a) => a.statut === 'en_attente');
   const publishedAteliers = ateliers.filter((a) => a.statut === 'publie');
 
-  const filteredStudents = students.filter((s) => {
-    if (filterClasse !== 'Toutes' && s.classe !== filterClasse) return false;
-    if (filterGroupe !== 'Tous' && s.groupe !== filterGroupe) return false;
-    return true;
+  const filteredStudents = filterValidatedStudentsForProf(students, {
+    searchQuery: studentSearch,
+    classe: filterClasse,
+    groupe: filterGroupe,
   });
+  const hasActiveStudentFilter =
+    Boolean(studentSearch.trim()) || filterClasse !== 'Toutes' || filterGroupe !== 'Tous';
+
+  const handleResetStudentFilters = () => {
+    setStudentSearch('');
+    setFilterClasse('Toutes');
+    setFilterGroupe('Tous');
+  };
 
   const filteredResults = filterResultsForProf(
     results,
@@ -378,57 +393,110 @@ export function ProfDashboardView({
 
       {/* SECTION 1 : LISTE DES ÉLÈVES VALIDÉS PAR CLASSE ET GROUPE */}
       {section === 'dashboard' && (
-        <section className="bg-white rounded-3xl border border-slate-200 p-6 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <h2 className="font-display text-xl font-extrabold text-slate-900">
-              👨‍🎓 Élèves validés
-            </h2>
+        <section className="bg-white rounded-3xl border border-slate-200 p-4 sm:p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2.5">
-              <select
-                aria-label="Filtrer par classe"
-                value={filterClasse}
-                onChange={(e) => setFilterClasse(e.target.value as 'Toutes' | NiveauClasse)}
-                className="px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold text-slate-800"
+              <h2 className="font-display text-xl font-extrabold text-slate-900">
+                {t.profValidatedStudentsTitle}
+              </h2>
+              <span
+                data-testid="validated-students-count"
+                className="inline-flex items-center px-3 py-1 rounded-xl bg-blue-50 border border-blue-200 text-xs font-extrabold text-blue-700"
               >
-                <option value="Toutes">Toutes les classes</option>
-                {CLASSES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-              <select
-                aria-label="Filtrer par groupe"
-                value={filterGroupe}
-                onChange={(e) => setFilterGroupe(e.target.value as 'Tous' | GroupeClasse)}
-                className="px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold text-slate-800"
-              >
-                <option value="Tous">Tous les groupes</option>
-                {GROUPES.map((g) => (
-                  <option key={g} value={g}>
-                    {g}
-                  </option>
-                ))}
-              </select>
+                {hasActiveStudentFilter
+                  ? `${t.profFoundCount(filteredStudents.length)} · ${t.profValidatedCount(students.length)}`
+                  : t.profValidatedCount(students.length)}
+              </span>
             </div>
           </div>
 
+          {/* Barre de recherche instantanée + filtre par classe + groupe + bouton Effacer */}
+          <div
+            data-testid="validated-students-filter-bar"
+            className="flex flex-col sm:flex-row sm:items-center gap-2.5"
+          >
+            <div className="relative flex-1 min-w-0">
+              <Search
+                className="w-4 h-4 text-slate-400 absolute start-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={studentSearch}
+                onChange={(e) => setStudentSearch(e.target.value)}
+                placeholder={t.profSearchStudentPlaceholder}
+                aria-label={t.profSearchStudentPlaceholder}
+                className="w-full ps-10 pe-4 py-2.5 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none text-sm font-medium text-slate-900"
+              />
+            </div>
+
+            <select
+              aria-label={t.profAllClasses}
+              value={filterClasse}
+              onChange={(e) => setFilterClasse(e.target.value as 'Toutes' | NiveauClasse)}
+              className="w-full sm:w-auto px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-blue-500 outline-none text-xs sm:text-sm font-bold text-slate-800"
+            >
+              <option value="Toutes">{t.profAllClasses}</option>
+              {CLASSES.map((c) => (
+                <option key={c} value={c}>
+                  {lang === 'fr' ? formatNiveauOptionLabel(c) : formatLevelForLang(c, lang)}
+                </option>
+              ))}
+            </select>
+
+            <select
+              aria-label={t.profAllGroups}
+              value={filterGroupe}
+              onChange={(e) => setFilterGroupe(e.target.value as 'Tous' | GroupeClasse)}
+              className="w-full sm:w-auto px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-blue-500 outline-none text-xs sm:text-sm font-bold text-slate-800"
+            >
+              <option value="Tous">{t.profAllGroups}</option>
+              {GROUPES.map((g) => (
+                <option key={g} value={g}>
+                  {formatTargetGroupForLang(g === 'Groupe A' ? 'A' : 'B', lang)}
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              onClick={handleResetStudentFilters}
+              disabled={!hasActiveStudentFilter}
+              className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-45 disabled:hover:bg-white text-xs sm:text-sm font-bold text-slate-700 inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+              <span>{t.profClearFilterBtn}</span>
+            </button>
+          </div>
+
           {filteredStudents.length === 0 ? (
-            <div className="rounded-2xl bg-slate-50 border border-slate-200 p-8 text-center text-sm text-slate-500">
-              Aucun élève validé pour ce filtre. Valide les inscriptions dans « Demandes en attente ».
+            <div
+              role="status"
+              className="rounded-2xl bg-slate-50 border border-slate-200 p-8 text-center space-y-2"
+            >
+              <p className="text-sm font-bold text-slate-700">{t.profNoStudentFound}</p>
+              {hasActiveStudentFilter && (
+                <button
+                  type="button"
+                  onClick={handleResetStudentFilters}
+                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors"
+                >
+                  {t.profClearFilterBtn}
+                </button>
+              )}
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-sm">
+              <table className="w-full text-start border-collapse text-sm">
                 <thead>
                   <tr className="border-b border-slate-200 text-xs font-bold text-slate-500">
-                    <th className="py-3 pr-3">Photo</th>
-                    <th className="py-3 px-3">Prénom</th>
-                    <th className="py-3 px-3">Classe</th>
-                    <th className="py-3 px-3">Groupe</th>
-                    <th className="py-3 px-3">Code Élève</th>
-                    <th className="py-3 px-3">Parent lié</th>
-                    <th className="py-3 pl-3 text-right">Actions</th>
+                    <th className="py-3 pe-3 text-start">Photo</th>
+                    <th className="py-3 px-3 text-start">Prénom</th>
+                    <th className="py-3 px-3 text-start">Classe</th>
+                    <th className="py-3 px-3 text-start">Groupe</th>
+                    <th className="py-3 px-3 text-start">Code Élève</th>
+                    <th className="py-3 px-3 text-start">Parent lié</th>
+                    <th className="py-3 ps-3 text-end">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
