@@ -1,8 +1,6 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
-export const auth = getAuth(app);
-export const googleProvider = new GoogleAuthProvider();
 
 // Configuration Firebase ROBOTIX (Firestore Database uniquement - sans Firebase Storage)
 export const firebaseConfig = {
