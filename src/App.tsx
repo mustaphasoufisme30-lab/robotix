@@ -1,3 +1,4 @@
+import { signInProfWithGoogle } from './firebase';
 import { useEffect, useRef, useState } from 'react';
 import {
   clearParentSession,
