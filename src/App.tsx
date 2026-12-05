@@ -117,12 +117,27 @@ export default function App() {
   }
 };
 
-  const handleUnlockProf = () => {
-    setIsProfMode(true);
-    setShowPinModal(false);
-    setShowParentModal(false);
-    setActiveTab('prof');
-  };
+
+const handleUnlockProf = async () => {
+  try {
+    const { signInProfWithGoogle } = await import('./firebase');
+    await signInProfWithGoogle();
+  } catch (e) {
+    alert("Connexion Google annulée. Impossible d'ouvrir le Mode Prof.");
+    return;
+  }
+  setIsProfMode(true);
+  setShowPinModal(false);
+  setShowParentModal(false);
+  setActiveTab('prof');
+};
+
+  
+
+
+
+
+  
 
   const handleOpenLessonFromHome = (lesson: Lesson) => {
     setHomeLessonId(lesson.id);
