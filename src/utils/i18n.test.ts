@@ -32,11 +32,12 @@ function createMemoryStorage(initial: Record<string, string> = {}) {
   };
 }
 
-test('default language is Arabic (ar) with RTL direction and 3 language options with flags', () => {
-  assert.equal(DEFAULT_LANG, 'ar');
+test('default language is French (fr) with LTR direction and 3 language options with flags', () => {
+  assert.equal(DEFAULT_LANG, 'fr');
   assert.equal(isRtlLanguage('ar'), true);
   assert.equal(isRtlLanguage('fr'), false);
   assert.equal(isRtlLanguage('en'), false);
+  assert.equal(TRANSLATIONS.fr.idHeroTitle, 'Prêt à programmer des robots et jouer avec Scratch ? 🚀');
 
   assert.deepEqual(
     LANGUAGE_OPTIONS.map((o) => o.code),
@@ -52,12 +53,12 @@ test('default language is Arabic (ar) with RTL direction and 3 language options 
   );
 });
 
-test('language persistence defaults to Arabic and preserves saved FR/EN/AR choice', () => {
+test('language persistence defaults to French and preserves saved FR/EN/AR choice', () => {
   const emptyStore = createMemoryStorage();
-  assert.equal(getSavedLanguage(emptyStore), 'ar');
+  assert.equal(getSavedLanguage(emptyStore), 'fr');
 
   const invalidStore = createMemoryStorage({ [LANG_STORAGE_KEY]: 'es' });
-  assert.equal(getSavedLanguage(invalidStore), 'ar');
+  assert.equal(getSavedLanguage(invalidStore), 'fr');
   assert.equal(isValidLang('ar'), true);
   assert.equal(isValidLang('fr'), true);
   assert.equal(isValidLang('en'), true);

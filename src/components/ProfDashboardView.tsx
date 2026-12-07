@@ -38,6 +38,8 @@ import type {
 import {
   BADGE_CATALOG,
   CLASSES,
+  DEFAULT_EXCEL_ONLINE_URL,
+  DEFAULT_WORD_ONLINE_URL,
   GROUPES,
   buildParentShareMessage,
   computeDashboardStats,
@@ -48,6 +50,7 @@ import {
   formatShortDate,
   getAvatarEmoji,
   getRobotixLevel,
+  sanitizeHttpsUrl,
 } from '../utils/robotixLogic';
 import { ProfScratchSection } from './ProfScratchSection';
 import { useLanguage } from '../context/LanguageContext';
@@ -89,7 +92,12 @@ interface ProfDashboardViewProps {
   ateliers: Atelier[];
   scratchExercises: ScratchExercise[];
   scratchProjects: ScratchProject[];
-  onSaveSchool: (nomEcole: string, codeEcole: string, existingId?: string) => Promise<void>;
+  onSaveSchool: (
+    nomEcole: string,
+    codeEcole: string,
+    existingId?: string,
+    officeLinks?: { wordOnlineUrl?: string; excelOnlineUrl?: string }
+  ) => Promise<void>;
   onAcceptRequest: (req: StudentRequest) => Promise<void>;
   onRefuseRequest: (reqId: string) => Promise<void>;
   onDeleteStudent: (studentId: string) => Promise<void>;
@@ -169,6 +177,8 @@ export function ProfDashboardView({
   const currentSchool = schools[0] ?? null;
   const [nomEcole, setNomEcole] = useState(currentSchool?.nomEcole ?? '');
   const [codeEcole, setCodeEcole] = useState(currentSchool?.codeEcole ?? '');
+  const [wordOnlineUrl, setWordOnlineUrl] = useState(currentSchool?.wordOnlineUrl ?? '');
+  const [excelOnlineUrl, setExcelOnlineUrl] = useState(currentSchool?.excelOnlineUrl ?? '');
   const [savingSchool, setSavingSchool] = useState(false);
   const [schoolMsg, setSchoolMsg] = useState<string | null>(null);
   const [actionBusyId, setActionBusyId] = useState<string | null>(null);
@@ -191,8 +201,16 @@ export function ProfDashboardView({
     if (currentSchool) {
       setNomEcole(currentSchool.nomEcole);
       setCodeEcole(currentSchool.codeEcole);
+      setWordOnlineUrl(currentSchool.wordOnlineUrl ?? '');
+      setExcelOnlineUrl(currentSchool.excelOnlineUrl ?? '');
     }
-  }, [currentSchool?.id, currentSchool?.nomEcole, currentSchool?.codeEcole]);
+  }, [
+    currentSchool?.id,
+    currentSchool?.nomEcole,
+    currentSchool?.codeEcole,
+    currentSchool?.wordOnlineUrl,
+    currentSchool?.excelOnlineUrl,
+  ]);
 
   const stats = computeDashboardStats(students, ateliers, results);
   const pendingAteliers = ateliers.filter((a) => a.statut === 'en_attente');
@@ -235,10 +253,23 @@ export function ProfDashboardView({
       setSchoolMsg('⚠️ Remplis le nom de l’école et le Code École secret.');
       return;
     }
+    const cleanWord = wordOnlineUrl.trim();
+    const cleanExcel = excelOnlineUrl.trim();
+    if (cleanWord && !sanitizeHttpsUrl(cleanWord)) {
+      setSchoolMsg('⚠️ Le lien « Word en ligne » doit commencer par https:// (ex : Google Docs).');
+      return;
+    }
+    if (cleanExcel && !sanitizeHttpsUrl(cleanExcel)) {
+      setSchoolMsg('⚠️ Le lien « Excel en ligne » doit commencer par https:// (ex : Google Sheets).');
+      return;
+    }
     setSavingSchool(true);
     try {
-      await onSaveSchool(nomEcole.trim(), codeEcole.trim(), currentSchool?.id);
-      setSchoolMsg('✅ École et Code École sauvegardés dans Firestore en temps réel !');
+      await onSaveSchool(nomEcole.trim(), codeEcole.trim(), currentSchool?.id, {
+        wordOnlineUrl: cleanWord,
+        excelOnlineUrl: cleanExcel,
+      });
+      setSchoolMsg('✅ Paramètres de l’école et liens sauvegardés dans Firestore en temps réel !');
     } catch (error) {
       setSchoolMsg(
         `⚠️ ${
@@ -1119,6 +1150,42 @@ export function ProfDashboardView({
                   placeholder="Ex : ROBOTIX-FEZ-2026"
                   className="w-full px-4 py-3 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-blue-500 outline-none font-mono uppercase tracking-wider text-sm font-bold"
                 />
+              </div>
+
+              <div className="pt-2 border-t border-slate-100 space-y-4">
+                <div>
+                  <label htmlFor="prof-word-online-url" className="block text-sm font-bold text-slate-700 mb-1.5">
+                    Lien Google Docs pour « Word en ligne » (facultatif)
+                  </label>
+                  <input
+                    id="prof-word-online-url"
+                    type="url"
+                    value={wordOnlineUrl}
+                    onChange={(e) => setWordOnlineUrl(e.target.value)}
+                    placeholder={DEFAULT_WORD_ONLINE_URL}
+                    className="w-full px-4 py-3 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-blue-500 outline-none text-sm"
+                  />
+                  <p className="text-xs text-slate-500 mt-1">
+                    Laisse vide pour utiliser Google Docs par défaut ({DEFAULT_WORD_ONLINE_URL}).
+                  </p>
+                </div>
+
+                <div>
+                  <label htmlFor="prof-excel-online-url" className="block text-sm font-bold text-slate-700 mb-1.5">
+                    Lien Google Sheets pour « Excel en ligne » (facultatif)
+                  </label>
+                  <input
+                    id="prof-excel-online-url"
+                    type="url"
+                    value={excelOnlineUrl}
+                    onChange={(e) => setExcelOnlineUrl(e.target.value)}
+                    placeholder={DEFAULT_EXCEL_ONLINE_URL}
+                    className="w-full px-4 py-3 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-blue-500 outline-none text-sm"
+                  />
+                  <p className="text-xs text-slate-500 mt-1">
+                    Laisse vide pour utiliser Google Sheets par défaut ({DEFAULT_EXCEL_ONLINE_URL}).
+                  </p>
+                </div>
               </div>
 
               <button

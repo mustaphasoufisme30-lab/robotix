@@ -385,6 +385,7 @@ export default function App() {
             onUpdateLesson={data.updateLesson}
             onDeleteLesson={data.deleteLesson}
             onSaveExercise={data.saveExerciseDoc}
+            onDeleteExercise={data.deleteExerciseDoc}
             onRecordResult={data.recordQuizResult}
           />
         )}

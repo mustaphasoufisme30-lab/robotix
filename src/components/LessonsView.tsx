@@ -73,6 +73,7 @@ interface LessonsViewProps {
       fichier_type?: 'pdf' | 'image' | 'url' | '';
     }
   ) => Promise<void>;
+  onDeleteExercise: (lessonId: string, type: 'exercice' | 'evaluation') => Promise<void>;
   onRecordResult: (params: {
     student: Student;
     lessonId: string;
@@ -107,6 +108,7 @@ export function LessonsView({
   onUpdateLesson,
   onDeleteLesson,
   onSaveExercise,
+  onDeleteExercise,
   onRecordResult,
 }: LessonsViewProps) {
   const { lang, t } = useLanguage();
@@ -571,6 +573,7 @@ export function LessonsView({
                 type="exercice"
                 existingExercise={rawExercice}
                 onSaveExercise={onSaveExercise}
+                onDeleteExercise={onDeleteExercise}
               />
             )}
             <QuizPlayer
@@ -594,6 +597,7 @@ export function LessonsView({
                 type="evaluation"
                 existingExercise={rawEvaluation}
                 onSaveExercise={onSaveExercise}
+                onDeleteExercise={onDeleteExercise}
               />
             )}
             <QuizPlayer

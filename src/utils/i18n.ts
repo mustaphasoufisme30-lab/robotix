@@ -2,7 +2,7 @@ import type { ExerciseQuestion, Lesson, NiveauClasse, TargetGroupe } from '../ty
 
 export type AppLang = 'ar' | 'fr' | 'en';
 
-export const DEFAULT_LANG: AppLang = 'ar';
+export const DEFAULT_LANG: AppLang = 'fr';
 export const LANG_STORAGE_KEY = 'robotix_lang';
 
 export const LANGUAGE_OPTIONS: { code: AppLang; label: string; flag: string; nativeName: string }[] = [
@@ -124,6 +124,11 @@ export interface UiTranslations {
   homeFirstProject: string;
   homeFirstProjectSub: string;
   homeGoAteliers: string;
+  homeOfficeToolsTitle: string;
+  homeWordOnlineTitle: string;
+  homeWordOnlineSub: string;
+  homeExcelOnlineTitle: string;
+  homeExcelOnlineSub: string;
 
   // Lessons list & detail
   lessonsPageTitle: string;
@@ -320,6 +325,11 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     homeFirstProject: 'كن أول من ينشر مشروعه!',
     homeFirstProjectSub: 'صوّر روبوتك أو لعبتك على سكراتش وشاركها في الورشات.',
     homeGoAteliers: 'الذهاب إلى الورشات',
+    homeOfficeToolsTitle: '💻 أدوات المكتبية أونلاين',
+    homeWordOnlineTitle: 'Word en ligne',
+    homeWordOnlineSub: 'الفتح عبر Google Docs',
+    homeExcelOnlineTitle: 'Excel en ligne',
+    homeExcelOnlineSub: 'الفتح عبر Google Sheets',
 
     lessonsPageTitle: '📚 دروس الروبوتيك وسكراتش',
     lessonsPageSubProf: 'إدارة الدروس والملخصات والتمارين لجميع الأقسام والأفواج.',
@@ -513,6 +523,11 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     homeFirstProject: 'Sois le premier à publier ton projet !',
     homeFirstProjectSub: 'Prends en photo ton robot ou ton jeu Scratch et partage-le dans les Ateliers.',
     homeGoAteliers: 'Aller aux Ateliers',
+    homeOfficeToolsTitle: '💻 Bureautique en ligne',
+    homeWordOnlineTitle: 'Word en ligne',
+    homeWordOnlineSub: 'Ouvrir avec Google Docs',
+    homeExcelOnlineTitle: 'Excel en ligne',
+    homeExcelOnlineSub: 'Ouvrir avec Google Sheets',
 
     lessonsPageTitle: '📚 Leçons de Robotique & Scratch',
     lessonsPageSubProf: 'Gère les leçons et évaluations de toutes les classes et groupes en temps réel.',
@@ -706,6 +721,11 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     homeFirstProject: 'Be the first to share your project!',
     homeFirstProjectSub: 'Take a photo of your robot or Scratch game and share it in Workshops.',
     homeGoAteliers: 'Go to Workshops',
+    homeOfficeToolsTitle: '💻 Online Office Tools',
+    homeWordOnlineTitle: 'Word en ligne',
+    homeWordOnlineSub: 'Open with Google Docs',
+    homeExcelOnlineTitle: 'Excel en ligne',
+    homeExcelOnlineSub: 'Open with Google Sheets',
 
     lessonsPageTitle: '📚 Robotics & Scratch Lessons',
     lessonsPageSubProf: 'Manage lessons, summaries, and evaluations for all classes and groups.',

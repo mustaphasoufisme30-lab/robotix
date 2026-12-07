@@ -103,11 +103,22 @@ export function useRobotixData() {
       collection(db, 'schools'),
       (snap) => {
         setSchools(
-          snap.docs.map((d) => ({
-            id: d.id,
-            nomEcole: String(d.data().nomEcole ?? ''),
-            codeEcole: String(d.data().codeEcole ?? ''),
-          }))
+          snap.docs.map((d) => {
+            const data = d.data();
+            return {
+              id: d.id,
+              nomEcole: String(data.nomEcole ?? ''),
+              codeEcole: String(data.codeEcole ?? ''),
+              wordOnlineUrl:
+                typeof data.wordOnlineUrl === 'string' && data.wordOnlineUrl.trim()
+                  ? data.wordOnlineUrl.trim()
+                  : undefined,
+              excelOnlineUrl:
+                typeof data.excelOnlineUrl === 'string' && data.excelOnlineUrl.trim()
+                  ? data.excelOnlineUrl.trim()
+                  : undefined,
+            };
+          })
         );
         setLoadedFlags((prev) => ({ ...prev, schools: true }));
       },
@@ -418,27 +429,36 @@ export function useRobotixData() {
 
   // --- MUTATIONS ---
 
-  const saveSchool = useCallback(async (nomEcole: string, codeEcole: string, existingId?: string) => {
-    const id = existingId || 'ecole_principale';
-    setMutationError(null);
-    try {
-      if (!auth.currentUser) {
-        requireProfUserForWrite('enregistrement école');
-      }
-      await setDoc(
-        doc(db, 'schools', id),
-        {
+  const saveSchool = useCallback(
+    async (
+      nomEcole: string,
+      codeEcole: string,
+      existingId?: string,
+      officeLinks?: { wordOnlineUrl?: string; excelOnlineUrl?: string }
+    ) => {
+      const id = existingId || 'ecole_principale';
+      setMutationError(null);
+      try {
+        if (!auth.currentUser) {
+          requireProfUserForWrite('enregistrement école');
+        }
+        const payload: Record<string, unknown> = {
           nomEcole: nomEcole.trim(),
           codeEcole: codeEcole.trim().toUpperCase(),
-        },
-        { merge: true }
-      );
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, `schools/${id}`);
-      setMutationError(formatFirestoreMutationError(error, 'enregistrement école'));
-      throw error;
-    }
-  }, []);
+        };
+        if (officeLinks) {
+          payload.wordOnlineUrl = officeLinks.wordOnlineUrl?.trim() ?? '';
+          payload.excelOnlineUrl = officeLinks.excelOnlineUrl?.trim() ?? '';
+        }
+        await setDoc(doc(db, 'schools', id), payload, { merge: true });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.WRITE, `schools/${id}`);
+        setMutationError(formatFirestoreMutationError(error, 'enregistrement école'));
+        throw error;
+      }
+    },
+    []
+  );
 
   const createStudentRequest = useCallback(
     async (payload: Omit<StudentRequest, 'id' | 'createdAt' | 'codeEleve'>): Promise<string> => {
@@ -675,6 +695,10 @@ export function useRobotixData() {
     try {
       requireProfUserForWrite('suppression leçon');
       await deleteDoc(doc(db, 'lessons', lessonId));
+      await Promise.allSettled([
+        deleteDoc(doc(db, 'exercises', `${lessonId}_exercice`)),
+        deleteDoc(doc(db, 'exercises', `${lessonId}_evaluation`)),
+      ]);
     } catch (error) {
       handleFirestoreError(error, OperationType.DELETE, `lessons/${lessonId}`);
       setMutationError(formatFirestoreMutationError(error, 'suppression leçon'));
@@ -726,6 +750,22 @@ export function useRobotixData() {
       } catch (error) {
         handleFirestoreError(error, OperationType.WRITE, `exercises/${docId}`);
         setMutationError(formatFirestoreMutationError(error, `enregistrement ${type}`));
+        throw error;
+      }
+    },
+    []
+  );
+
+  const deleteExerciseDoc = useCallback(
+    async (lessonId: string, type: 'exercice' | 'evaluation') => {
+      const docId = `${lessonId}_${type}`;
+      setMutationError(null);
+      try {
+        requireProfUserForWrite(`suppression ${type}`);
+        await deleteDoc(doc(db, 'exercises', docId));
+      } catch (error) {
+        handleFirestoreError(error, OperationType.DELETE, `exercises/${docId}`);
+        setMutationError(formatFirestoreMutationError(error, `suppression ${type}`));
         throw error;
       }
     },
@@ -1061,6 +1101,7 @@ export function useRobotixData() {
     updateLesson,
     deleteLesson,
     saveExerciseDoc,
+    deleteExerciseDoc,
     recordQuizResult,
     createAtelier,
     publishAtelier,

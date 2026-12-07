@@ -62,6 +62,7 @@ interface ExerciseProfBuilderProps {
       fichier_type?: 'pdf' | 'image' | 'url' | '';
     }
   ) => Promise<void>;
+  onDeleteExercise?: (lessonId: string, type: 'exercice' | 'evaluation') => Promise<void>;
 }
 
 export function ExerciseProfBuilder({
@@ -70,6 +71,7 @@ export function ExerciseProfBuilder({
   type,
   existingExercise,
   onSaveExercise,
+  onDeleteExercise,
 }: ExerciseProfBuilderProps) {
   const [mode, setMode] = useState<'choose' | 'manual' | 'ai'>(
     existingExercise && existingExercise.questions.length > 0 ? 'manual' : 'choose'
@@ -131,12 +133,17 @@ export function ExerciseProfBuilder({
   const [newQPoints, setNewQPoints] = useState<number>(4);
 
   const [saving, setSaving] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deletingExercise, setDeletingExercise] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   const labelType = type === 'evaluation' ? 'Évaluation' : 'Exercice';
   const totalPoints = Math.round(questions.reduce((acc, q) => acc + (Number(q.points) || 0), 0) * 10) / 10;
   const hasAttachedFile = Boolean(existingExercise?.fichier_URL);
+  const canDeleteExercise = Boolean(
+    existingExercise || questions.length > 0 || hasAttachedFile
+  );
 
   const handleExerciseFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -446,6 +453,34 @@ export function ExerciseProfBuilder({
     }
   };
 
+  const handleConfirmDeleteExercise = async () => {
+    setDeletingExercise(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      if (existingExercise && onDeleteExercise) {
+        await onDeleteExercise(lesson.id, type);
+      }
+      setQuestions([]);
+      setDocUrlInput('');
+      setMode('choose');
+      setConfirmDeleteOpen(false);
+      setSuccessMsg(
+        type === 'evaluation'
+          ? '🗑️ Évaluation supprimée définitivement.'
+          : '🗑️ Exercice supprimé définitivement.'
+      );
+    } catch {
+      setErrorMsg(
+        type === 'evaluation'
+          ? "Impossible de supprimer l'évaluation dans Firestore."
+          : "Impossible de supprimer l'exercice dans Firestore."
+      );
+    } finally {
+      setDeletingExercise(false);
+    }
+  };
+
   return (
     <div className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 space-y-6">
       {/* En-tête Prof + 2 boutons principaux */}
@@ -510,6 +545,17 @@ export function ExerciseProfBuilder({
             <Sparkles className="w-4 h-4" aria-hidden="true" />
             <span>Générer avec l&apos;IA</span>
           </button>
+          {canDeleteExercise && (
+            <button
+              type="button"
+              data-testid={`delete-${type}-btn`}
+              onClick={() => setConfirmDeleteOpen(true)}
+              className="px-4 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-sm font-bold transition-colors flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Trash2 className="w-4 h-4" aria-hidden="true" />
+              <span>Supprimer {type === 'evaluation' ? "l'évaluation" : "l'exercice"}</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -1220,6 +1266,54 @@ export function ExerciseProfBuilder({
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {confirmDeleteOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={`confirm-delete-${type}-title`}
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-xl max-w-md w-full p-6 space-y-4">
+            <h3
+              id={`confirm-delete-${type}-title`}
+              className="font-display text-lg font-extrabold text-slate-900"
+            >
+              {type === 'evaluation'
+                ? 'Voulez-vous vraiment supprimer cette évaluation ?'
+                : 'Voulez-vous vraiment supprimer cet exercice ?'}
+            </h3>
+            <p className="text-sm text-slate-600">
+              {type === 'evaluation'
+                ? "L'évaluation de la leçon "
+                : "L'exercice de la leçon "}
+              <strong>{lesson.titre}</strong>{' '}
+              {type === 'evaluation'
+                ? 'sera supprimée définitivement.'
+                : 'sera supprimé définitivement.'}
+            </p>
+            <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                disabled={deletingExercise}
+                onClick={() => setConfirmDeleteOpen(false)}
+                className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-bold"
+              >
+                Non
+              </button>
+              <button
+                type="button"
+                data-testid={`confirm-delete-${type}-yes`}
+                disabled={deletingExercise}
+                onClick={handleConfirmDeleteExercise}
+                className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-sm font-bold"
+              >
+                {deletingExercise ? 'Suppression…' : 'Oui'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

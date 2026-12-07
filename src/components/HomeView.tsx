@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { ArrowRight, BookOpen, Wrench, Trophy, Heart, Star, FileText } from 'lucide-react';
+import { ArrowRight, BookOpen, Wrench, Trophy, Heart, Star, FileText, ExternalLink } from 'lucide-react';
 import type { ActiveTab, Atelier, Lesson, School, Student } from '../types';
 import {
   filterLessonsForStudent,
   getAvatarEmoji,
   getRobotixLevel,
+  resolveOnlineOfficeLinks,
 } from '../utils/robotixLogic';
 import { useLanguage } from '../context/LanguageContext';
 import {
@@ -49,6 +50,7 @@ export function HomeView({
         : lessons.slice(0, 4);
 
   const levelInfo = getRobotixLevel(student?.points ?? 0);
+  const { wordUrl, excelUrl } = resolveOnlineOfficeLinks(school);
 
   return (
     <div className="space-y-8">
@@ -114,6 +116,66 @@ export function HomeView({
               <p className="robotix-logo-brand font-bold text-blue-700">ROBOTIX</p>
             </div>
           )}
+        </div>
+      </section>
+
+      {/* Outils bureautique en ligne : Word en ligne (Google Docs) & Excel en ligne (Google Sheets) */}
+      <section
+        data-testid="student-online-office-tools"
+        aria-label={t.homeOfficeToolsTitle}
+        className="space-y-3"
+      >
+        <h2 className="font-display text-lg font-extrabold text-slate-900">
+          {t.homeOfficeToolsTitle}
+        </h2>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <a
+            data-testid="word-online-link"
+            href={wordUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="group bg-white hover:bg-blue-50/70 rounded-2xl border border-slate-200 hover:border-blue-300 p-4 sm:p-5 flex items-center justify-between gap-4 transition-colors shadow-xs"
+          >
+            <div className="flex items-center gap-3.5 min-w-0">
+              <WordOnlineMiniIcon />
+              <div className="min-w-0">
+                <p className="font-display text-base font-extrabold text-slate-900 group-hover:text-blue-700 truncate">
+                  {t.homeWordOnlineTitle}
+                </p>
+                <p className="text-xs font-medium text-slate-500 truncate">
+                  {t.homeWordOnlineSub}
+                </p>
+              </div>
+            </div>
+            <ExternalLink
+              className="w-4 h-4 text-blue-600 shrink-0 transition-transform group-hover:translate-x-0.5 rtl:group-hover:-translate-x-0.5"
+              aria-hidden="true"
+            />
+          </a>
+
+          <a
+            data-testid="excel-online-link"
+            href={excelUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="group bg-white hover:bg-emerald-50/70 rounded-2xl border border-slate-200 hover:border-emerald-300 p-4 sm:p-5 flex items-center justify-between gap-4 transition-colors shadow-xs"
+          >
+            <div className="flex items-center gap-3.5 min-w-0">
+              <ExcelOnlineMiniIcon />
+              <div className="min-w-0">
+                <p className="font-display text-base font-extrabold text-slate-900 group-hover:text-emerald-700 truncate">
+                  {t.homeExcelOnlineTitle}
+                </p>
+                <p className="text-xs font-medium text-slate-500 truncate">
+                  {t.homeExcelOnlineSub}
+                </p>
+              </div>
+            </div>
+            <ExternalLink
+              className="w-4 h-4 text-emerald-600 shrink-0 transition-transform group-hover:translate-x-0.5 rtl:group-hover:-translate-x-0.5"
+              aria-hidden="true"
+            />
+          </a>
         </div>
       </section>
 
@@ -301,3 +363,44 @@ export function HomeView({
     </div>
   );
 }
+
+function WordOnlineMiniIcon() {
+  return (
+    <svg viewBox="0 0 32 32" className="w-9 h-9 shrink-0" aria-hidden="true">
+      <rect width="32" height="32" rx="8" fill="#2563EB" />
+      <rect x="7" y="6" width="18" height="20" rx="2.5" fill="#EFF6FF" fillOpacity="0.18" />
+      <text
+        x="16"
+        y="21.5"
+        textAnchor="middle"
+        fill="#FFFFFF"
+        fontSize="15"
+        fontWeight="800"
+        fontFamily="Arial, sans-serif"
+      >
+        W
+      </text>
+    </svg>
+  );
+}
+
+function ExcelOnlineMiniIcon() {
+  return (
+    <svg viewBox="0 0 32 32" className="w-9 h-9 shrink-0" aria-hidden="true">
+      <rect width="32" height="32" rx="8" fill="#16A34A" />
+      <rect x="7" y="6" width="18" height="20" rx="2.5" fill="#F0FDF4" fillOpacity="0.18" />
+      <text
+        x="16"
+        y="21.5"
+        textAnchor="middle"
+        fill="#FFFFFF"
+        fontSize="15"
+        fontWeight="800"
+        fontFamily="Arial, sans-serif"
+      >
+        X
+      </text>
+    </svg>
+  );
+}
+
