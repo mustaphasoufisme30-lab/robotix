@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  assertProfAuthForWrite,
   AVATARS,
   buildGeminiQuizPrompt,
   buildParentShareMessage,
@@ -16,6 +17,11 @@ import {
   filterValidatedStudentsForProf,
   filterVisibleLessonsForStudent,
   findStudentByNomPrenom,
+  formatAnneePrimaire,
+  formatFirebaseAuthError,
+  formatFirestoreMutationError,
+  formatNiveauOptionLabel,
+  formatProfStudentNames,
   generateStudentCode,
   getAvatarEmoji,
   getParentScopedChildData,
@@ -23,20 +29,17 @@ import {
   isExerciseVisibleForStudent,
   isLessonHiddenFromStudents,
   isLessonVisibleForStudent,
+  isPopupBlockedAuthError,
   mapGeminiQuestionsToExerciseQuestions,
   mergeStudentBadges,
   normaliserClasse,
   normaliserCodeEcole,
   normaliserGroupe,
   normalizeQuestionPointsTo20,
-  PROF_RECHERCHE_TIP,
-  formatAnneePrimaire,
-  formatNiveauOptionLabel,
-  formatProfStudentNames,
   parseGoogleGeminiHttpResponse,
+  PROF_RECHERCHE_TIP,
   resolveRechercheLink,
   sanitizeFrenchNameInput,
-  validateProfCodeChange,
   validateProjectFileSize,
   validateRechercheUrl,
   validateSb3File,
@@ -611,42 +614,59 @@ test('filterScratchExercisesForStudent and filterScratchProjectsForProf isolate 
   );
 });
 
-test('validateProfCodeChange verifies current code, minimum length, and confirmation', () => {
+test('assertProfAuthForWrite blocks Firestore writes when auth.currentUser is null and allows authenticated user', () => {
+  assert.throws(
+    () => assertProfAuthForWrite(null, 'création leçon'),
+    /Authentification Professeur requise.*connectez-vous avec Google/
+  );
+  assert.throws(
+    () => assertProfAuthForWrite(undefined, 'suppression élève'),
+    /Authentification Professeur requise.*suppression élève/
+  );
+
+  const ok = assertProfAuthForWrite(
+    { uid: 'prof-uid-1', email: 'mahfoud@ecole.ma' },
+    'création leçon'
+  );
+  assert.equal(ok.uid, 'prof-uid-1');
+  assert.equal(ok.email, 'mahfoud@ecole.ma');
+});
+
+test('isPopupBlockedAuthError triggers redirect fallback only for blocked/unsupported popups, never user close', () => {
+  assert.equal(isPopupBlockedAuthError({ code: 'auth/popup-blocked' }), true);
   assert.equal(
-    validateProfCodeChange({
-      currentInput: '0000',
-      expectedCode: '1234',
-      newCode: '5678',
-      confirmCode: '5678',
-    }).ok,
-    false
+    isPopupBlockedAuthError({ code: 'auth/operation-not-supported-in-this-environment' }),
+    true
   );
   assert.equal(
-    validateProfCodeChange({
-      currentInput: '1234',
-      expectedCode: '1234',
-      newCode: '12',
-      confirmCode: '12',
-    }).ok,
-    false
+    isPopupBlockedAuthError(new Error('Browser popup-blocked inside iframe')),
+    true
   );
-  assert.equal(
-    validateProfCodeChange({
-      currentInput: '1234',
-      expectedCode: '1234',
-      newCode: '5678',
-      confirmCode: '9999',
-    }).ok,
-    false
+  assert.equal(isPopupBlockedAuthError({ code: 'auth/popup-closed-by-user' }), false);
+  assert.equal(isPopupBlockedAuthError({ code: 'auth/cancelled-popup-request' }), false);
+  assert.equal(isPopupBlockedAuthError({ code: 'auth/unauthorized-domain' }), false);
+});
+
+test('formatFirebaseAuthError and formatFirestoreMutationError return clear French messages', () => {
+  assert.match(
+    formatFirebaseAuthError({ code: 'auth/popup-closed-by-user' }),
+    /fermée avant la fin/
   );
-  const valid = validateProfCodeChange({
-    currentInput: ' 1234 ',
-    expectedCode: '1234',
-    newCode: ' 2026 ',
-    confirmCode: '2026',
-  });
-  assert.equal(valid.ok, true);
-  assert.equal(valid.nextCode, '2026');
+  assert.match(
+    formatFirebaseAuthError({ code: 'auth/unauthorized-domain' }),
+    /Authorized domains/
+  );
+  assert.match(
+    formatFirestoreMutationError({ code: 'permission-denied' }, 'mise à jour leçon'),
+    /Permission Firestore refusée \(mise à jour leçon\)/
+  );
+  assert.match(
+    formatFirestoreMutationError(
+      new Error("Authentification Professeur requise : connectez-vous avec Google"),
+      'test'
+    ),
+    /connectez-vous avec Google/
+  );
 });
 
 test('generateStudentCode formats PRENOM-CLASSE-XXXX uppercase without accents or spaces', () => {

@@ -698,30 +698,117 @@ export function filterScratchProjectsForProf(
   });
 }
 
-export function validateProfCodeChange(params: {
-  currentInput: string;
-  expectedCode: string;
-  newCode: string;
-  confirmCode: string;
-}): { ok: boolean; nextCode?: string; error?: string } {
-  const current = params.currentInput.trim();
-  const expected = (params.expectedCode || '1234').trim();
-  const next = params.newCode.trim();
-  const confirm = params.confirmCode.trim();
+export function isPopupBlockedAuthError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const errObj = error as { code?: unknown; message?: unknown };
+  const code = typeof errObj.code === 'string' ? errObj.code.toLowerCase() : '';
+  const message = typeof errObj.message === 'string' ? errObj.message.toLowerCase() : '';
 
-  if (current !== expected) {
-    return { ok: false, error: 'Le code Professeur actuel est incorrect.' };
+  if (
+    code === 'auth/popup-closed-by-user' ||
+    code === 'auth/cancelled-popup-request'
+  ) {
+    return false;
   }
-  if (next.length < 4) {
-    return {
-      ok: false,
-      error: 'Le nouveau code doit contenir au moins 4 caractères ou chiffres.',
-    };
+
+  if (
+    code === 'auth/popup-blocked' ||
+    code === 'auth/operation-not-supported-in-this-environment'
+  ) {
+    return true;
   }
-  if (next !== confirm) {
-    return { ok: false, error: 'La confirmation ne correspond pas au nouveau code.' };
+
+  return (
+    message.includes('popup-blocked') ||
+    message.includes('popup blocked') ||
+    message.includes('blocked a frame') ||
+    message.includes('unable to establish a connection with the popup')
+  );
+}
+
+export function assertProfAuthForWrite(
+  currentUser: { uid: string; email?: string | null } | null | undefined,
+  operation?: string
+): { uid: string; email: string } {
+  if (!currentUser || !currentUser.uid) {
+    const label = operation ? ` (${operation})` : '';
+    throw new Error(
+      `Authentification Professeur requise${label} : connectez-vous avec Google avant d'enregistrer dans Firestore.`
+    );
   }
-  return { ok: true, nextCode: next };
+  return {
+    uid: currentUser.uid,
+    email: currentUser.email ?? '',
+  };
+}
+
+export function formatFirebaseAuthError(error: unknown): string {
+  const errObj = (error && typeof error === 'object' ? error : {}) as {
+    code?: unknown;
+    message?: unknown;
+  };
+  const code = typeof errObj.code === 'string' ? errObj.code : '';
+  const rawMessage =
+    typeof errObj.message === 'string'
+      ? errObj.message
+      : error instanceof Error
+        ? error.message
+        : String(error ?? '');
+
+  switch (code) {
+    case 'auth/popup-closed-by-user':
+      return 'La fenêtre de connexion Google a été fermée avant la fin.';
+    case 'auth/cancelled-popup-request':
+      return 'Une autre fenêtre de connexion Google est déjà ouverte.';
+    case 'auth/popup-blocked':
+      return 'La fenêtre pop-up Google a été bloquée par le navigateur. Redirection en cours…';
+    case 'auth/unauthorized-domain':
+      return "Ce domaine n'est pas encore autorisé dans Firebase Authentication (Authorized domains).";
+    case 'auth/operation-not-allowed':
+      return "La connexion Google n'est pas activée dans Firebase Authentication pour ce projet.";
+    case 'auth/network-request-failed':
+      return 'Erreur réseau lors de la connexion avec Google. Vérifie ta connexion Internet.';
+    default:
+      return rawMessage
+        ? `Erreur de connexion Google : ${rawMessage}`
+        : 'Impossible de se connecter avec Google. Réessaie.';
+  }
+}
+
+export function formatFirestoreMutationError(error: unknown, operation?: string): string {
+  const errObj = (error && typeof error === 'object' ? error : {}) as {
+    code?: unknown;
+    message?: unknown;
+  };
+  const code = typeof errObj.code === 'string' ? errObj.code.toLowerCase() : '';
+  const msg =
+    error instanceof Error
+      ? error.message
+      : typeof errObj.message === 'string'
+        ? errObj.message
+        : String(error ?? '');
+
+  if (msg.includes('Authentification Professeur requise')) {
+    return msg;
+  }
+
+  const actionSuffix = operation ? ` (${operation})` : '';
+  if (
+    code.includes('permission-denied') ||
+    msg.toLowerCase().includes('permission') ||
+    msg.toLowerCase().includes('insufficient')
+  ) {
+    return `Permission Firestore refusée${actionSuffix}. Vérifie que tu es bien connecté avec Google et que les règles Firestore autorisent cette action.`;
+  }
+  if (code.includes('unauthenticated')) {
+    return `Session expirée${actionSuffix}. Reconnecte-toi avec Google pour enregistrer.`;
+  }
+  if (code.includes('unavailable') || msg.toLowerCase().includes('offline')) {
+    return `Connexion Firestore indisponible${actionSuffix}. Vérifie ta connexion Internet et réessaie.`;
+  }
+  return msg
+    ? `Échec de l'opération Firestore${actionSuffix} : ${msg}`
+    : `Échec de l'opération Firestore${actionSuffix}. Réessaie.`;
 }
 
 function sanitizeCodeToken(value: string, fallback: string): string {

@@ -29,6 +29,8 @@ interface IdentificationViewProps {
   pendingRequest: StudentRequest | null;
   wasRefused: boolean;
   firestoreWarning: string | null;
+  mutationError?: string | null;
+  onDismissMutationError?: () => void;
   onSubmitRequest: (payload: {
     codeEcole: string;
     nom: string;
@@ -51,6 +53,8 @@ export function IdentificationView({
   pendingRequest,
   wasRefused,
   firestoreWarning,
+  mutationError,
+  onDismissMutationError,
   onSubmitRequest,
   onReconnectValidatedStudent,
   onResetPending,
@@ -219,6 +223,24 @@ export function IdentificationView({
           </div>
         )}
 
+        {mutationError && (
+          <div
+            role="alert"
+            className="mb-6 rounded-2xl bg-rose-50 border border-rose-200 p-4 text-sm font-semibold text-rose-800 flex items-center justify-between gap-3"
+          >
+            <span>⚠️ {mutationError}</span>
+            {onDismissMutationError && (
+              <button
+                type="button"
+                onClick={onDismissMutationError}
+                className="px-2.5 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-900 text-xs font-bold shrink-0"
+              >
+                OK
+              </button>
+            )}
+          </div>
+        )}
+
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch">
           {/* Colonne gauche : Visuel de bienvenue + explication enfant */}
           <div className="lg:col-span-5 bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 flex flex-col justify-between">
@@ -318,7 +340,7 @@ export function IdentificationView({
                         onClick={onOpenProfModal}
                         className="underline font-bold hover:text-blue-950"
                       >
-                        Mode Prof (code 1234)
+                        {t.modeProf}
                       </button>{' '}
                       pour créer ton École et choisir ton Code École secret (ex : ROBOTIX-FEZ-2026).
                     </p>

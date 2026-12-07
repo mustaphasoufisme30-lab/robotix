@@ -1,18 +1,25 @@
-
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  auth,
   clearParentSession,
   clearStudentSession,
   getPendingRequestId,
+  getRedirectResult,
   getSavedParentId,
   getSavedStudentId,
+  onAuthStateChanged,
   saveParentId,
   savePendingRequestId,
   saveStudentId,
+  signOutProf,
+  type User,
 } from './firebase';
 import { useRobotixData } from './hooks/useRobotixData';
 import type { ActiveTab, Lesson, NiveauClasse } from './types';
-import { filterScratchExercisesForStudent } from './utils/robotixLogic';
+import {
+  filterScratchExercisesForStudent,
+  formatFirebaseAuthError,
+} from './utils/robotixLogic';
 import { IdentificationView } from './components/IdentificationView';
 import { TopNav } from './components/TopNav';
 import { HomeView } from './components/HomeView';
@@ -21,7 +28,7 @@ import { StudioScratchView } from './components/StudioScratchView';
 import { AteliersView } from './components/AteliersView';
 import { ProfileView } from './components/ProfileView';
 import { ProfDashboardView } from './components/ProfDashboardView';
-import { ProfPinModal } from './components/ProfPinModal';
+import { ProfAuthModal } from './components/ProfAuthModal';
 import { ParentAuthModal } from './components/ParentAuthModal';
 import { ParentDashboardView } from './components/ParentDashboardView';
 import { useLanguage } from './context/LanguageContext';
@@ -36,26 +43,63 @@ export default function App() {
     getPendingRequestId()
   );
   const [wasRefused, setWasRefused] = useState(false);
-  
-  // CORRIGÉ : Un seul isProfMode, qui lit localStorage pour survivre à l'actualisation
-  const [isProfMode, setIsProfMode] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    return localStorage.getItem('prof_unlocked') === 'true';
-  });
 
-  const [showPinModal, setShowPinModal] = useState(false);
+  const isAutostartPreview = useMemo(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('autostart') === '1';
+  }, []);
+
+  const [profUser, setProfUser] = useState<User | null>(() => auth.currentUser);
+  const [isProfMode, setIsProfMode] = useState<boolean>(
+    () => Boolean(auth.currentUser) || isAutostartPreview
+  );
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [profAuthError, setProfAuthError] = useState<string | null>(null);
   const [showParentModal, setShowParentModal] = useState(false);
   const [activeTab, setActiveTab] = useState<ActiveTab>('accueil');
   const [homeLessonId, setHomeLessonId] = useState<string | null>(null);
   const [scratchPreviewClasse, setScratchPreviewClasse] = useState<NiveauClasse | null>(null);
   const generatedCodeGuardRef = useRef<Set<string>>(new Set());
+  const showAuthModalRef = useRef(false);
+  showAuthModalRef.current = showAuthModal;
+
+  useEffect(() => {
+    let active = true;
+
+    getRedirectResult(auth).catch((error) => {
+      if (!active) return;
+      setProfAuthError(formatFirebaseAuthError(error));
+      setShowAuthModal(true);
+    });
+
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      if (!active) return;
+      setProfUser(user);
+      if (user) {
+        const shouldOpenProfTab = showAuthModalRef.current || !getSavedStudentId();
+        setIsProfMode(true);
+        setShowAuthModal(false);
+        setShowParentModal(false);
+        setProfAuthError(null);
+        if (shouldOpenProfTab) {
+          setActiveTab('prof');
+        }
+      } else if (!isAutostartPreview) {
+        setIsProfMode(false);
+      }
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [isAutostartPreview]);
 
   const activeStudent = data.students.find((s) => s.id === studentId) ?? null;
   const activeParent = data.parents.find((p) => p.id === parentId) ?? null;
   const pendingRequest =
     data.requests.find((r) => r.id === pendingRequestId) ?? null;
   const primarySchool = data.schools[0] ?? null;
-  const activeProfCode = primarySchool?.codeProf?.trim() || '1234';
   const existingStudentCodes = data.students
     .map((s) => s.codeEleve ?? '')
     .filter(Boolean);
@@ -68,6 +112,8 @@ export default function App() {
         ).length
       : 0;
 
+  // Synchronisation temps réel : dès que le Prof accepte la demande dans Firestore,
+  // l'élève apparaît dans `students` avec le même ID et entre immédiatement !
   useEffect(() => {
     if (!pendingRequestId || data.loading) return;
 
@@ -89,6 +135,7 @@ export default function App() {
     }
   }, [pendingRequestId, data.students, data.requests, data.loading]);
 
+  // Si un studentId mémorisé n'existe plus dans Firestore (une fois chargé), retour à l'identification
   useEffect(() => {
     if (studentId && !data.loading && !data.students.some((s) => s.id === studentId)) {
       clearStudentSession();
@@ -96,6 +143,7 @@ export default function App() {
     }
   }, [studentId, data.students, data.loading]);
 
+  // Si l'élève connecté existe déjà sans codeEleve, lui générer automatiquement un code dans Firestore
   useEffect(() => {
     if (!activeStudent || activeStudent.codeEleve) return;
     if (generatedCodeGuardRef.current.has(activeStudent.id)) return;
@@ -110,23 +158,29 @@ export default function App() {
     if (isProfMode) {
       setActiveTab('prof');
     } else {
-      setShowPinModal(true);
+      setProfAuthError(null);
+      setShowAuthModal(true);
     }
   };
 
   const handleUnlockProf = () => {
-    localStorage.setItem('prof_unlocked', 'true');
     setIsProfMode(true);
-    setShowPinModal(false);
+    setShowAuthModal(false);
     setShowParentModal(false);
+    setProfAuthError(null);
     setActiveTab('prof');
   };
 
-  const handleExitProfMode = () => {
-    localStorage.removeItem('prof_unlocked');
-    setScratchPreviewClasse(null);
-    setIsProfMode(false);
-    setActiveTab('accueil');
+  const handleProfLogout = async () => {
+    try {
+      await signOutProf();
+    } catch (error) {
+      setProfAuthError(formatFirebaseAuthError(error));
+    } finally {
+      setScratchPreviewClasse(null);
+      setIsProfMode(false);
+      setActiveTab('accueil');
+    }
   };
 
   const handleOpenLessonFromHome = (lesson: Lesson) => {
@@ -141,8 +195,6 @@ export default function App() {
     setWasRefused(false);
     setHomeLessonId(null);
     setScratchPreviewClasse(null);
-    // CORRIGÉ : Si on déconnecte l'élève, on déconnecte aussi le prof
-    localStorage.removeItem('prof_unlocked');
     setIsProfMode(false);
     setActiveTab('accueil');
   };
@@ -158,16 +210,18 @@ export default function App() {
     data.requests.length +
     data.ateliers.filter((a) => a.statut === 'en_attente').length;
 
+  // Écran de chargement initial bref pendant la connexion Firestore
   if (data.loading && !isProfMode) {
     return (
       <div className="min-h-screen bg-[#F7F9FC] flex flex-col items-center justify-center p-6 text-center">
         <div className="text-5xl mb-4">🤖</div>
-        <h1 className="robotix-logo-brand text-2xl font-extrabold text-blue-600">Informatique collège</h1>
+        <h1 className="robotix-logo-brand text-2xl font-extrabold text-blue-600">ROBOTIX</h1>
         <p className="text-sm text-slate-500 mt-2">{t.loadingSchool}</p>
       </div>
     );
   }
 
+  // 0. ESPACE PARENT (Strictement limité à son unique enfant lié)
   if (activeParent && !isProfMode) {
     return (
       <ParentDashboardView
@@ -183,6 +237,7 @@ export default function App() {
     );
   }
 
+  // 1. IDENTIFICATION OBLIGATOIRE AU DÉBUT (tant que l'élève n'est pas validé et que Mode Prof n'est pas actif)
   if (!isAuthenticated) {
     return (
       <>
@@ -192,6 +247,8 @@ export default function App() {
           pendingRequest={pendingRequest}
           wasRefused={wasRefused}
           firestoreWarning={data.firestoreWarning}
+          mutationError={data.mutationError}
+          onDismissMutationError={data.clearMutationError}
           onSubmitRequest={async (payload) => {
             setWasRefused(false);
             const reqId = await data.createStudentRequest(payload);
@@ -219,15 +276,20 @@ export default function App() {
             setPendingRequestId(null);
             setWasRefused(false);
           }}
-          onOpenProfModal={() => setShowPinModal(true)}
+          onOpenProfModal={() => {
+            setProfAuthError(null);
+            setShowAuthModal(true);
+          }}
           onOpenParentModal={() => setShowParentModal(true)}
         />
-        {showPinModal && (
-          <ProfPinModal
-            currentCode={activeProfCode}
+        {showAuthModal && (
+          <ProfAuthModal
+            initialError={profAuthError}
             onSuccess={handleUnlockProf}
-            onClose={() => setShowPinModal(false)}
-            onChangeProfCode={(newCode) => data.saveProfCode(newCode, primarySchool)}
+            onClose={() => {
+              setProfAuthError(null);
+              setShowAuthModal(false);
+            }}
           />
         )}
         {showParentModal && (
@@ -250,6 +312,7 @@ export default function App() {
     );
   }
 
+  // 2. APPLICATION PRINCIPALE (4 onglets + Mode Prof)
   return (
     <div className="min-h-screen bg-[#F7F9FC] flex flex-col">
       <TopNav
@@ -277,6 +340,22 @@ export default function App() {
             className="mb-6 rounded-2xl bg-amber-50 border border-amber-200 p-4 text-sm text-amber-900"
           >
             <strong>⚠️ Firestore :</strong> {data.firestoreWarning}
+          </div>
+        )}
+
+        {data.mutationError && (
+          <div
+            role="alert"
+            className="mb-6 rounded-2xl bg-rose-50 border border-rose-200 p-4 text-sm font-semibold text-rose-800 flex items-center justify-between gap-3"
+          >
+            <span>⚠️ {data.mutationError}</span>
+            <button
+              type="button"
+              onClick={data.clearMutationError}
+              className="px-2.5 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-900 text-xs font-bold shrink-0"
+            >
+              OK
+            </button>
           </div>
         )}
 
@@ -355,6 +434,7 @@ export default function App() {
 
         {activeTab === 'prof' && isProfMode && (
           <ProfDashboardView
+            profEmail={profUser?.email ?? null}
             schools={data.schools}
             requests={data.requests}
             students={data.students}
@@ -386,7 +466,7 @@ export default function App() {
               setScratchPreviewClasse(classe);
               setActiveTab('scratch');
             }}
-            onExitProfMode={handleExitProfMode}
+            onExitProfMode={handleProfLogout}
           />
         )}
       </main>
@@ -394,19 +474,21 @@ export default function App() {
       <footer className="border-t border-slate-200 bg-white mt-12">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
           <span>
-            🤖 <span className="robotix-logo-brand font-extrabold text-blue-600">Informatique collège</span> ·{' '}
+            🤖 <span className="robotix-logo-brand font-extrabold text-blue-600">ROBOTIX</span> ·{' '}
             {primarySchool?.nomEcole || t.footerSchoolFallback}
           </span>
           <span>{t.footerCopyright}</span>
         </div>
       </footer>
 
-      {showPinModal && (
-        <ProfPinModal
-          currentCode={activeProfCode}
+      {showAuthModal && (
+        <ProfAuthModal
+          initialError={profAuthError}
           onSuccess={handleUnlockProf}
-          onClose={() => setShowPinModal(false)}
-          onChangeProfCode={(newCode) => data.saveProfCode(newCode, primarySchool)}
+          onClose={() => {
+            setProfAuthError(null);
+            setShowAuthModal(false);
+          }}
         />
       )}
     </div>

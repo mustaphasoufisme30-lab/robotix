@@ -248,13 +248,21 @@ export function LessonsView({
   };
 
   const handleSaveRecherche = async (lessonId: string, rechercheUrl: string) => {
-    await onUpdateLesson(lessonId, { recherche_URL: rechercheUrl });
-    setRechercheNotice('✅ Recherche enregistrée avec succès !');
+    try {
+      await onUpdateLesson(lessonId, { recherche_URL: rechercheUrl });
+      setRechercheNotice('✅ Recherche enregistrée avec succès !');
+    } catch {
+      // L'erreur Firestore est affichée via le bandeau mutationError
+    }
   };
 
   const handleDeleteRecherche = async (lesson: Lesson) => {
-    await onUpdateLesson(lesson.id, { recherche_URL: '' });
-    setRechercheNotice(`🗑️ Recherche supprimée pour « ${lesson.titre} ».`);
+    try {
+      await onUpdateLesson(lesson.id, { recherche_URL: '' });
+      setRechercheNotice(`🗑️ Recherche supprimée pour « ${lesson.titre} ».`);
+    } catch {
+      // L'erreur Firestore est affichée via le bandeau mutationError
+    }
   };
 
   const handleToggleLessonVisibility = async (lesson: Lesson, nextMasquee: boolean) => {
@@ -266,6 +274,8 @@ export function LessonsView({
           ? `🙈 La leçon « ${lesson.titre} » est maintenant masquée pour les élèves.`
           : `👁️ La leçon « ${lesson.titre} » est maintenant visible pour les élèves.`
       );
+    } catch {
+      // L'erreur Firestore est affichée via le bandeau mutationError
     } finally {
       setTogglingVisibilityId(null);
     }
@@ -291,6 +301,8 @@ export function LessonsView({
       });
       setEditingLesson(null);
       setRechercheNotice('✅ Leçon mise à jour avec succès !');
+    } catch {
+      // L'erreur Firestore est affichée via le bandeau mutationError
     } finally {
       setSavingEditLesson(false);
     }
@@ -307,6 +319,8 @@ export function LessonsView({
         onClearInitialLesson?.();
       }
       setLessonToDelete(null);
+    } catch {
+      // L'erreur Firestore est affichée via le bandeau mutationError
     } finally {
       setDeletingLesson(false);
     }
@@ -436,7 +450,7 @@ export function LessonsView({
                       classe: e.target.value as NiveauClasse,
                       niveau: e.target.value as NiveauClasse,
                       codeEcole: activeLesson.codeEcole || school?.codeEcole || '',
-                    })
+                    }).catch(() => {})
                   }
                   className="px-3 py-1.5 rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold text-slate-800"
                 >
@@ -453,7 +467,7 @@ export function LessonsView({
                     onUpdateLesson(activeLesson.id, {
                       groupe: e.target.value as TargetGroupe,
                       codeEcole: activeLesson.codeEcole || school?.codeEcole || '',
-                    })
+                    }).catch(() => {})
                   }
                   className="px-3 py-1.5 rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold text-slate-800"
                 >

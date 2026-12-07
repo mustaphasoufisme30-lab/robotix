@@ -79,6 +79,7 @@ async function copyToClipboard(text: string): Promise<boolean> {
 }
 
 interface ProfDashboardViewProps {
+  profEmail?: string | null;
   schools: School[];
   requests: StudentRequest[];
   students: Student[];
@@ -123,6 +124,7 @@ interface ProfDashboardViewProps {
 type ProfSection = 'dashboard' | 'results' | 'scratch' | 'requests' | 'ateliers' | 'settings';
 
 export function ProfDashboardView({
+  profEmail,
   schools,
   requests,
   students,
@@ -237,8 +239,14 @@ export function ProfDashboardView({
     try {
       await onSaveSchool(nomEcole.trim(), codeEcole.trim(), currentSchool?.id);
       setSchoolMsg('✅ École et Code École sauvegardés dans Firestore en temps réel !');
-    } catch {
-      setSchoolMsg('⚠️ Impossible d’enregistrer dans Firestore. Vérifie les règles Firebase.');
+    } catch (error) {
+      setSchoolMsg(
+        `⚠️ ${
+          error instanceof Error && error.message
+            ? error.message
+            : 'Impossible d’enregistrer dans Firestore. Vérifie les règles Firebase.'
+        }`
+      );
     } finally {
       setSavingSchool(false);
     }
@@ -260,15 +268,25 @@ export function ProfDashboardView({
               ? `École : ${currentSchool.nomEcole} · Code École : ${currentSchool.codeEcole}`
               : 'Configure ton École dans « Paramètres École » pour commencer.'}
           </p>
+          {profEmail && (
+            <p
+              data-testid="prof-connected-email"
+              className="mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800"
+            >
+              <span>📧 {t.profConnectedAs}</span>
+              <span dir="ltr">{profEmail}</span>
+            </p>
+          )}
         </div>
 
         <button
           type="button"
+          data-testid="prof-logout-btn"
           onClick={onExitProfMode}
-          className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
+          className="px-4 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-800 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
         >
           <LogOut className="w-4 h-4" aria-hidden="true" />
-          <span>Quitter Mode Prof</span>
+          <span>{t.profLogoutBtn}</span>
         </button>
       </div>
 

@@ -1,8 +1,21 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import {
+  getAuth,
+  getRedirectResult,
+  GoogleAuthProvider,
+  onAuthStateChanged,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+  type User,
+} from 'firebase/auth';
 import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
+import {
+  assertProfAuthForWrite,
+  isPopupBlockedAuthError,
+} from './utils/robotixLogic';
 
-// Configuration Firebase ROBOTIX (Firestore Database uniquement - sans Firebase Storage)
+// Configuration Firebase ROBOTIX (Firestore Database + Firebase Authentication Google - sans Firebase Storage)
 export const firebaseConfig = {
   apiKey: "AIzaSyB1V9Fi2XFaMdS7JnLjF8ieR1PUydHJcGQ",
   authDomain: "robotix-68abe.firebaseapp.com",
@@ -15,9 +28,51 @@ export const firebaseConfig = {
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app);
-
 export const auth = getAuth(app);
-export const googleProvider = new GoogleAuthProvider();
+
+export { getRedirectResult, onAuthStateChanged };
+export type { User };
+
+export async function signInProfWithGoogle(): Promise<User | null> {
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+
+  try {
+    const credential = await signInWithPopup(auth, provider);
+    return credential.user;
+  } catch (error) {
+    const inIframe =
+      typeof window !== 'undefined' &&
+      (() => {
+        try {
+          return window.self !== window.top;
+        } catch {
+          return true;
+        }
+      })();
+    const errCode =
+      error && typeof error === 'object' && 'code' in error
+        ? String((error as { code?: unknown }).code ?? '')
+        : '';
+    const isExplicitUserCancel =
+      errCode === 'auth/popup-closed-by-user' ||
+      errCode === 'auth/cancelled-popup-request';
+
+    if (isPopupBlockedAuthError(error) || (inIframe && !isExplicitUserCancel)) {
+      await signInWithRedirect(auth, provider);
+      return null;
+    }
+    throw error;
+  }
+}
+
+export async function signOutProf(): Promise<void> {
+  await signOut(auth);
+}
+
+export function requireProfUserForWrite(operation?: string): { uid: string; email: string } {
+  return assertProfAuthForWrite(auth.currentUser, operation);
+}
 
 export enum OperationType {
   CREATE = 'create',
@@ -133,9 +188,3 @@ export function saveParentId(parentId: string): void {
 export function clearParentSession(): void {
   clearCookie(PARENT_COOKIE);
 }
-export async function signInProfWithGoogle() {
-  const { signInWithPopup } = await import('firebase/auth');
-  const result = await signInWithPopup(auth, googleProvider);
-  return result.user;
-}
-

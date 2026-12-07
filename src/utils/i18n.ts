@@ -226,6 +226,15 @@ export interface UiTranslations {
   profNoStudentFound: string;
   profValidatedCount: (count: number) => string;
   profFoundCount: (count: number) => string;
+
+  // Prof Google Auth
+  profAuthTitle: string;
+  profAuthSubtitle: string;
+  profGoogleSignInBtn: string;
+  profGoogleSigningIn: string;
+  profCancelBtn: string;
+  profLogoutBtn: string;
+  profConnectedAs: string;
 }
 
 export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
@@ -410,6 +419,14 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     profNoStudentFound: 'لا يوجد أي تلميذ',
     profValidatedCount: (n) => `${n} تلميذ مقبول`,
     profFoundCount: (n) => `${n} تلميذ موجود`,
+
+    profAuthTitle: 'فضاء الأستاذ',
+    profAuthSubtitle: 'دخول آمن مخصص لحساب الأستاذ على Google',
+    profGoogleSignInBtn: 'تسجيل الدخول عبر Google',
+    profGoogleSigningIn: 'جاري الاتصال بـ Google…',
+    profCancelBtn: 'إلغاء',
+    profLogoutBtn: 'تسجيل الخروج',
+    profConnectedAs: 'متصل بحساب:',
   },
 
   fr: {
@@ -595,6 +612,14 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     profNoStudentFound: 'Aucun élève trouvé',
     profValidatedCount: (n) => `${n} ${n > 1 ? 'élèves validés' : 'élève validé'}`,
     profFoundCount: (n) => `${n} ${n > 1 ? 'élèves trouvés' : 'élève trouvé'}`,
+
+    profAuthTitle: 'Espace Professeur',
+    profAuthSubtitle: "Accès réservé à l'enseignant via Google",
+    profGoogleSignInBtn: 'Connexion avec Google',
+    profGoogleSigningIn: 'Connexion en cours…',
+    profCancelBtn: 'Annuler',
+    profLogoutBtn: 'Déconnexion',
+    profConnectedAs: 'Connecté :',
   },
 
   en: {
@@ -780,6 +805,14 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     profNoStudentFound: 'No student found',
     profValidatedCount: (n) => `${n} ${n === 1 ? 'validated student' : 'validated students'}`,
     profFoundCount: (n) => `${n} ${n === 1 ? 'student found' : 'students found'}`,
+
+    profAuthTitle: 'Teacher Space',
+    profAuthSubtitle: 'Secure access reserved for the teacher via Google',
+    profGoogleSignInBtn: 'Sign in with Google',
+    profGoogleSigningIn: 'Signing in…',
+    profCancelBtn: 'Cancel',
+    profLogoutBtn: 'Sign out',
+    profConnectedAs: 'Signed in:',
   },
 };
 
