@@ -449,6 +449,7 @@ export default function App() {
             onAcceptRequest={(req) => data.acceptStudentRequest(req, existingStudentCodes)}
             onRefuseRequest={data.refuseStudentRequest}
             onDeleteStudent={data.deleteStudent}
+            onDeleteResult={data.deleteResult}
             onRegenerateStudentCode={(st) =>
               data.regenerateStudentCode(st, existingStudentCodes)
             }

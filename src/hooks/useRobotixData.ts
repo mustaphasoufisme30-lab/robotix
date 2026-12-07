@@ -803,6 +803,18 @@ export function useRobotixData() {
     []
   );
 
+  const deleteResult = useCallback(async (resultId: string) => {
+    setMutationError(null);
+    try {
+      requireProfUserForWrite('suppression résultat');
+      await deleteDoc(doc(db, 'results', resultId));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `results/${resultId}`);
+      setMutationError(formatFirestoreMutationError(error, 'suppression résultat'));
+      throw error;
+    }
+  }, []);
+
   const createAtelier = useCallback(
     async (payload: {
       photo_URL: string;
@@ -1086,6 +1098,7 @@ export function useRobotixData() {
     saveExerciseDoc,
     deleteExerciseDoc,
     recordQuizResult,
+    deleteResult,
     createAtelier,
     publishAtelier,
     deleteAtelier,

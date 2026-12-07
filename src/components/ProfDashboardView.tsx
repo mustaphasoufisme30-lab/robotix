@@ -97,6 +97,7 @@ interface ProfDashboardViewProps {
   onAcceptRequest: (req: StudentRequest) => Promise<void>;
   onRefuseRequest: (reqId: string) => Promise<void>;
   onDeleteStudent: (studentId: string) => Promise<void>;
+  onDeleteResult: (resultId: string) => Promise<void>;
   onRegenerateStudentCode: (student: Student) => Promise<string>;
   onPublishAtelier: (atelier: Atelier) => Promise<void>;
   onDeleteAtelier: (atelierId: string) => Promise<void>;
@@ -142,6 +143,7 @@ export function ProfDashboardView({
   onAcceptRequest,
   onRefuseRequest,
   onDeleteStudent,
+  onDeleteResult,
   onRegenerateStudentCode,
   onPublishAtelier,
   onDeleteAtelier,
@@ -166,6 +168,12 @@ export function ProfDashboardView({
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
   const [studentToDelete, setStudentToDelete] = useState<Student | null>(null);
   const [deletingStudent, setDeletingStudent] = useState(false);
+  const [resultToDelete, setResultToDelete] = useState<{
+    result: Result;
+    studentName: string;
+    lessonTitle: string;
+  } | null>(null);
+  const [deletingResult, setDeletingResult] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [regenBusyId, setRegenBusyId] = useState<string | null>(null);
 
@@ -754,12 +762,14 @@ export function ProfDashboardView({
                     <th className="py-3 px-3">Leçon</th>
                     <th className="py-3 px-3">Type</th>
                     <th className="py-3 px-3">Note /20</th>
-                    <th className="py-3 pl-3">Date</th>
+                    <th className="py-3 px-3">Date</th>
+                    <th className="py-3 pl-3 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {filteredResults.map((res) => {
                     const st = students.find((s) => s.id === res.studentId);
+                    const studentName = st ? `${st.prenom} ${st.nom}`.trim() : 'Élève';
                     const lessonTitle =
                       lessons.find((l) => l.id === res.lessonId)?.titre ?? 'Leçon ROBOTIX';
                     const classe = res.classe ?? st?.classe ?? '—';
@@ -796,8 +806,24 @@ export function ProfDashboardView({
                         <td className="py-3 px-3 font-mono font-bold text-blue-600 tabular-nums whitespace-nowrap">
                           {res.score} / 20
                         </td>
-                        <td className="py-3 pl-3 text-xs text-slate-500 whitespace-nowrap">
+                        <td className="py-3 px-3 text-xs text-slate-500 whitespace-nowrap">
                           {formatShortDate(res.date)}
+                        </td>
+                        <td className="py-3 pl-3 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setResultToDelete({
+                                result: res,
+                                studentName,
+                                lessonTitle,
+                              })
+                            }
+                            aria-label={`Supprimer le résultat de ${studentName} pour ${lessonTitle}`}
+                            className="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap transition-colors"
+                          >
+                            <span>🗑️ Supprimer</span>
+                          </button>
                         </td>
                       </tr>
                     );
@@ -1361,6 +1387,61 @@ export function ProfDashboardView({
                 className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-sm font-bold transition-colors"
               >
                 {deletingStudent ? 'Suppression…' : 'Oui'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL CONFIRMATION SUPPRESSION RÉSULTAT */}
+      {resultToDelete && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-delete-result-title"
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-xl max-w-md w-full p-6 space-y-4">
+            <h3
+              id="confirm-delete-result-title"
+              className="font-display text-lg font-extrabold text-slate-900"
+            >
+              Voulez-vous vraiment supprimer ce résultat ?
+            </h3>
+            <p className="text-sm text-slate-600 leading-relaxed">
+              Le résultat de <strong>{resultToDelete.studentName}</strong> pour{' '}
+              <strong>{resultToDelete.lessonTitle}</strong> (
+              {resultToDelete.result.type === 'evaluation' ? 'Évaluation' : 'Exercice'} ·{' '}
+              <span className="font-mono font-bold text-blue-600">
+                {resultToDelete.result.score}/20
+              </span>
+              ) sera supprimé définitivement.
+            </p>
+            <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                disabled={deletingResult}
+                onClick={() => setResultToDelete(null)}
+                className="px-5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-bold transition-colors"
+              >
+                Non
+              </button>
+              <button
+                type="button"
+                disabled={deletingResult}
+                onClick={async () => {
+                  const targetId = resultToDelete.result.id;
+                  setDeletingResult(true);
+                  try {
+                    await onDeleteResult(targetId);
+                    setResultToDelete(null);
+                  } finally {
+                    setDeletingResult(false);
+                  }
+                }}
+                className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-sm font-bold transition-colors"
+              >
+                {deletingResult ? 'Suppression…' : 'Oui'}
               </button>
             </div>
           </div>
