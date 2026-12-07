@@ -13,8 +13,6 @@ export interface School {
   id: string;
   nomEcole: string;
   codeEcole: string;
-  wordOnlineUrl?: string;
-  excelOnlineUrl?: string;
 }
 
 export interface StudentRequest {

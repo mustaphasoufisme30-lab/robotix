@@ -109,14 +109,6 @@ export function useRobotixData() {
               id: d.id,
               nomEcole: String(data.nomEcole ?? ''),
               codeEcole: String(data.codeEcole ?? ''),
-              wordOnlineUrl:
-                typeof data.wordOnlineUrl === 'string' && data.wordOnlineUrl.trim()
-                  ? data.wordOnlineUrl.trim()
-                  : undefined,
-              excelOnlineUrl:
-                typeof data.excelOnlineUrl === 'string' && data.excelOnlineUrl.trim()
-                  ? data.excelOnlineUrl.trim()
-                  : undefined,
             };
           })
         );
@@ -430,12 +422,7 @@ export function useRobotixData() {
   // --- MUTATIONS ---
 
   const saveSchool = useCallback(
-    async (
-      nomEcole: string,
-      codeEcole: string,
-      existingId?: string,
-      officeLinks?: { wordOnlineUrl?: string; excelOnlineUrl?: string }
-    ) => {
+    async (nomEcole: string, codeEcole: string, existingId?: string) => {
       const id = existingId || 'ecole_principale';
       setMutationError(null);
       try {
@@ -446,10 +433,6 @@ export function useRobotixData() {
           nomEcole: nomEcole.trim(),
           codeEcole: codeEcole.trim().toUpperCase(),
         };
-        if (officeLinks) {
-          payload.wordOnlineUrl = officeLinks.wordOnlineUrl?.trim() ?? '';
-          payload.excelOnlineUrl = officeLinks.excelOnlineUrl?.trim() ?? '';
-        }
         await setDoc(doc(db, 'schools', id), payload, { merge: true });
       } catch (error) {
         handleFirestoreError(error, OperationType.WRITE, `schools/${id}`);

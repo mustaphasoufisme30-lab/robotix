@@ -1359,30 +1359,3 @@ export function filterValidatedStudentsForProf(
     return nameA.localeCompare(nameB, 'fr', { sensitivity: 'base' });
   });
 }
-
-export const DEFAULT_WORD_ONLINE_URL = 'https://docs.google.com/document/';
-export const DEFAULT_EXCEL_ONLINE_URL = 'https://docs.google.com/spreadsheets/';
-
-export function sanitizeHttpsUrl(raw?: string | null): string | null {
-  const trimmed = (raw ?? '').trim();
-  if (!trimmed) return null;
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol !== 'https:') return null;
-    return parsed.toString();
-  } catch {
-    return null;
-  }
-}
-
-export function resolveOnlineOfficeLinks(
-  school?: { wordOnlineUrl?: string; excelOnlineUrl?: string } | null
-): {
-  wordUrl: string;
-  excelUrl: string;
-} {
-  return {
-    wordUrl: sanitizeHttpsUrl(school?.wordOnlineUrl) ?? DEFAULT_WORD_ONLINE_URL,
-    excelUrl: sanitizeHttpsUrl(school?.excelOnlineUrl) ?? DEFAULT_EXCEL_ONLINE_URL,
-  };
-}
