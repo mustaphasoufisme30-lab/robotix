@@ -871,14 +871,6 @@ export function StudioScratchView({
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleOpenSendPage()}
-                  className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shadow-xs"
-                >
-                  <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Envoyer mon projet</span>
-                </button>
-                <button
-                  type="button"
                   onClick={handleToggleFullscreen}
                   className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
                 >
