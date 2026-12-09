@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowRight, BookOpen, Wrench, Trophy, Heart, Star, FileText } from 'lucide-react';
+import { ArrowRight, Wrench, Trophy, Heart, Star, FileText } from 'lucide-react';
 import type { ActiveTab, Atelier, Lesson, School, Student } from '../types';
 import {
   filterLessonsForStudent,
@@ -71,23 +71,6 @@ export function HomeView({
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              onClick={() => onNavigate('lecons')}
-              className="px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm transition-colors flex items-center gap-2 whitespace-nowrap shadow-sm"
-            >
-              <BookOpen className="w-4 h-4" aria-hidden="true" />
-              <span>{t.homeBtnLessons}</span>
-              <ArrowRight className="w-4 h-4 rtl:rotate-180" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('scratch')}
-              className="px-5 py-3 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-bold text-sm transition-colors flex items-center gap-2 whitespace-nowrap shadow-sm"
-            >
-              <span aria-hidden="true">🐱</span>
-              <span>{t.homeBtnScratch}</span>
-            </button>
             <button
               type="button"
               onClick={() => onNavigate('ateliers')}

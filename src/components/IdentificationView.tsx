@@ -20,7 +20,7 @@ import {
   verifySchoolCode,
 } from '../utils/robotixLogic';
 import { useLanguage } from '../context/LanguageContext';
-import { LANGUAGE_OPTIONS, formatTargetGroupForLang } from '../utils/i18n';
+import { formatTargetGroupForLang } from '../utils/i18n';
 import { LanguageSwitcher } from './LanguageSwitcher';
 
 interface IdentificationViewProps {
@@ -61,7 +61,7 @@ export function IdentificationView({
   onOpenProfModal,
   onOpenParentModal,
 }: IdentificationViewProps) {
-  const { lang, setLang, t } = useLanguage();
+  const { lang, t } = useLanguage();
   const [codeEcole, setCodeEcole] = useState('');
   const [nomFr, setNomFr] = useState('');
   const [prenomFr, setPrenomFr] = useState('');
@@ -74,6 +74,7 @@ export function IdentificationView({
   const [submitting, setSubmitting] = useState(false);
   const [imgError, setImgError] = useState(false);
 
+  const [authTab, setAuthTab] = useState<'inscrire' | 'connexion'>('inscrire');
   const [loginNom, setLoginNom] = useState('');
   const [loginPrenom, setLoginPrenom] = useState('');
   const [connexionError, setConnexionError] = useState<string | null>(null);
@@ -178,7 +179,7 @@ export function IdentificationView({
     <div className="min-h-screen bg-[#F7F9FC] flex flex-col">
       {/* Top Bar minimaliste pour Identification + sélecteur de langue + accès Espace Parent & Mode Prof */}
       <header className="bg-white border-b border-slate-200">
-        <div className="max-w-6xl mx-auto px-2.5 sm:px-6 h-16 flex items-center justify-between gap-1.5 sm:gap-4">
+        <div className="max-w-6xl mx-auto px-2.5 sm:px-6 min-h-16 py-2 flex flex-wrap items-center justify-between gap-2 sm:gap-4">
           <div
             className="text-base sm:text-xl font-extrabold tracking-tight text-blue-600 flex items-center gap-1 sm:gap-2 whitespace-nowrap shrink-0"
             dir="ltr"
@@ -189,16 +190,16 @@ export function IdentificationView({
           <div className="hidden lg:block text-sm text-slate-500 truncate">
             {primarySchool ? `🏫 ${primarySchool.nomEcole}` : t.idTopSubtitle}
           </div>
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center flex-wrap gap-1.5 sm:gap-2 shrink-0">
             <LanguageSwitcher compact />
             <button
               type="button"
               onClick={onOpenParentModal}
               aria-label={t.espaceParent}
-              className="px-2 sm:px-3 py-1.5 sm:py-2 rounded-lg text-xs font-bold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5"
+              className="px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg text-[11px] sm:text-xs font-bold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5"
             >
               <span aria-hidden="true">👨‍👩‍👧</span>
-              <span className="hidden sm:inline">{t.espaceParent}</span>
+              <span>{t.espaceParent}</span>
             </button>
             <button
               type="button"
@@ -283,7 +284,11 @@ export function IdentificationView({
           </div>
 
           {/* Colonne droite : Formulaire d'identification ou état d'attente */}
-          <div className="lg:col-span-7 bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 flex flex-col justify-center">
+          <div
+            className={`lg:col-span-7 bg-white rounded-3xl border border-slate-200 shadow-sm p-6 sm:p-8 flex flex-col ${
+              pendingRequest ? 'justify-center' : 'justify-start'
+            }`}
+          >
             {pendingRequest ? (
               <div className="text-center py-8 px-4 max-w-md mx-auto">
                 <div className="w-20 h-20 rounded-2xl bg-blue-50 border border-blue-200 flex items-center justify-center text-5xl mx-auto mb-5">
@@ -319,93 +324,92 @@ export function IdentificationView({
               </div>
             ) : (
               <div>
-                <div className="flex items-center justify-between gap-4 mb-6">
-                  <div>
-                    <h2 className="font-display text-2xl font-extrabold text-slate-900">
-                      {t.idFormTitle}
-                    </h2>
-                    <p className="text-sm text-slate-500 mt-1">{t.idFormSubtitle}</p>
-                  </div>
+                <div className="mb-5">
+                  <h2 className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900">
+                    {t.idFormTitle}
+                  </h2>
+                  <p className="text-sm text-slate-500 mt-1">{t.idFormSubtitle}</p>
                 </div>
 
-                {schools.length === 0 && (
-                  <div className="mb-5 rounded-2xl bg-blue-50 border border-blue-200 p-4 text-sm text-blue-900">
-                    <p className="font-semibold mb-1">
-                      🏫 Aucune école n&apos;est encore configurée !
-                    </p>
-                    <p className="text-blue-800">
-                      Si tu es le <strong>Professeur</strong>, clique sur{' '}
-                      <button
-                        type="button"
-                        onClick={onOpenProfModal}
-                        className="underline font-bold hover:text-blue-950"
-                      >
-                        {t.modeProf}
-                      </button>{' '}
-                      pour créer ton École et choisir ton Code École secret (ex : ROBOTIX-FEZ-2026).
-                    </p>
-                  </div>
-                )}
-
-                {wasRefused && (
-                  <div
-                    role="alert"
-                    className="mb-5 rounded-2xl bg-rose-50 border border-rose-200 p-4 text-sm text-rose-800"
+                {/* Onglets bascule : [ Inscrire ] [ Connexion ] */}
+                <div
+                  role="tablist"
+                  aria-label={t.idFormTitle}
+                  className="grid grid-cols-2 gap-2.5 mb-6"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    id="tab-inscrire"
+                    aria-selected={authTab === 'inscrire'}
+                    aria-controls="panel-inscrire"
+                    onClick={() => setAuthTab('inscrire')}
+                    className={`py-3 px-4 rounded-xl text-sm sm:text-base font-extrabold border transition-all text-center ${
+                      authTab === 'inscrire'
+                        ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                        : 'bg-slate-100 hover:bg-slate-200/70 text-slate-700 border-slate-200'
+                    }`}
                   >
-                    ❌ Ta demande précédente n&apos;a pas été validée par le Prof. Vérifie tes
-                    informations et réessaie !
-                  </div>
-                )}
-
-                {errorMsg && (
-                  <div
-                    role="alert"
-                    className="mb-5 rounded-2xl bg-rose-50 border border-rose-200 p-4 text-sm font-semibold text-rose-700"
+                    {t.idTabRegister}
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    id="tab-connexion"
+                    aria-selected={authTab === 'connexion'}
+                    aria-controls="panel-connexion"
+                    onClick={() => setAuthTab('connexion')}
+                    className={`py-3 px-4 rounded-xl text-sm sm:text-base font-extrabold border transition-all text-center ${
+                      authTab === 'connexion'
+                        ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                        : 'bg-slate-100 hover:bg-slate-200/70 text-slate-700 border-slate-200'
+                    }`}
                   >
-                    ⚠️ {errorMsg}
-                  </div>
-                )}
+                    {t.idTabLogin}
+                  </button>
+                </div>
 
-                <form onSubmit={handleSubmit} noValidate className="space-y-5">
-                  {/* 1. Choix de la langue d'abord : [ AR ] [ FR ] [ EN ] */}
-                  <div
-                    data-testid="registration-lang-picker"
-                    className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5"
-                  >
-                    <span className="block text-xs font-extrabold text-slate-700 mb-2">
-                      {t.idChooseLangLabel}
-                    </span>
-                    <div
-                      role="group"
-                      aria-label={t.idChooseLangLabel}
-                      dir="ltr"
-                      className="grid grid-cols-3 gap-2"
-                    >
-                      {LANGUAGE_OPTIONS.map((opt) => {
-                        const active = lang === opt.code;
-                        return (
+                {authTab === 'inscrire' ? (
+                  <div id="panel-inscrire" role="tabpanel" aria-labelledby="tab-inscrire">
+                    {schools.length === 0 && (
+                      <div className="mb-5 rounded-2xl bg-blue-50 border border-blue-200 p-4 text-sm text-blue-900">
+                        <p className="font-semibold mb-1">
+                          🏫 Aucune école n&apos;est encore configurée !
+                        </p>
+                        <p className="text-blue-800">
+                          Si tu es le <strong>Professeur</strong>, clique sur{' '}
                           <button
-                            key={opt.code}
                             type="button"
-                            aria-pressed={active}
-                            onClick={() => {
-                              setLang(opt.code);
-                              if (errorMsg) setErrorMsg(null);
-                            }}
-                            className={`py-2 px-3 rounded-xl text-sm font-extrabold border transition-all flex items-center justify-center gap-1.5 ${
-                              active
-                                ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                                : 'bg-white text-slate-700 border-slate-200 hover:border-blue-300'
-                            }`}
+                            onClick={onOpenProfModal}
+                            className="underline font-bold hover:text-blue-950"
                           >
-                            <span aria-hidden="true">{opt.flag}</span>
-                            <span>{opt.label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
+                            {t.modeProf}
+                          </button>{' '}
+                          pour créer ton École et choisir ton Code École secret (ex : ROBOTIX-FEZ-2026).
+                        </p>
+                      </div>
+                    )}
 
+                    {wasRefused && (
+                      <div
+                        role="alert"
+                        className="mb-5 rounded-2xl bg-rose-50 border border-rose-200 p-4 text-sm text-rose-800"
+                      >
+                        ❌ Ta demande précédente n&apos;a pas été validée par le Prof. Vérifie tes
+                        informations et réessaie !
+                      </div>
+                    )}
+
+                    {errorMsg && (
+                      <div
+                        role="alert"
+                        className="mb-5 rounded-2xl bg-rose-50 border border-rose-200 p-4 text-sm font-semibold text-rose-700"
+                      >
+                        ⚠️ {errorMsg}
+                      </div>
+                    )}
+
+                    <form onSubmit={handleSubmit} noValidate className="space-y-5">
                   {/* Code École */}
                   <div>
                     <label
@@ -615,99 +619,84 @@ export function IdentificationView({
                     <ArrowRight className="w-4 h-4 rtl:rotate-180" aria-hidden="true" />
                   </button>
                 </form>
+                  </div>
+                ) : (
+                  <div id="panel-connexion" role="tabpanel" aria-labelledby="tab-connexion">
+                    {/* Section Connexion rapide pour les élèves déjà validés */}
+                    <div className="rounded-2xl bg-gradient-to-br from-emerald-50 via-teal-50/60 to-white border border-emerald-200 p-5">
+                      <div className="mb-4">
+                        <h3 className="font-display text-xl font-extrabold flex items-center gap-2">
+                          <span aria-hidden="true">🔓</span>
+                          <span className="bg-gradient-to-r from-emerald-600 via-teal-600 to-blue-600 bg-clip-text text-transparent">
+                            {t.idQuickLoginTitle}
+                          </span>
+                        </h3>
+                        <p className="text-xs text-slate-600 mt-1">{t.idQuickLoginSubtitle}</p>
+                      </div>
 
-                {/* Section Connexion rapide pour les élèves déjà validés */}
-                <div className="mt-7 pt-6 border-t border-slate-200">
-                  <div className="rounded-2xl bg-gradient-to-br from-emerald-50 via-teal-50/60 to-white border border-emerald-200 p-5">
-                    <div className="mb-4">
-                      <h3 className="font-display text-xl font-extrabold flex items-center gap-2">
-                        <span aria-hidden="true">🔓</span>
-                        <span className="bg-gradient-to-r from-emerald-600 via-teal-600 to-blue-600 bg-clip-text text-transparent">
-                          {t.idQuickLoginTitle}
-                        </span>
-                      </h3>
-                      <p className="text-xs text-slate-600 mt-1">{t.idQuickLoginSubtitle}</p>
+                      {connexionError && (
+                        <div
+                          role="alert"
+                          className="mb-4 rounded-xl bg-red-50 border border-red-300 px-4 py-3 text-sm font-bold text-red-600"
+                        >
+                          ⚠️ {connexionError}
+                        </div>
+                      )}
+
+                      <form onSubmit={handleConnexion} className="space-y-4">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                          <div>
+                            <label
+                              htmlFor="connexion-nom"
+                              className="block text-sm font-semibold text-slate-700 mb-1.5"
+                            >
+                              {t.idQuickLoginLastName}
+                            </label>
+                            <input
+                              id="connexion-nom"
+                              type="text"
+                              value={loginNom}
+                              onChange={(e) => {
+                                setLoginNom(e.target.value);
+                                if (connexionError) setConnexionError(null);
+                              }}
+                              placeholder="El Amrani"
+                              className="w-full px-4 py-2.5 rounded-xl border border-emerald-200 bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200 outline-none text-slate-900"
+                            />
+                          </div>
+                          <div>
+                            <label
+                              htmlFor="connexion-prenom"
+                              className="block text-sm font-semibold text-slate-700 mb-1.5"
+                            >
+                              {t.idFirstNameLabel}
+                            </label>
+                            <input
+                              id="connexion-prenom"
+                              type="text"
+                              value={loginPrenom}
+                              onChange={(e) => {
+                                setLoginPrenom(e.target.value);
+                                if (connexionError) setConnexionError(null);
+                              }}
+                              placeholder="Youssef"
+                              className="w-full px-4 py-2.5 rounded-xl border border-emerald-200 bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200 outline-none text-slate-900"
+                            />
+                          </div>
+                        </div>
+
+                        <button
+                          type="submit"
+                          disabled={connecting}
+                          className="w-full py-3 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-base transition-colors flex items-center justify-center gap-2 shadow-sm"
+                        >
+                          <LogIn className="w-5 h-5" aria-hidden="true" />
+                          <span>{connecting ? t.idQuickLoginChecking : t.idQuickLoginBtn}</span>
+                        </button>
+                      </form>
                     </div>
-
-                    {connexionError && (
-                      <div
-                        role="alert"
-                        className="mb-4 rounded-xl bg-red-50 border border-red-300 px-4 py-3 text-sm font-bold text-red-600"
-                      >
-                        ⚠️ {connexionError}
-                      </div>
-                    )}
-
-                    <form onSubmit={handleConnexion} className="space-y-4">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                        <div>
-                          <label
-                            htmlFor="connexion-nom"
-                            className="block text-sm font-semibold text-slate-700 mb-1.5"
-                          >
-                            {t.idQuickLoginLastName}
-                          </label>
-                          <input
-                            id="connexion-nom"
-                            type="text"
-                            value={loginNom}
-                            onChange={(e) => {
-                              setLoginNom(e.target.value);
-                              if (connexionError) setConnexionError(null);
-                            }}
-                            placeholder="El Amrani"
-                            className="w-full px-4 py-2.5 rounded-xl border border-emerald-200 bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200 outline-none text-slate-900"
-                          />
-                        </div>
-                        <div>
-                          <label
-                            htmlFor="connexion-prenom"
-                            className="block text-sm font-semibold text-slate-700 mb-1.5"
-                          >
-                            {t.idFirstNameLabel}
-                          </label>
-                          <input
-                            id="connexion-prenom"
-                            type="text"
-                            value={loginPrenom}
-                            onChange={(e) => {
-                              setLoginPrenom(e.target.value);
-                              if (connexionError) setConnexionError(null);
-                            }}
-                            placeholder="Youssef"
-                            className="w-full px-4 py-2.5 rounded-xl border border-emerald-200 bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200 outline-none text-slate-900"
-                          />
-                        </div>
-                      </div>
-
-                      <button
-                        type="submit"
-                        disabled={connecting}
-                        className="w-full py-3 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-base transition-colors flex items-center justify-center gap-2 shadow-sm"
-                      >
-                        <LogIn className="w-5 h-5" aria-hidden="true" />
-                        <span>{connecting ? t.idQuickLoginChecking : t.idQuickLoginBtn}</span>
-                      </button>
-                    </form>
                   </div>
-                </div>
-
-                {/* Accès Espace Parent */}
-                <div className="mt-5 rounded-2xl bg-indigo-50/70 border border-indigo-200 p-4 flex flex-wrap items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="font-display text-sm font-extrabold text-indigo-950">
-                      {t.idParentBoxTitle}
-                    </p>
-                    <p className="text-xs text-indigo-800/80 mt-0.5">{t.idParentBoxSubtitle}</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={onOpenParentModal}
-                    className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold whitespace-nowrap transition-colors shadow-xs"
-                  >
-                    {t.idParentBoxBtn}
-                  </button>
-                </div>
+                )}
               </div>
             )}
           </div>

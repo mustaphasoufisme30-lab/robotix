@@ -68,7 +68,8 @@ export interface UiTranslations {
   idFeatureAteliers: string;
   idFormTitle: string;
   idFormSubtitle: string;
-  idChooseLangLabel: string;
+  idTabRegister: string;
+  idTabLogin: string;
   idSchoolCodeLabel: string;
   idFirstNameLabel: string;
   idLastNameLabel: string;
@@ -90,9 +91,6 @@ export interface UiTranslations {
   idQuickLoginLastName: string;
   idQuickLoginBtn: string;
   idQuickLoginChecking: string;
-  idParentBoxTitle: string;
-  idParentBoxSubtitle: string;
-  idParentBoxBtn: string;
   idPendingSent: string;
   idPendingTitle: string;
   idPendingWait: string;
@@ -103,8 +101,6 @@ export interface UiTranslations {
   homeWelcomeGuest: string;
   homeWelcomeStudent: (prenom: string, emoji: string) => string;
   homeSubtitle: string;
-  homeBtnLessons: string;
-  homeBtnScratch: string;
   homeBtnAteliers: string;
   homeCurrentLevel: string;
   homeRobotixPoints: string;
@@ -265,7 +261,8 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     idFeatureAteliers: '🔧 معرض الورشات',
     idFormTitle: '🔑 تسجيل التلميذ',
     idFormSubtitle: 'املأ بطاقتك للانضمام إلى مدرستك.',
-    idChooseLangLabel: '🌍 اختر لغتك أولاً',
+    idTabRegister: 'تسجيل',
+    idTabLogin: 'دخول',
     idSchoolCodeLabel: '🔐 رمز المدرسة السري',
     idFirstNameLabel: '🙂 الاسم الشخصي',
     idLastNameLabel: '📛 الاسم العائلي',
@@ -287,9 +284,6 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     idQuickLoginLastName: '📛 الاسم العائلي',
     idQuickLoginBtn: 'دخول',
     idQuickLoginChecking: 'جاري التحقق…',
-    idParentBoxTitle: '👨‍👩‍👧 هل أنت ولي أمر؟',
-    idParentBoxSubtitle: 'تابع تقدم ومشاريع طفلك باستخدام رمز المدرسة ورمز التلميذ.',
-    idParentBoxBtn: 'الدخول إلى فضاء الولي',
     idPendingSent: 'تم إرسال الطلب بنجاح',
     idPendingTitle: 'تم إرسال الطلب! اطلب من أستاذك الموافقة 🎉',
     idPendingWait: 'في انتظار موافقة الأستاذ مباشرة…',
@@ -299,8 +293,6 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     homeWelcomeGuest: 'مرحباً بك في مختبر ROBOTIX ! 🤖',
     homeWelcomeStudent: (prenom, emoji) => `مرحباً ${prenom} ${emoji} ! هل أنت مستعد لمهمة جديدة؟`,
     homeSubtitle: 'اكتشف أسرار الروبوتيك وبرمجة سكراتش، أنجز التحديات لتربح الميداليات 🥇 وشارك اختراعاتك في معرض الورشات!',
-    homeBtnLessons: 'استكشاف دروسي',
-    homeBtnScratch: 'استوديو سكراتش',
     homeBtnAteliers: 'مشاهدة الورشات',
     homeCurrentLevel: 'مستواي الحالي',
     homeRobotixPoints: 'نقاط ROBOTIX',
@@ -456,7 +448,8 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     idFeatureAteliers: "🔧 Galerie d'Ateliers",
     idFormTitle: '🔑 Identification Élève',
     idFormSubtitle: 'Remplis ta fiche pour rejoindre ton école.',
-    idChooseLangLabel: '🌍 Choisis d’abord ta langue',
+    idTabRegister: 'Inscrire',
+    idTabLogin: 'Connexion',
     idSchoolCodeLabel: '🔐 Code École secret',
     idFirstNameLabel: '🙂 Prénom',
     idLastNameLabel: '📛 Nom de famille',
@@ -478,9 +471,6 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     idQuickLoginLastName: '📛 Nom',
     idQuickLoginBtn: 'Connecter',
     idQuickLoginChecking: 'Vérification…',
-    idParentBoxTitle: '👨‍👩‍👧 Vous êtes Parent ?',
-    idParentBoxSubtitle: 'Suivez les progrès et projets de votre enfant avec le Code École + Code Élève.',
-    idParentBoxBtn: "Accéder à l'Espace Parent",
     idPendingSent: 'Demande envoyée avec succès',
     idPendingTitle: 'Demande envoyée ! Demande à ton Prof de valider 🎉',
     idPendingWait: 'En attente de validation en temps réel par le Professeur…',
@@ -492,8 +482,6 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
       `Bonjour ${prenom} ${emoji} ! Prêt pour une nouvelle mission ?`,
     homeSubtitle:
       'Découvre les secrets de la robotique et de Scratch, réussis tes défis pour gagner des médailles 🥇 et partage tes inventions dans la galerie des Ateliers !',
-    homeBtnLessons: 'Explorer mes Leçons',
-    homeBtnScratch: 'Studio Scratch',
     homeBtnAteliers: 'Voir les Ateliers',
     homeCurrentLevel: 'Mon niveau actuel',
     homeRobotixPoints: 'Points Robotix',
@@ -649,7 +637,8 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     idFeatureAteliers: '🔧 Workshop Gallery',
     idFormTitle: '🔑 Student Registration',
     idFormSubtitle: 'Fill in your profile to join your school.',
-    idChooseLangLabel: '🌍 Choose your language first',
+    idTabRegister: 'Register',
+    idTabLogin: 'Login',
     idSchoolCodeLabel: '🔐 Secret School Code',
     idFirstNameLabel: '🙂 First Name',
     idLastNameLabel: '📛 Last Name',
@@ -671,9 +660,6 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     idQuickLoginLastName: '📛 Last Name',
     idQuickLoginBtn: 'Sign In',
     idQuickLoginChecking: 'Checking…',
-    idParentBoxTitle: '👨‍👩‍👧 Are you a Parent?',
-    idParentBoxSubtitle: 'Track your child’s progress and projects using the School Code + Student Code.',
-    idParentBoxBtn: 'Open Parent Space',
     idPendingSent: 'Request sent successfully',
     idPendingTitle: 'Request sent! Ask your Teacher to approve 🎉',
     idPendingWait: 'Waiting for real-time approval from your Teacher…',
@@ -685,8 +671,6 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
       `Hello ${prenom} ${emoji}! Ready for a new mission?`,
     homeSubtitle:
       'Discover the secrets of robotics and Scratch, complete challenges to earn medals 🥇 and share your creations in the Workshops gallery!',
-    homeBtnLessons: 'Explore my Lessons',
-    homeBtnScratch: 'Scratch Studio',
     homeBtnAteliers: 'View Workshops',
     homeCurrentLevel: 'My current level',
     homeRobotixPoints: 'Robotix Points',

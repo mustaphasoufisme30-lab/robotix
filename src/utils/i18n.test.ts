@@ -38,6 +38,8 @@ test('default language is French (fr) with LTR direction and 3 language options 
   assert.equal(isRtlLanguage('fr'), false);
   assert.equal(isRtlLanguage('en'), false);
   assert.equal(TRANSLATIONS.fr.idHeroTitle, 'Prêt à programmer des robots et jouer avec Scratch ? 🚀');
+  assert.equal(TRANSLATIONS.fr.idTabRegister, 'Inscrire');
+  assert.equal(TRANSLATIONS.fr.idTabLogin, 'Connexion');
 
   assert.deepEqual(
     LANGUAGE_OPTIONS.map((o) => o.code),
