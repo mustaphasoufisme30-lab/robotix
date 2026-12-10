@@ -22,6 +22,8 @@ import {
 } from './utils/robotixLogic';
 import { IdentificationView } from './components/IdentificationView';
 import { TopNav } from './components/TopNav';
+import { LmsSidebar } from './components/LmsSidebar';
+import { MobileBottomNav } from './components/MobileBottomNav';
 import { HomeView } from './components/HomeView';
 import { LessonsView } from './components/LessonsView';
 import { StudioScratchView } from './components/StudioScratchView';
@@ -57,6 +59,7 @@ export default function App() {
   const [profAuthError, setProfAuthError] = useState<string | null>(null);
   const [showParentModal, setShowParentModal] = useState(false);
   const [activeTab, setActiveTab] = useState<ActiveTab>('accueil');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [homeLessonId, setHomeLessonId] = useState<string | null>(null);
   const [scratchPreviewClasse, setScratchPreviewClasse] = useState<NiveauClasse | null>(null);
   const generatedCodeGuardRef = useRef<Set<string>>(new Set());
@@ -206,9 +209,25 @@ export default function App() {
   };
 
   const isAuthenticated = Boolean(activeStudent) || isProfMode;
-  const totalPendingNotifications =
-    data.requests.length +
-    data.ateliers.filter((a) => a.statut === 'en_attente').length;
+  const pendingRequestsCount = data.requests.length;
+  const pendingAteliersCount = data.ateliers.filter((a) => a.statut === 'en_attente').length;
+  const totalPendingNotifications = pendingRequestsCount + pendingAteliersCount;
+  const studentAvailableEvalsCount =
+    activeStudent && !isProfMode
+      ? data.exercises.filter(
+          (ex) =>
+            ex.type === 'evaluation' &&
+            ex.statut === 'publie' &&
+            data.lessons.some(
+              (l) =>
+                l.id === ex.lessonId &&
+                l.statut === 'publie' &&
+                !l.masquee &&
+                l.classe === activeStudent.classe &&
+                (l.groupe === 'Tous' || `Groupe ${l.groupe}` === activeStudent.groupe)
+            )
+        ).length
+      : 0;
 
   // Écran de chargement initial bref pendant la connexion Firestore
   if (data.loading && !isProfMode) {
@@ -312,28 +331,45 @@ export default function App() {
     );
   }
 
-  // 2. APPLICATION PRINCIPALE (4 onglets + Mode Prof)
+  // 2. APPLICATION PRINCIPALE (Navigation LMS Sidebar Desktop + Bottom Nav Mobile + Vues)
+  const handleSelectTab = (tab: ActiveTab) => {
+    setHomeLessonId(null);
+    if (tab !== 'scratch') setScratchPreviewClasse(null);
+    setActiveTab(tab);
+  };
+
   return (
     <div className="min-h-screen bg-[#F7F9FC] flex flex-col">
       <TopNav
         activeTab={activeTab}
-        onSelectTab={(tab) => {
-          setHomeLessonId(null);
-          if (tab !== 'scratch') setScratchPreviewClasse(null);
-          setActiveTab(tab);
-        }}
+        onSelectTab={handleSelectTab}
         student={activeStudent}
         onLogoutStudent={handleStudentLogout}
         isProfMode={isProfMode}
         pendingCount={totalPendingNotifications}
-        scratchCount={studentScratchCount}
+        pendingRequestsCount={pendingRequestsCount}
+        pendingAteliersCount={pendingAteliersCount}
+        availableEvaluationsCount={studentAvailableEvalsCount}
         onClickModeProf={() => {
           setScratchPreviewClasse(null);
           handleOpenModeProf();
         }}
       />
 
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
+      <div className="flex-1 flex min-w-0">
+        <LmsSidebar
+          activeTab={activeTab}
+          collapsed={sidebarCollapsed}
+          onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
+          onSelectTab={handleSelectTab}
+          student={activeStudent}
+          isProfMode={isProfMode}
+          pendingCount={totalPendingNotifications}
+          scratchCount={studentScratchCount}
+        />
+
+        <div className="flex-1 min-w-0 flex flex-col">
+          <main className="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-6 pt-5 sm:pt-7 pb-20 lg:pb-8">
         {data.firestoreWarning && (
           <div
             role="alert"
@@ -477,15 +513,23 @@ export default function App() {
         )}
       </main>
 
-      <footer className="border-t border-slate-200 bg-white mt-12">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+      <footer className="border-t border-slate-200 bg-white mt-auto mb-14 lg:mb-0">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
           <span>
-            🤖 <span className="robotix-logo-brand font-extrabold text-blue-600">ROBOTIX</span> ·{' '}
+            🤖 <span className="robotix-logo-brand font-extrabold text-[#155EEF]">ROBOTIX</span> ·{' '}
             {primarySchool?.nomEcole || t.footerSchoolFallback}
           </span>
           <span>{t.footerCopyright}</span>
         </div>
       </footer>
+        </div>
+      </div>
+
+      <MobileBottomNav
+        activeTab={activeTab}
+        onSelectTab={handleSelectTab}
+        scratchCount={studentScratchCount}
+      />
 
       {showAuthModal && (
         <ProfAuthModal

@@ -7,6 +7,7 @@ import {
   computeLessonsDashboardStats,
   filterLessonsForLms,
   formatLessonNumber,
+  getLessonIllustrationPath,
   loadConsultedByStudent,
   markRubricConsulted,
 } from './lessonProgress';
@@ -202,10 +203,13 @@ test('computeLessonsDashboardStats aggregates real totals, published, completed,
   assert.equal(stats.totalLessons, 2);
   assert.equal(stats.publishedLessons, 1);
   assert.equal(stats.completedLessons, 1);
+  assert.equal(stats.inProgressLessons, 0);
   assert.equal(stats.remainingLessons, 1);
+  assert.equal(stats.overallPercent, 50);
+  assert.equal(stats.availableEvaluationsCount, 1);
 });
 
-test('filterLessonsForLms enforces admin-only draft access and filters by level, year, group, status, and search', () => {
+test('filterLessonsForLms enforces admin-only draft access and filters by level, year, group, status, availability, and search', () => {
   const draftClavier: Lesson = {
     ...sampleLesson,
     id: 'l-clavier',
@@ -214,16 +218,19 @@ test('filterLessonsForLms enforces admin-only draft access and filters by level,
     groupe: 'A',
     titre: 'Le clavier',
     statut: 'brouillon',
+    recherche_URL: '',
   };
 
   // Student view MUST exclude drafts even if statusFilter === 'brouillon'
   const studentList = filterLessonsForLms({
     lessons: [sampleLesson, draftClavier],
+    exercises: [sampleEx, sampleEv],
     isProfMode: false,
     levelFilter: 'Toutes',
     yearFilter: 'Toutes',
     groupFilter: 'Tous',
     statusFilter: 'brouillon',
+    availabilityFilter: 'avec_evaluation',
     searchQuery: '',
   });
   assert.deepEqual(
@@ -234,17 +241,26 @@ test('filterLessonsForLms enforces admin-only draft access and filters by level,
   // Prof view can filter specifically for drafts
   const profDrafts = filterLessonsForLms({
     lessons: [sampleLesson, draftClavier],
+    exercises: [sampleEx, sampleEv],
     isProfMode: true,
     levelFilter: 'Toutes',
     yearFilter: '2ème année',
     groupFilter: 'A',
     statusFilter: 'brouillon',
+    availabilityFilter: 'toutes',
     searchQuery: 'clavier',
   });
   assert.deepEqual(
     profDrafts.map((l) => l.id),
     ['l-clavier']
   );
+});
+
+test('getLessonIllustrationPath resolves dedicated 3D topic illustrations', () => {
+  assert.ok(getLessonIllustrationPath('La souris').includes('lms_lesson_mouse'));
+  assert.ok(getLessonIllustrationPath('Le clavier').includes('lms_lesson_keyboard'));
+  assert.ok(getLessonIllustrationPath('Scratch 1 : Le lutin').includes('lms_lesson_scratch'));
+  assert.ok(getLessonIllustrationPath('Mon robot autonome').includes('lms_lesson_robotics'));
 });
 
 test('markRubricConsulted persists per-student resume and recherche consultations', () => {

@@ -201,6 +201,39 @@ export interface UiTranslations {
   lmsCatRobotics: string;
   lmsCatScratch: string;
   lmsCatComputing: string;
+  lmsPlatformSubtitle: string;
+  lmsWelcomeTitle: string;
+  lmsWelcomeSubtitle: string;
+  lmsKpiLessons: string;
+  lmsKpiCompleted: string;
+  lmsKpiProgress: string;
+  lmsKpiRemaining: string;
+  lmsStudentInClass: (classe: string, groupe: string) => string;
+  lmsProfSpaceTitle: string;
+  lmsSeeDetails: string;
+  lmsAvailableLessonsChip: (count: number) => string;
+  lmsAvailableEvalsChip: (count: number) => string;
+  lmsMyLearnings: string;
+  lmsLessonsCountFound: (count: number) => string;
+  lmsSearchPlaceholder: string;
+  lmsFiltersBtn: string;
+  lmsFilterAvailability: string;
+  lmsFilterAvailAll: string;
+  lmsFilterAvailResume: string;
+  lmsFilterAvailExercice: string;
+  lmsFilterAvailEval: string;
+  lmsFilterAvailRecherche: string;
+  lmsContinueLearningCta: string;
+  lmsStartLearningCta: string;
+  lmsReviewLearningCta: string;
+  lmsSidebarCollapse: string;
+  lmsSidebarExpand: string;
+  lmsNotificationsLabel: string;
+  lmsNotificationsEmpty: string;
+  lmsNotificationsPendingReq: (count: number) => string;
+  lmsNotificationsPendingAteliers: (count: number) => string;
+  lmsNotificationsReadyEvals: (count: number) => string;
+  lmsProfileMenuLabel: string;
 
   // Résumé
   resumeTitle: string;
@@ -435,6 +468,39 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     lmsCatRobotics: 'الروبوتيك',
     lmsCatScratch: 'سكراتش والبرمجة',
     lmsCatComputing: 'المعلوميات',
+    lmsPlatformSubtitle: 'تعلم. تدرّب. تقدّم.',
+    lmsWelcomeTitle: 'مرحباً بك في فضاء التعلم الخاص بك!',
+    lmsWelcomeSubtitle: 'استكشف الدروس وأنجز أنشطتك التفاعلية.',
+    lmsKpiLessons: 'الدروس',
+    lmsKpiCompleted: 'المكتملة',
+    lmsKpiProgress: 'التقدم',
+    lmsKpiRemaining: 'المتبقية',
+    lmsStudentInClass: (classe, groupe) => `أنت في ${classe} - ${groupe}`,
+    lmsProfSpaceTitle: 'إدارة المدرسة والأقسام',
+    lmsSeeDetails: 'عرض التفاصيل',
+    lmsAvailableLessonsChip: (count) => `${count} درس متاح`,
+    lmsAvailableEvalsChip: (count) => `${count} تقويم متاح`,
+    lmsMyLearnings: 'تعلّماتي',
+    lmsLessonsCountFound: (count) => `${count} دروس متوفرة`,
+    lmsSearchPlaceholder: 'ابحث عن درس…',
+    lmsFiltersBtn: 'تصفية',
+    lmsFilterAvailability: 'المحتوى المتوفر',
+    lmsFilterAvailAll: 'كل الدروس',
+    lmsFilterAvailResume: 'مع ملخص',
+    lmsFilterAvailExercice: 'مع تمارين',
+    lmsFilterAvailEval: 'مع تقويم',
+    lmsFilterAvailRecherche: 'مع بحث',
+    lmsContinueLearningCta: 'مواصلة التعلم',
+    lmsStartLearningCta: 'بدء التعلم الآن',
+    lmsReviewLearningCta: 'مراجعة دروسي',
+    lmsSidebarCollapse: 'طي القائمة',
+    lmsSidebarExpand: 'توسيع القائمة',
+    lmsNotificationsLabel: 'الإشعارات',
+    lmsNotificationsEmpty: 'لا توجد إشعارات جديدة حالياً',
+    lmsNotificationsPendingReq: (count) => `${count} طلب تسجيل بانتظار القبول`,
+    lmsNotificationsPendingAteliers: (count) => `${count} ورشة بانتظار النشر`,
+    lmsNotificationsReadyEvals: (count) => `${count} تقويمات جاهزة لإنجازها`,
+    lmsProfileMenuLabel: 'قائمة الحساب',
 
     resumeTitle: '📖 ملخص الدرس',
     resumeSubtitle: (niveau, published) =>
@@ -667,6 +733,39 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     lmsCatRobotics: 'Robotique',
     lmsCatScratch: 'Scratch & Code',
     lmsCatComputing: 'Informatique',
+    lmsPlatformSubtitle: 'Apprends. Pratique. Progresse.',
+    lmsWelcomeTitle: 'Bienvenue dans ton espace d’apprentissage !',
+    lmsWelcomeSubtitle: 'Explore les leçons et réalise tes activités.',
+    lmsKpiLessons: 'Leçons',
+    lmsKpiCompleted: 'Terminées',
+    lmsKpiProgress: 'Progression',
+    lmsKpiRemaining: 'Restantes',
+    lmsStudentInClass: (classe, groupe) => `Tu es en ${classe} - ${groupe}`,
+    lmsProfSpaceTitle: 'Pilotage des classes et contenus',
+    lmsSeeDetails: 'Voir détails',
+    lmsAvailableLessonsChip: (count) => `${count} leçon${count > 1 ? 's' : ''} disponible${count > 1 ? 's' : ''}`,
+    lmsAvailableEvalsChip: (count) => `${count} évaluation${count > 1 ? 's' : ''} disponible${count > 1 ? 's' : ''}`,
+    lmsMyLearnings: 'Mes apprentissages',
+    lmsLessonsCountFound: (count) => `${count} leçon${count > 1 ? 's' : ''} disponible${count > 1 ? 's' : ''}`,
+    lmsSearchPlaceholder: 'Rechercher une leçon…',
+    lmsFiltersBtn: 'Filtres',
+    lmsFilterAvailability: 'Disponibilité',
+    lmsFilterAvailAll: 'Toutes les leçons',
+    lmsFilterAvailResume: 'Avec résumé',
+    lmsFilterAvailExercice: 'Avec exercices',
+    lmsFilterAvailEval: 'Avec évaluation',
+    lmsFilterAvailRecherche: 'Avec recherche',
+    lmsContinueLearningCta: 'Continuer mon apprentissage',
+    lmsStartLearningCta: 'Commencer mon apprentissage',
+    lmsReviewLearningCta: 'Revoir mes leçons',
+    lmsSidebarCollapse: 'Réduire le menu',
+    lmsSidebarExpand: 'Déplier le menu',
+    lmsNotificationsLabel: 'Notifications',
+    lmsNotificationsEmpty: 'Aucune notification en attente',
+    lmsNotificationsPendingReq: (count) => `${count} demande${count > 1 ? 's' : ''} élève à valider`,
+    lmsNotificationsPendingAteliers: (count) => `${count} atelier${count > 1 ? 's' : ''} à valider`,
+    lmsNotificationsReadyEvals: (count) => `${count} évaluation${count > 1 ? 's' : ''} prête${count > 1 ? 's' : ''}`,
+    lmsProfileMenuLabel: 'Menu utilisateur',
 
     resumeTitle: '📖 Résumé de la leçon',
     resumeSubtitle: (niveau, published) =>
@@ -899,6 +998,39 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     lmsCatRobotics: 'Robotics',
     lmsCatScratch: 'Scratch & Code',
     lmsCatComputing: 'Computer Science',
+    lmsPlatformSubtitle: 'Learn. Practice. Progress.',
+    lmsWelcomeTitle: 'Welcome to your learning space!',
+    lmsWelcomeSubtitle: 'Explore your lessons and complete your activities.',
+    lmsKpiLessons: 'Lessons',
+    lmsKpiCompleted: 'Completed',
+    lmsKpiProgress: 'Progress',
+    lmsKpiRemaining: 'Remaining',
+    lmsStudentInClass: (classe, groupe) => `You are in ${classe} - ${groupe}`,
+    lmsProfSpaceTitle: 'Classes & Content Management',
+    lmsSeeDetails: 'View details',
+    lmsAvailableLessonsChip: (count) => `${count} available lesson${count > 1 ? 's' : ''}`,
+    lmsAvailableEvalsChip: (count) => `${count} available quiz${count > 1 ? 'zes' : ''}`,
+    lmsMyLearnings: 'My Learning Library',
+    lmsLessonsCountFound: (count) => `${count} available lesson${count > 1 ? 's' : ''}`,
+    lmsSearchPlaceholder: 'Search a lesson…',
+    lmsFiltersBtn: 'Filters',
+    lmsFilterAvailability: 'Availability',
+    lmsFilterAvailAll: 'All lessons',
+    lmsFilterAvailResume: 'With summary',
+    lmsFilterAvailExercice: 'With exercises',
+    lmsFilterAvailEval: 'With quiz',
+    lmsFilterAvailRecherche: 'With research',
+    lmsContinueLearningCta: 'Continue my learning',
+    lmsStartLearningCta: 'Start my learning',
+    lmsReviewLearningCta: 'Review my lessons',
+    lmsSidebarCollapse: 'Collapse menu',
+    lmsSidebarExpand: 'Expand menu',
+    lmsNotificationsLabel: 'Notifications',
+    lmsNotificationsEmpty: 'No pending notifications',
+    lmsNotificationsPendingReq: (count) => `${count} student request${count > 1 ? 's' : ''} pending`,
+    lmsNotificationsPendingAteliers: (count) => `${count} workshop${count > 1 ? 's' : ''} pending`,
+    lmsNotificationsReadyEvals: (count) => `${count} quiz${count > 1 ? 'zes' : ''} ready to take`,
+    lmsProfileMenuLabel: 'User menu',
 
     resumeTitle: '📖 Lesson Summary',
     resumeSubtitle: (niveau, published) =>

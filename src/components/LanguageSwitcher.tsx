@@ -26,10 +26,10 @@ export function LanguageSwitcher({ compact = false }: LanguageSwitcherProps) {
             aria-label={`${opt.label} - ${opt.nativeName}`}
             data-lang={opt.code}
             onClick={() => setLang(opt.code)}
-            className={`inline-flex items-center gap-1 rounded-lg font-bold transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+            className={`inline-flex items-center rounded-lg font-bold transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
               compact
-                ? 'px-1.5 py-1 text-[11px]'
-                : 'px-2 py-1 text-[11px] sm:text-xs'
+                ? 'gap-0.5 sm:gap-1 px-1 sm:px-1.5 py-1 text-[10px] sm:text-[11px]'
+                : 'gap-1 px-2 py-1 text-[11px] sm:text-xs'
             } ${
               active
                 ? 'bg-blue-600 text-white shadow-xs'

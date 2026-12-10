@@ -47,10 +47,35 @@ export interface LessonsDashboardStats {
   totalLessons: number;
   publishedLessons: number;
   completedLessons: number;
+  inProgressLessons: number;
   remainingLessons: number;
+  overallPercent: number;
+  availableEvaluationsCount: number;
 }
 
 export type LmsStatusFilter = 'toutes' | 'publie' | 'brouillon';
+export type LmsAvailabilityFilter =
+  | 'toutes'
+  | 'avec_resume'
+  | 'avec_exercice'
+  | 'avec_evaluation'
+  | 'avec_recherche';
+
+export function getLessonIllustrationPath(titre: string): string {
+  const kind = getLessonTopicKind(titre);
+  switch (kind) {
+    case 'mouse':
+      return '/src/assets/images/lms_lesson_mouse_1796907861611.jpg';
+    case 'keyboard':
+      return '/src/assets/images/lms_lesson_keyboard_1796907863312.jpg';
+    case 'scratch':
+      return '/src/assets/images/lms_lesson_scratch_1796907862554.jpg';
+    case 'robotics':
+    case 'screen':
+    default:
+      return '/src/assets/images/lms_lesson_robotics_1796907862827.jpg';
+  }
+}
 
 export function formatLessonNumber(indexZeroBased: number): string {
   const num = Math.max(1, Math.floor(indexZeroBased) + 1);
@@ -249,6 +274,10 @@ export function computeLessonsDashboardStats(params: {
   const publishedLessons = lessons.filter((l) => l.statut === 'publie').length;
 
   let completedLessons = 0;
+  let inProgressLessons = 0;
+  let totalPercentSum = 0;
+  let availableEvaluationsCount = 0;
+
   for (const lesson of lessons) {
     const ex = exercises.find((e) => e.lessonId === lesson.id && e.type === 'exercice');
     const ev = exercises.find((e) => e.lessonId === lesson.id && e.type === 'evaluation');
@@ -263,35 +292,49 @@ export function computeLessonsDashboardStats(params: {
     });
     if (snap.isLessonCompleted) {
       completedLessons += 1;
+    } else if (snap.completedCount > 0) {
+      inProgressLessons += 1;
     }
+    if (snap.availability.hasEvaluation) {
+      availableEvaluationsCount += 1;
+    }
+    totalPercentSum += snap.percent;
   }
 
   const remainingLessons = Math.max(0, totalLessons - completedLessons);
+  const overallPercent = totalLessons > 0 ? Math.round(totalPercentSum / totalLessons) : 0;
 
   return {
     totalLessons,
     publishedLessons,
     completedLessons,
+    inProgressLessons,
     remainingLessons,
+    overallPercent,
+    availableEvaluationsCount,
   };
 }
 
 export function filterLessonsForLms(params: {
   lessons: Lesson[];
+  exercises?: Exercise[];
   isProfMode: boolean;
   levelFilter: 'Toutes' | NiveauClasse;
   yearFilter: 'Toutes' | string;
   groupFilter: 'Tous' | TargetGroupe;
   statusFilter: LmsStatusFilter;
+  availabilityFilter?: LmsAvailabilityFilter;
   searchQuery: string;
 }): Lesson[] {
   const {
     lessons,
+    exercises = [],
     isProfMode,
     levelFilter,
     yearFilter,
     groupFilter,
     statusFilter,
+    availabilityFilter = 'toutes',
     searchQuery,
   } = params;
 
@@ -326,6 +369,16 @@ export function filterLessonsForLms(params: {
       if (lesson.statut !== 'publie') {
         return false;
       }
+    }
+
+    if (availabilityFilter !== 'toutes') {
+      const ex = exercises.find((e) => e.lessonId === lesson.id && e.type === 'exercice');
+      const ev = exercises.find((e) => e.lessonId === lesson.id && e.type === 'evaluation');
+      const avail = computeLessonAvailability(lesson, ex, ev, isProfMode);
+      if (availabilityFilter === 'avec_resume' && !avail.hasResume) return false;
+      if (availabilityFilter === 'avec_exercice' && !avail.hasExercice) return false;
+      if (availabilityFilter === 'avec_evaluation' && !avail.hasEvaluation) return false;
+      if (availabilityFilter === 'avec_recherche' && !avail.hasRecherche) return false;
     }
 
     if (q) {
