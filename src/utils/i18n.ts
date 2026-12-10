@@ -158,6 +158,50 @@ export interface UiTranslations {
   lessonsReadyEval: string;
   lessonsReadyRecherche: string;
 
+  // LMS Lessons Redesign
+  lmsBackHome: string;
+  lmsHeaderTitle: string;
+  lmsHeaderSubtitle: string;
+  lmsStatsTotal: string;
+  lmsStatsPublished: string;
+  lmsStatsCompleted: string;
+  lmsStatsRemaining: string;
+  lmsFilterAllLevels: string;
+  lmsFilterAllYears: string;
+  lmsFilterAllGroups: string;
+  lmsFilterAllStatuses: string;
+  lmsFilterPublished: string;
+  lmsFilterDrafts: string;
+  lmsFilterReset: string;
+  lmsProgressLabel: (done: number, total: number) => string;
+  lmsRemainingLabel: (count: number) => string;
+  lmsStatusAvailable: string;
+  lmsStatusUnavailable: string;
+  lmsStatusDone: string;
+  lmsStatusConsulted: string;
+  lmsStatusPending: string;
+  lmsDescResume: string;
+  lmsDescExercises: string;
+  lmsDescEvaluation: string;
+  lmsDescRecherche: string;
+  lmsReadAction: string;
+  lmsViewAction: string;
+  lmsExosCount: (count: number) => string;
+  lmsQuestionsCount: (count: number) => string;
+  lmsFileReady: string;
+  lmsStartLesson: string;
+  lmsContinueLesson: string;
+  lmsReviewLesson: string;
+  lmsPrevBtn: string;
+  lmsNextBtn: string;
+  lmsPublishedPill: string;
+  lmsDraftPill: string;
+  lmsProgressOverview: string;
+  lmsScoreResult: (score: number) => string;
+  lmsCatRobotics: string;
+  lmsCatScratch: string;
+  lmsCatComputing: string;
+
   // Résumé
   resumeTitle: string;
   resumeSubtitle: (niveau: string, published: boolean) => string;
@@ -349,6 +393,49 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     lessonsReadyEval: '🎯 تقويم جاهز',
     lessonsReadyRecherche: '🔍 بحث جاهز',
 
+    lmsBackHome: 'رجوع',
+    lmsHeaderTitle: 'الدروس',
+    lmsHeaderSubtitle: 'إعدادية المعلوميات',
+    lmsStatsTotal: 'مجموع الدروس',
+    lmsStatsPublished: 'دروس منشورة',
+    lmsStatsCompleted: 'دروس مكتملة',
+    lmsStatsRemaining: 'دروس متبقية',
+    lmsFilterAllLevels: 'جميع المستويات',
+    lmsFilterAllYears: 'جميع السنوات',
+    lmsFilterAllGroups: 'جميع الأفواج',
+    lmsFilterAllStatuses: 'كل الحالات',
+    lmsFilterPublished: 'الدروس المنشورة',
+    lmsFilterDrafts: 'المسودات',
+    lmsFilterReset: 'إعادة الضبط',
+    lmsProgressLabel: (done, total) => `التقدم: ${done}/${total} مكتملة`,
+    lmsRemainingLabel: (count) => `${count} متبقية`,
+    lmsStatusAvailable: 'متاح',
+    lmsStatusUnavailable: 'غير متاح',
+    lmsStatusDone: 'مكتمل',
+    lmsStatusConsulted: 'تم الاطلاع',
+    lmsStatusPending: 'قيد الإنجاز',
+    lmsDescResume: 'الدرس والشروحات',
+    lmsDescExercises: 'تدريب تفاعلي',
+    lmsDescEvaluation: 'اختبار وتنقيط',
+    lmsDescRecherche: 'استكشاف وبحث',
+    lmsReadAction: 'قراءة',
+    lmsViewAction: 'عرض',
+    lmsExosCount: (count) => `${count} تمارين`,
+    lmsQuestionsCount: (count) => `${count} سؤال`,
+    lmsFileReady: 'ملف جاهز',
+    lmsStartLesson: 'ابدأ الدرس',
+    lmsContinueLesson: 'متابعة الدرس',
+    lmsReviewLesson: 'مراجعة الدرس',
+    lmsPrevBtn: 'السابق',
+    lmsNextBtn: 'التالي',
+    lmsPublishedPill: 'منشورة',
+    lmsDraftPill: 'مسودة',
+    lmsProgressOverview: 'تتبع تقدمك في هذا الدرس',
+    lmsScoreResult: (score) => `النقطة: ${score}/20`,
+    lmsCatRobotics: 'الروبوتيك',
+    lmsCatScratch: 'سكراتش والبرمجة',
+    lmsCatComputing: 'المعلوميات',
+
     resumeTitle: '📖 ملخص الدرس',
     resumeSubtitle: (niveau, published) =>
       `المستوى ${niveau} - ${published ? 'نسخة منشورة' : 'مسودة'}`,
@@ -538,6 +625,49 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     lessonsReadyEval: '🎯 Évaluation prête',
     lessonsReadyRecherche: '🔍 Recherche prête',
 
+    lmsBackHome: 'Retour',
+    lmsHeaderTitle: 'Leçons',
+    lmsHeaderSubtitle: 'Collège Informatique',
+    lmsStatsTotal: 'Total des leçons',
+    lmsStatsPublished: 'Leçons publiées',
+    lmsStatsCompleted: 'Leçons terminées',
+    lmsStatsRemaining: 'Leçons restantes',
+    lmsFilterAllLevels: 'Tous les niveaux',
+    lmsFilterAllYears: 'Toutes les années',
+    lmsFilterAllGroups: 'Tous les groupes',
+    lmsFilterAllStatuses: 'Tous les statuts',
+    lmsFilterPublished: 'Leçons publiées',
+    lmsFilterDrafts: 'Brouillons',
+    lmsFilterReset: 'Réinitialiser',
+    lmsProgressLabel: (done, total) => `Progression : ${done}/${total} terminées`,
+    lmsRemainingLabel: (count) => `${count} restante${count > 1 ? 's' : ''}`,
+    lmsStatusAvailable: 'Disponible',
+    lmsStatusUnavailable: 'Non disponible',
+    lmsStatusDone: 'Terminée',
+    lmsStatusConsulted: 'Consultée',
+    lmsStatusPending: 'À faire',
+    lmsDescResume: 'Cours et explications',
+    lmsDescExercises: 'Pratique interactive',
+    lmsDescEvaluation: 'Quiz et notation',
+    lmsDescRecherche: 'Découverte et exploration',
+    lmsReadAction: 'Lire',
+    lmsViewAction: 'Voir',
+    lmsExosCount: (count) => `${count} exo${count > 1 ? 's' : ''}`,
+    lmsQuestionsCount: (count) => `${count} Q`,
+    lmsFileReady: 'Fichier',
+    lmsStartLesson: 'Commencer la leçon',
+    lmsContinueLesson: 'Continuer la leçon',
+    lmsReviewLesson: 'Revoir la leçon',
+    lmsPrevBtn: 'Précédent',
+    lmsNextBtn: 'Suivant',
+    lmsPublishedPill: 'Publiée',
+    lmsDraftPill: 'Brouillon',
+    lmsProgressOverview: 'Suivi de ta progression',
+    lmsScoreResult: (score) => `Note : ${score}/20`,
+    lmsCatRobotics: 'Robotique',
+    lmsCatScratch: 'Scratch & Code',
+    lmsCatComputing: 'Informatique',
+
     resumeTitle: '📖 Résumé de la leçon',
     resumeSubtitle: (niveau, published) =>
       `Niveau ${niveau} - ${published ? 'Version publiée' : 'Version brouillon'}`,
@@ -726,6 +856,49 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     lessonsReadyExercise: '🧩 Exercise ready',
     lessonsReadyEval: '🎯 Quiz ready',
     lessonsReadyRecherche: '🔍 Research ready',
+
+    lmsBackHome: 'Back',
+    lmsHeaderTitle: 'Lessons',
+    lmsHeaderSubtitle: 'Collège Informatique',
+    lmsStatsTotal: 'Total lessons',
+    lmsStatsPublished: 'Published lessons',
+    lmsStatsCompleted: 'Completed lessons',
+    lmsStatsRemaining: 'Remaining lessons',
+    lmsFilterAllLevels: 'All levels',
+    lmsFilterAllYears: 'All years',
+    lmsFilterAllGroups: 'All groups',
+    lmsFilterAllStatuses: 'All statuses',
+    lmsFilterPublished: 'Published lessons',
+    lmsFilterDrafts: 'Drafts',
+    lmsFilterReset: 'Reset',
+    lmsProgressLabel: (done, total) => `Progress: ${done}/${total} completed`,
+    lmsRemainingLabel: (count) => `${count} remaining`,
+    lmsStatusAvailable: 'Available',
+    lmsStatusUnavailable: 'Unavailable',
+    lmsStatusDone: 'Completed',
+    lmsStatusConsulted: 'Viewed',
+    lmsStatusPending: 'To do',
+    lmsDescResume: 'Course & explanations',
+    lmsDescExercises: 'Interactive practice',
+    lmsDescEvaluation: 'Quiz & grading',
+    lmsDescRecherche: 'Discovery & exploration',
+    lmsReadAction: 'Read',
+    lmsViewAction: 'View',
+    lmsExosCount: (count) => `${count} ex.`,
+    lmsQuestionsCount: (count) => `${count} Q`,
+    lmsFileReady: 'File',
+    lmsStartLesson: 'Start lesson',
+    lmsContinueLesson: 'Continue lesson',
+    lmsReviewLesson: 'Review lesson',
+    lmsPrevBtn: 'Previous',
+    lmsNextBtn: 'Next',
+    lmsPublishedPill: 'Published',
+    lmsDraftPill: 'Draft',
+    lmsProgressOverview: 'Your lesson progress',
+    lmsScoreResult: (score) => `Score: ${score}/20`,
+    lmsCatRobotics: 'Robotics',
+    lmsCatScratch: 'Scratch & Code',
+    lmsCatComputing: 'Computer Science',
 
     resumeTitle: '📖 Lesson Summary',
     resumeSubtitle: (niveau, published) =>

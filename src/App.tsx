@@ -380,6 +380,10 @@ export default function App() {
             school={primarySchool}
             isProfMode={isProfMode}
             initialLessonId={homeLessonId}
+            onBackToHome={() => {
+              setHomeLessonId(null);
+              setActiveTab('accueil');
+            }}
             onClearInitialLesson={() => setHomeLessonId(null)}
             onCreateLesson={data.createLesson}
             onUpdateLesson={data.updateLesson}
