@@ -1,4 +1,4 @@
-import { Lock, LogOut, ShieldCheck } from 'lucide-react';
+import { Award, BookOpen, Home, Lock, LogOut, ShieldCheck, Wrench } from 'lucide-react';
 import type { ActiveTab, Student } from '../types';
 import { useLanguage } from '../context/LanguageContext';
 import { LanguageSwitcher } from './LanguageSwitcher';
@@ -44,14 +44,14 @@ export function TopNav({
     id: Exclude<ActiveTab, 'prof'>;
     label: string;
     mobileLabel?: string;
-    emoji?: string;
+    icon?: typeof Home;
     isScratch?: boolean;
   }[] = [
-    { id: 'accueil', label: t.navAccueil, emoji: '🏠' },
-    { id: 'lecons', label: t.navLecons, emoji: '📚' },
+    { id: 'accueil', label: t.navAccueil, icon: Home },
+    { id: 'lecons', label: t.navLecons, icon: BookOpen },
     { id: 'scratch', label: t.navScratch, mobileLabel: t.navScratchMobile, isScratch: true },
-    { id: 'ateliers', label: t.navAteliers, emoji: '🔧' },
-    { id: 'profil', label: t.navProfil, mobileLabel: t.navProfilMobile, emoji: '🏅' },
+    { id: 'ateliers', label: t.navAteliers, icon: Wrench },
+    { id: 'profil', label: t.navProfil, mobileLabel: t.navProfilMobile, icon: Award },
   ];
 
   return (
@@ -75,6 +75,7 @@ export function TopNav({
         >
           {navItems.map((item) => {
             const isActive = activeTab === item.id;
+            const Icon = item.icon;
             return (
               <button
                 key={item.id}
@@ -94,7 +95,7 @@ export function TopNav({
                 {item.isScratch ? (
                   <OrangeScratchCatIcon />
                 ) : (
-                  <span aria-hidden="true">{item.emoji}</span>
+                  Icon && <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
                 )}
                 <span>{item.label}</span>
                 {item.isScratch && scratchCount > 0 && (
@@ -161,6 +162,7 @@ export function TopNav({
       >
         {navItems.map((item) => {
           const isActive = activeTab === item.id;
+          const Icon = item.icon;
           return (
             <button
               key={item.id}
@@ -180,7 +182,7 @@ export function TopNav({
               {item.isScratch ? (
                 <OrangeScratchCatIcon />
               ) : (
-                <span aria-hidden="true" className="text-sm leading-none">{item.emoji}</span>
+                Icon && <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
               )}
               <span className="truncate max-w-full">{item.mobileLabel ?? item.label}</span>
               {item.isScratch && scratchCount > 0 && (

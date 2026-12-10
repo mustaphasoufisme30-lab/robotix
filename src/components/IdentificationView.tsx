@@ -1,6 +1,19 @@
 import { useState } from 'react';
 import { collection, getDocs } from 'firebase/firestore';
-import { Lock, CheckCircle2, Clock, Sparkles, ArrowRight, RotateCcw, LogIn } from 'lucide-react';
+import {
+  ArrowRight,
+  Award,
+  BookOpen,
+  CheckCircle2,
+  Clock,
+  Lock,
+  LogIn,
+  RotateCcw,
+  School as SchoolIcon,
+  Sparkles,
+  Users,
+  Wrench,
+} from 'lucide-react';
 import { db } from '../firebase';
 import type {
   AvatarKey,
@@ -187,8 +200,9 @@ export function IdentificationView({
             <span aria-hidden="true">🤖</span>
             <span className="robotix-logo-brand">ROBOTIX</span>
           </div>
-          <div className="hidden lg:block text-sm text-slate-500 truncate">
-            {primarySchool ? `🏫 ${primarySchool.nomEcole}` : t.idTopSubtitle}
+          <div className="hidden lg:flex items-center gap-1.5 text-sm text-slate-500 truncate">
+            <SchoolIcon className="w-4 h-4 text-blue-600 shrink-0" aria-hidden="true" />
+            <span>{primarySchool ? primarySchool.nomEcole : t.idTopSubtitle}</span>
           </div>
           <div className="flex items-center flex-wrap gap-1.5 sm:gap-2 shrink-0">
             <LanguageSwitcher compact />
@@ -198,7 +212,7 @@ export function IdentificationView({
               aria-label={t.espaceParent}
               className="px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg text-[11px] sm:text-xs font-bold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5"
             >
-              <span aria-hidden="true">👨‍👩‍👧</span>
+              <Users className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span>{t.espaceParent}</span>
             </button>
             <button
@@ -214,7 +228,7 @@ export function IdentificationView({
         </div>
       </header>
 
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8 lg:py-12">
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8 lg:py-10">
         {firestoreWarning && (
           <div
             role="alert"
@@ -242,50 +256,66 @@ export function IdentificationView({
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch">
-          {/* Colonne gauche : Visuel de bienvenue + explication enfant */}
-          <div className="lg:col-span-5 bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 flex flex-col justify-between">
-            <div>
-              <p className="text-sm font-semibold text-blue-600 mb-2">{t.idWelcomeBadge}</p>
-              <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-slate-900 leading-tight mb-4">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-8 items-stretch">
+          {/* Colonne gauche : Bannière d'accueil moderne et personnalisée + image légèrement réduite */}
+          <div className="animate-card-enter lg:col-span-5 relative overflow-hidden bg-gradient-to-br from-blue-600 via-blue-700 to-indigo-800 text-white rounded-3xl p-6 sm:p-7 flex flex-col justify-between shadow-sm">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -top-20 -end-16 w-56 h-56 rounded-full bg-sky-300/20 blur-2xl"
+            />
+            <div className="relative">
+              <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-blue-100 mb-2.5">
+                <SchoolIcon className="w-4 h-4 text-sky-200 shrink-0" aria-hidden="true" />
+                <span>{primarySchool ? primarySchool.nomEcole : t.idWelcomeBadge}</span>
+              </div>
+              <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-white leading-tight mb-3">
                 {t.idHeroTitle}
               </h1>
-              <p className="text-slate-600 text-base leading-relaxed mb-6">
+              <p className="text-blue-100/95 text-sm sm:text-base leading-relaxed mb-5">
                 {t.idHeroBodyPrefix}
-                <strong className="text-slate-900">{t.idHeroBodyCode}</strong>
+                <strong className="text-white font-bold">{t.idHeroBodyCode}</strong>
                 {t.idHeroBodySuffix}
               </p>
             </div>
 
-            <div className="rounded-2xl overflow-hidden bg-blue-50 border border-slate-100 aspect-[4/3] flex items-center justify-center">
+            <div className="relative max-w-[290px] sm:max-w-[320px] mx-auto w-full rounded-2xl bg-white p-2 shadow-md ring-1 ring-white/25 h-[168px] sm:h-[190px] flex items-center justify-center overflow-hidden">
               {!imgError ? (
                 <img
                   src="/src/assets/images/identification_robot_mascot_1796152916359.jpg"
                   alt="ROBOTIX"
                   referrerPolicy="no-referrer"
                   onError={() => setImgError(true)}
-                  className="w-full h-full object-cover"
+                  className="w-full h-full object-cover rounded-xl"
                 />
               ) : (
-                <div className="text-center p-6">
-                  <div className="text-6xl mb-2">🤖</div>
+                <div className="text-center p-4">
+                  <div className="text-5xl mb-2">🤖</div>
                   <p className="robotix-logo-brand font-bold text-blue-700">ROBOTIX</p>
                 </div>
               )}
             </div>
 
-            <div className="mt-6 pt-5 border-t border-slate-100 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate-500">
-              <span>{t.idFeatureLevels}</span>
-              <span aria-hidden="true">·</span>
-              <span>{t.idFeatureBadges}</span>
-              <span aria-hidden="true">·</span>
-              <span>{t.idFeatureAteliers}</span>
+            <div className="relative mt-5 pt-4 border-t border-white/15 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-blue-100">
+              <span className="inline-flex items-center gap-1.5">
+                <BookOpen className="w-3.5 h-3.5 text-sky-200 shrink-0" aria-hidden="true" />
+                <span>{t.idFeatureLevels.replace(/^[\p{Emoji_Presentation}\p{Extended_Pictographic}\uFE0F]+\s*/u, '')}</span>
+              </span>
+              <span aria-hidden="true" className="text-white/40">·</span>
+              <span className="inline-flex items-center gap-1.5">
+                <Award className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
+                <span>{t.idFeatureBadges.replace(/^[\p{Emoji_Presentation}\p{Extended_Pictographic}\uFE0F]+\s*/u, '')}</span>
+              </span>
+              <span aria-hidden="true" className="text-white/40">·</span>
+              <span className="inline-flex items-center gap-1.5">
+                <Wrench className="w-3.5 h-3.5 text-sky-200 shrink-0" aria-hidden="true" />
+                <span>{t.idFeatureAteliers.replace(/^[\p{Emoji_Presentation}\p{Extended_Pictographic}\uFE0F]+\s*/u, '')}</span>
+              </span>
             </div>
           </div>
 
           {/* Colonne droite : Formulaire d'identification ou état d'attente */}
           <div
-            className={`lg:col-span-7 bg-white rounded-3xl border border-slate-200 shadow-sm p-6 sm:p-8 flex flex-col ${
+            className={`animate-card-enter animate-card-delay-1 lg:col-span-7 bg-white rounded-3xl border border-slate-200 shadow-sm p-6 sm:p-8 flex flex-col ${
               pendingRequest ? 'justify-center' : 'justify-start'
             }`}
           >

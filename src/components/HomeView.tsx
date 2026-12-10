@@ -1,5 +1,18 @@
 import { useState } from 'react';
-import { ArrowRight, Wrench, Trophy, Heart, Star, FileText } from 'lucide-react';
+import {
+  ArrowRight,
+  Award,
+  BookOpen,
+  FileText,
+  GraduationCap,
+  Heart,
+  School as SchoolIcon,
+  ShieldCheck,
+  Star,
+  Trophy,
+  Wrench,
+  Zap,
+} from 'lucide-react';
 import type { ActiveTab, Atelier, Lesson, School, Student } from '../types';
 import {
   filterLessonsForStudent,
@@ -21,6 +34,10 @@ interface HomeViewProps {
   isProfMode: boolean;
   onNavigate: (tab: ActiveTab) => void;
   onOpenLessonFromHome: (lesson: Lesson) => void;
+}
+
+function stripLeadingEmoji(text: string): string {
+  return text.replace(/^[\p{Emoji_Presentation}\p{Extended_Pictographic}\uFE0F]+\s*/u, '');
 }
 
 export function HomeView({
@@ -49,68 +66,118 @@ export function HomeView({
         : lessons.slice(0, 4);
 
   const levelInfo = getRobotixLevel(student?.points ?? 0);
+  const schoolDisplayName = school ? school.nomEcole : stripLeadingEmoji(t.homeDefaultSchool);
+  const lessonsSectionTitle = stripLeadingEmoji(
+    student
+      ? t.homeStudentLessons(student.classe, student.groupe)
+      : t.homeLatestLessons
+  );
 
   return (
-    <div className="space-y-8">
-      {/* Hero section 2-column balanced split */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        <div className="lg:col-span-7 bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 flex flex-col justify-between">
-          <div>
-            <p className="text-sm font-semibold text-blue-600 mb-2">
-              {school ? `🏫 ${school.nomEcole}` : t.homeDefaultSchool}
-              {student ? ` · ${student.classe} · ${student.groupe}` : ''}
-            </p>
-            <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-slate-900 leading-tight mb-4">
-              {student
-                ? t.homeWelcomeStudent(student.prenom, getAvatarEmoji(student.avatar))
-                : t.homeWelcomeGuest}
-            </h1>
-            <p className="text-slate-600 text-base leading-relaxed max-w-xl mb-6">
-              {t.homeSubtitle}
-            </p>
-          </div>
+    <div className="space-y-7">
+      {/* Bannière d'accueil moderne et personnalisée + photo de la salle informatique légèrement réduite */}
+      <section className="animate-card-enter relative overflow-hidden rounded-3xl bg-gradient-to-br from-blue-600 via-blue-700 to-indigo-800 text-white p-6 sm:p-8 shadow-sm">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-24 -end-20 w-72 h-72 rounded-full bg-sky-300/20 blur-2xl"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-24 -start-16 w-64 h-64 rounded-full bg-indigo-400/20 blur-2xl"
+        />
 
-          <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              onClick={() => onNavigate('ateliers')}
-              className="px-5 py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold text-sm transition-colors flex items-center gap-2 whitespace-nowrap"
-            >
-              <Wrench className="w-4 h-4" aria-hidden="true" />
-              <span>{t.homeBtnAteliers}</span>
-            </button>
-          </div>
-        </div>
+        <div className="relative grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center">
+          <div className="lg:col-span-8 flex flex-col justify-between space-y-5">
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:text-sm font-semibold text-blue-100">
+                <SchoolIcon className="w-4 h-4 text-sky-200 shrink-0" aria-hidden="true" />
+                <span>{schoolDisplayName}</span>
+                {student && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      {student.classe} · {student.groupe}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span className="tabular-nums">
+                      {translateRobotixLevelName(levelInfo.nom, lang)} · {student.points} pts
+                    </span>
+                  </>
+                )}
+                {!student && isProfMode && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="inline-flex items-center gap-1 text-amber-200">
+                      <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>{t.espaceProf}</span>
+                    </span>
+                  </>
+                )}
+              </div>
 
-        <div className="lg:col-span-5 bg-white rounded-3xl border border-slate-200 overflow-hidden flex items-center justify-center min-h-[240px]">
-          {!heroErr ? (
-            <img
-              src="/src/assets/images/hero_robotix_classroom_1796152914851.jpg"
-              alt="ROBOTIX"
-              referrerPolicy="no-referrer"
-              onError={() => setHeroErr(true)}
-              className="w-full h-full object-cover"
-            />
-          ) : (
-            <div className="p-8 text-center">
-              <div className="text-6xl mb-2">🤖🧩</div>
-              <p className="robotix-logo-brand font-bold text-blue-700">ROBOTIX</p>
+              <div className="flex items-start gap-3.5">
+                {student && (
+                  <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center text-2xl sm:text-3xl shrink-0">
+                    {getAvatarEmoji(student.avatar)}
+                  </div>
+                )}
+                <h1 className="font-display text-2xl sm:text-3xl lg:text-[2.15rem] font-extrabold text-white leading-tight">
+                  {student
+                    ? t.homeWelcomeStudent(student.prenom, getAvatarEmoji(student.avatar))
+                    : t.homeWelcomeGuest}
+                </h1>
+              </div>
+
+              <p className="text-blue-100/95 text-sm sm:text-base leading-relaxed max-w-2xl">
+                {t.homeSubtitle}
+              </p>
             </div>
-          )}
+
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => onNavigate('ateliers')}
+                className="px-5 py-2.5 rounded-xl bg-white hover:bg-blue-50 text-blue-700 font-bold text-sm transition-colors flex items-center gap-2 whitespace-nowrap shadow-xs"
+              >
+                <Wrench className="w-4 h-4 text-blue-600 shrink-0" aria-hidden="true" />
+                <span>{t.homeBtnAteliers}</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="lg:col-span-4">
+            <div className="bg-white rounded-2xl p-2 shadow-md ring-1 ring-white/30 max-w-sm mx-auto lg:max-w-none w-full h-[175px] sm:h-[200px] lg:h-[215px] flex items-center justify-center overflow-hidden">
+              {!heroErr ? (
+                <img
+                  src="/src/assets/images/hero_robotix_classroom_1796152914851.jpg"
+                  alt="ROBOTIX"
+                  referrerPolicy="no-referrer"
+                  onError={() => setHeroErr(true)}
+                  className="w-full h-full object-cover rounded-xl"
+                />
+              ) : (
+                <div className="p-6 text-center">
+                  <div className="text-5xl mb-2">🤖</div>
+                  <p className="robotix-logo-brand font-bold text-blue-700">ROBOTIX</p>
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       </section>
 
       {/* Bandeau Progression Élève (si élève actif) */}
       {student && (
         <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="bg-white rounded-2xl border border-slate-200 p-5 flex items-center gap-4">
-            <div className="w-14 h-14 rounded-2xl bg-blue-50 border border-blue-100 flex items-center justify-center text-3xl shrink-0">
-              {levelInfo.emoji}
+          <div className="animate-card-enter animate-card-delay-1 card-interactive bg-white rounded-2xl border border-slate-200 p-5 flex items-center gap-4">
+            <div className="w-12 h-12 rounded-xl bg-blue-50 border border-blue-100 text-blue-600 flex items-center justify-center shrink-0">
+              <GraduationCap className="w-6 h-6" aria-hidden="true" />
             </div>
             <div className="min-w-0 flex-1">
               <p className="text-xs font-medium text-slate-500">{t.homeCurrentLevel}</p>
-              <p className="font-display text-lg font-extrabold text-slate-900 truncate">
-                {translateRobotixLevelName(levelInfo.nom, lang)}
+              <p className="font-display text-lg font-extrabold text-slate-900 truncate flex items-center gap-1.5">
+                <span aria-hidden="true">{levelInfo.emoji}</span>
+                <span>{translateRobotixLevelName(levelInfo.nom, lang)}</span>
               </p>
               <div className="mt-2 h-2 w-full bg-slate-100 rounded-full overflow-hidden">
                 <div
@@ -121,7 +188,7 @@ export function HomeView({
             </div>
           </div>
 
-          <div className="bg-white rounded-2xl border border-slate-200 p-5 flex items-center justify-between">
+          <div className="animate-card-enter animate-card-delay-2 card-interactive bg-white rounded-2xl border border-slate-200 p-5 flex items-center justify-between gap-4">
             <div>
               <p className="text-xs font-medium text-slate-500">{t.homeRobotixPoints}</p>
               <p className="font-display text-3xl font-extrabold text-blue-600 tabular-nums mt-0.5">
@@ -133,15 +200,15 @@ export function HomeView({
                   : t.homeMaxLevel}
               </p>
             </div>
-            <span className="text-4xl" aria-hidden="true">
-              ⚡
-            </span>
+            <div className="w-12 h-12 rounded-xl bg-amber-50 border border-amber-100 text-amber-600 flex items-center justify-center shrink-0">
+              <Zap className="w-6 h-6" aria-hidden="true" />
+            </div>
           </div>
 
           <button
             type="button"
             onClick={() => onNavigate('profil')}
-            className="bg-white hover:bg-slate-50 rounded-2xl border border-slate-200 p-5 flex items-center justify-between text-start transition-colors"
+            className="animate-card-enter animate-card-delay-3 card-interactive bg-white hover:bg-slate-50 hover:border-blue-300 rounded-2xl border border-slate-200 p-5 flex items-center justify-between gap-4 text-start"
           >
             <div>
               <p className="text-xs font-medium text-slate-500">{t.homeMyBadges}</p>
@@ -153,21 +220,22 @@ export function HomeView({
                 <Trophy className="w-3.5 h-3.5" aria-hidden="true" />
               </p>
             </div>
-            <span className="text-4xl" aria-hidden="true">
-              🏅
-            </span>
+            <div className="w-12 h-12 rounded-xl bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center shrink-0">
+              <Award className="w-6 h-6" aria-hidden="true" />
+            </div>
           </button>
         </section>
       )}
 
       {/* Section double : Leçons de ma classe + Projet de la semaine */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-7 bg-white rounded-3xl border border-slate-200 p-6">
+        <div className="animate-card-enter animate-card-delay-2 lg:col-span-7 bg-white rounded-3xl border border-slate-200 p-6">
           <div className="flex items-center justify-between gap-4 mb-5">
-            <h2 className="font-display text-xl font-extrabold text-slate-900">
-              {student
-                ? t.homeStudentLessons(student.classe, student.groupe)
-                : t.homeLatestLessons}
+            <h2 className="font-display text-xl font-extrabold text-slate-900 flex items-center gap-2.5">
+              <span className="w-9 h-9 rounded-xl bg-blue-50 border border-blue-100 text-blue-600 flex items-center justify-center shrink-0">
+                <BookOpen className="w-5 h-5" aria-hidden="true" />
+              </span>
+              <span>{lessonsSectionTitle}</span>
             </h2>
             <button
               type="button"
@@ -180,27 +248,35 @@ export function HomeView({
 
           {studentLessons.length === 0 ? (
             <div className="rounded-2xl bg-slate-50 border border-slate-200 p-6 text-center">
-              <div className="text-4xl mb-2">📖</div>
+              <div className="w-12 h-12 rounded-2xl bg-blue-50 border border-blue-100 text-blue-600 flex items-center justify-center mx-auto mb-3">
+                <BookOpen className="w-6 h-6" aria-hidden="true" />
+              </div>
               <p className="font-semibold text-slate-800">{t.homeNoLessons}</p>
               <p className="text-sm text-slate-500 mt-1">{t.homeNoLessonsSub}</p>
             </div>
           ) : (
             <div className="space-y-3">
-              {studentLessons.slice(0, 4).map((lesson) => (
+              {studentLessons.slice(0, 4).map((lesson, idx) => (
                 <button
                   key={lesson.id}
                   type="button"
                   onClick={() => onOpenLessonFromHome(lesson)}
-                  className="w-full text-start p-4 rounded-2xl border border-slate-200 hover:border-blue-300 hover:bg-blue-50/40 transition-colors flex items-center justify-between gap-4"
+                  style={{ animationDelay: `${140 + idx * 55}ms` }}
+                  className="animate-card-enter card-interactive w-full text-start p-4 rounded-2xl border border-slate-200 hover:border-blue-300 hover:bg-blue-50/40 flex items-center justify-between gap-4"
                 >
-                  <div className="min-w-0">
-                    <p className="font-bold text-slate-900 truncate">
-                      {getTranslatedLessonTitle(lesson, lang)}
-                    </p>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      {lesson.classe} · {formatTargetGroupForLang(lesson.groupe, lang)} ·{' '}
-                      {t.homeLessonMeta}
-                    </p>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                      <BookOpen className="w-4 h-4" aria-hidden="true" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-bold text-slate-900 truncate">
+                        {getTranslatedLessonTitle(lesson, lang)}
+                      </p>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        {lesson.classe} · {formatTargetGroupForLang(lesson.groupe, lang)} ·{' '}
+                        {t.homeLessonMeta}
+                      </p>
+                    </div>
                   </div>
                   <ArrowRight
                     className="w-4 h-4 text-blue-600 shrink-0 rtl:rotate-180"
@@ -212,11 +288,13 @@ export function HomeView({
           )}
         </div>
 
-        <div className="lg:col-span-5 bg-white rounded-3xl border border-slate-200 p-6 flex flex-col justify-between">
+        <div className="animate-card-enter animate-card-delay-3 lg:col-span-5 bg-white rounded-3xl border border-slate-200 p-6 flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between gap-2 mb-4">
-              <h2 className="font-display text-xl font-extrabold text-slate-900 flex items-center gap-2">
-                <Star className="w-5 h-5 text-amber-500 fill-amber-400" aria-hidden="true" />
+              <h2 className="font-display text-xl font-extrabold text-slate-900 flex items-center gap-2.5">
+                <span className="w-9 h-9 rounded-xl bg-amber-50 border border-amber-100 text-amber-500 flex items-center justify-center shrink-0">
+                  <Star className="w-5 h-5 fill-amber-400" aria-hidden="true" />
+                </span>
                 <span>{t.homeProjectOfWeek}</span>
               </h2>
               <button
@@ -229,7 +307,7 @@ export function HomeView({
             </div>
 
             {featuredAtelier ? (
-              <div>
+              <div className="card-interactive rounded-2xl">
                 <div className="rounded-2xl overflow-hidden bg-slate-100 aspect-[16/10] mb-4 border border-slate-200">
                   {featuredAtelier.photo_URL ? (
                     <img
@@ -266,15 +344,18 @@ export function HomeView({
               </div>
             ) : (
               <div className="rounded-2xl bg-slate-50 border border-slate-200 p-6 text-center">
-                <div className="text-4xl mb-2">🔧✨</div>
+                <div className="w-12 h-12 rounded-2xl bg-blue-50 border border-blue-100 text-blue-600 flex items-center justify-center mx-auto mb-3">
+                  <Wrench className="w-6 h-6" aria-hidden="true" />
+                </div>
                 <p className="font-semibold text-slate-800">{t.homeFirstProject}</p>
                 <p className="text-sm text-slate-500 mt-1 mb-4">{t.homeFirstProjectSub}</p>
                 <button
                   type="button"
                   onClick={() => onNavigate('ateliers')}
-                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors"
+                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors inline-flex items-center gap-1.5"
                 >
-                  {t.homeGoAteliers}
+                  <Wrench className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{t.homeGoAteliers}</span>
                 </button>
               </div>
             )}
