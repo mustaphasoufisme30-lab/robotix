@@ -3,6 +3,7 @@ import {
   ArrowRight,
   Award,
   BookOpen,
+  Bot,
   FileText,
   GraduationCap,
   Heart,
@@ -141,6 +142,14 @@ export function HomeView({
               >
                 <Wrench className="w-4 h-4 text-blue-600 shrink-0" aria-hidden="true" />
                 <span>{t.homeBtnAteliers}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('assistant')}
+                className="px-5 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/25 font-bold text-sm transition-colors flex items-center gap-2 whitespace-nowrap"
+              >
+                <Bot className="w-4 h-4 text-sky-200 shrink-0" aria-hidden="true" />
+                <span>{t.portalCardAiTitle}</span>
               </button>
             </div>
           </div>

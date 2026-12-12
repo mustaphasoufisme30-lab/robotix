@@ -5,7 +5,14 @@ export type AvatarKey = 'fille' | 'garcon';
 export type QuestionType = 'QCM' | 'Vrai/Faux' | 'Compléter';
 export type PublicationStatut = 'brouillon' | 'publie';
 export type AtelierStatut = 'en_attente' | 'publie';
-export type ActiveTab = 'accueil' | 'lecons' | 'scratch' | 'ateliers' | 'profil' | 'prof';
+export type ActiveTab =
+  | 'accueil'
+  | 'lecons'
+  | 'scratch'
+  | 'ateliers'
+  | 'assistant'
+  | 'profil'
+  | 'prof';
 export type ScratchDifficulty = 'Facile' | 'Moyen' | 'Difficile';
 export type ScratchFeedbackStatus = '' | 'bravo' | 'a_refaire';
 

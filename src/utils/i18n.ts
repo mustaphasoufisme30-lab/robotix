@@ -46,6 +46,8 @@ export interface UiTranslations {
   navScratch: string;
   navScratchMobile: string;
   navAteliers: string;
+  navAssistant: string;
+  navAssistantMobile: string;
   navProfil: string;
   navProfilMobile: string;
   logout: string;
@@ -308,6 +310,45 @@ export interface UiTranslations {
   profCancelBtn: string;
   profLogoutBtn: string;
   profConnectedAs: string;
+
+  // Portail d'accueil & Assistant IA
+  portalBrandName: string;
+  portalBrandLine1: string;
+  portalBrandLine2: string;
+  portalBannerLine1: string;
+  portalWelcomeTitle: string;
+  portalWelcomeSubtitle: string;
+  portalHeroCta: string;
+  portalIntroText: string;
+  portalBackHome: string;
+  portalCardStudentTitle: string;
+  portalCardStudentDesc: string;
+  portalCardStudentBtn: string;
+  portalCardParentTitle: string;
+  portalCardParentDesc: string;
+  portalCardParentBtn: string;
+  portalCardProfTitle: string;
+  portalCardProfDesc: string;
+  portalCardProfBtn: string;
+  portalCardAiTitle: string;
+  portalCardAiDesc: string;
+  portalCardAiBtn: string;
+  portalFooterSchool: string;
+  portalFooterTeacher: string;
+  portalFooterYear: string;
+  aiTitle: string;
+  aiSubtitle: string;
+  aiNewConversation: string;
+  aiLevelLabel: string;
+  aiInputPlaceholder: string;
+  aiSendBtn: string;
+  aiThinking: string;
+  aiWelcomeHeading: string;
+  aiWelcomeHint: string;
+  aiStarter1: string;
+  aiStarter2: string;
+  aiStarter3: string;
+  aiStarter4: string;
 }
 
 export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
@@ -317,6 +358,8 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     navScratch: 'استوديو سكراتش',
     navScratchMobile: 'سكراتش',
     navAteliers: 'الورشات',
+    navAssistant: 'المساعد الذكي',
+    navAssistantMobile: 'المساعد',
     navProfil: 'ملفي',
     navProfilMobile: 'ملفي',
     logout: 'خروج',
@@ -428,7 +471,7 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
 
     lmsBackHome: 'رجوع',
     lmsHeaderTitle: 'الدروس',
-    lmsHeaderSubtitle: 'إعدادية المعلوميات',
+    lmsHeaderSubtitle: 'المعلوميات ابتدائي',
     lmsStatsTotal: 'مجموع الدروس',
     lmsStatsPublished: 'دروس منشورة',
     lmsStatsCompleted: 'دروس مكتملة',
@@ -572,6 +615,46 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     profCancelBtn: 'إلغاء',
     profLogoutBtn: 'تسجيل الخروج',
     profConnectedAs: 'متصل بحساب:',
+
+    portalBrandName: 'المعلوميات ابتدائي',
+    portalBrandLine1: 'المعلوميات',
+    portalBrandLine2: 'ابتدائي',
+    portalBannerLine1: 'مرحباً بكم في',
+    portalWelcomeTitle: 'مرحباً بكم في منصتكم التعليمية',
+    portalWelcomeSubtitle: 'تعلّم وتدرّب وتقدّم حسب وتيرتك',
+    portalHeroCta: 'اكتشف الدروس والتكوينات',
+    portalIntroText:
+      'منصة رقمية حديثة للمستوى الابتدائي (من الأول إلى السادس): دروس تفاعلية، برمجة سكراتش، أساسيات الويب وبايثون، تمارين وتقويمات مع متابعة للأولياء والأساتذة.',
+    portalBackHome: 'العودة إلى الرئيسية',
+    portalCardStudentTitle: 'فضاء التلميذ',
+    portalCardStudentDesc: 'ادخل إلى دروسك وتمارينك وتقويماتك وتابع تقدمك خطوة بخطوة.',
+    portalCardStudentBtn: 'الدخول إلى فضائي',
+    portalCardParentTitle: 'فضاء الولي',
+    portalCardParentDesc: 'تابع نتائج وأنشطة وتقدم طفلك الدراسي بكل سهولة.',
+    portalCardParentBtn: 'الدخول إلى فضاء الولي',
+    portalCardProfTitle: 'فضاء الأستاذ',
+    portalCardProfDesc: 'أدِر دروسك وتمارينك وتلاميذك واطلع على نتائجهم مباشرة.',
+    portalCardProfBtn: 'تسجيل دخول الأستاذ',
+    portalCardAiTitle: 'المساعد التربوي الذكي',
+    portalCardAiDesc: 'اطرح أسئلتك واحصل على مساعدة ذكية لفهم دروسك وحل الصعوبات.',
+    portalCardAiBtn: 'التحدث مع المساعد',
+    portalFooterSchool: 'مدرسة جل الأمل',
+    portalFooterTeacher: 'الأستاذ محفوظ م.',
+    portalFooterYear: '© 2026',
+    aiTitle: 'المساعد التربوي الذكي',
+    aiSubtitle: 'شرح الدروس، سكراتش، HTML/CSS، بايثون والروبوتيك للمستوى الابتدائي',
+    aiNewConversation: 'محادثة جديدة',
+    aiLevelLabel: 'المستوى',
+    aiInputPlaceholder: 'اكتب سؤالك حول الدرس أو البرمجة هنا…',
+    aiSendBtn: 'إرسال',
+    aiThinking: 'المساعد يفكر في الشرح…',
+    aiWelcomeHeading: 'أهلاً بك! كيف يمكنني مساعدتك اليوم؟',
+    aiWelcomeHint:
+      'اسألني عن أي درس في المنصة، أو اطلب مثالاً تطبيقياً أو تمريناً أو مساعدة لتصحيح خطأ برمجي.',
+    aiStarter1: 'اشرح لي دور الفأرة ولوحة المفاتيح بأسلوب بسيط',
+    aiStarter2: 'كيف أستعمل الحلقات في برنامج سكراتش؟',
+    aiStarter3: 'ما هي علامات HTML الأساسية لصفحة ويب؟',
+    aiStarter4: 'اقترح عليّ تمريناً صغيراً مناسباً لمستواي',
   },
 
   fr: {
@@ -580,6 +663,8 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     navScratch: 'Studio Scratch',
     navScratchMobile: 'Scratch',
     navAteliers: 'Ateliers',
+    navAssistant: 'Assistant IA',
+    navAssistantMobile: 'IA',
     navProfil: 'Mon Profil',
     navProfilMobile: 'Profil',
     logout: 'Déconnexion',
@@ -693,7 +778,7 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
 
     lmsBackHome: 'Retour',
     lmsHeaderTitle: 'Leçons',
-    lmsHeaderSubtitle: 'Collège Informatique',
+    lmsHeaderSubtitle: 'Informatique Primaire',
     lmsStatsTotal: 'Total des leçons',
     lmsStatsPublished: 'Leçons publiées',
     lmsStatsCompleted: 'Leçons terminées',
@@ -837,6 +922,49 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     profCancelBtn: 'Annuler',
     profLogoutBtn: 'Déconnexion',
     profConnectedAs: 'Connecté :',
+
+    portalBrandName: 'Informatique Primaire',
+    portalBrandLine1: 'Informatique',
+    portalBrandLine2: 'Primaire',
+    portalBannerLine1: 'Bienvenue sur',
+    portalWelcomeTitle: 'Bienvenue sur votre plateforme éducative',
+    portalWelcomeSubtitle: 'Apprendre, pratiquer et progresser à son rythme',
+    portalHeroCta: 'Découvrir les formations',
+    portalIntroText:
+      'Une plateforme scolaire interactive dédiée au primaire (CP à 6ème) : cours clairs, exercices, évaluations notées, Studio Scratch, bases HTML/CSS/Python et suivi en temps réel.',
+    portalBackHome: "Retour à l'accueil",
+    portalCardStudentTitle: 'Espace Élève',
+    portalCardStudentDesc:
+      'Accédez à vos cours, exercices, évaluations et suivez votre progression.',
+    portalCardStudentBtn: 'Accéder à mon espace',
+    portalCardParentTitle: 'Espace Parent',
+    portalCardParentDesc:
+      'Suivez les résultats, les activités et la progression scolaire de votre enfant.',
+    portalCardParentBtn: "Accéder à l'espace parent",
+    portalCardProfTitle: 'Espace Professeur',
+    portalCardProfDesc: 'Gérez vos cours, vos exercices, vos élèves et leurs résultats.',
+    portalCardProfBtn: 'Connexion professeur',
+    portalCardAiTitle: 'Assistant IA éducatif',
+    portalCardAiDesc:
+      'Posez vos questions et obtenez une aide intelligente pour comprendre vos leçons et résoudre vos difficultés.',
+    portalCardAiBtn: "Discuter avec l'assistant",
+    portalFooterSchool: 'École Jall Al Amal',
+    portalFooterTeacher: 'Prof. Mahfoud M.',
+    portalFooterYear: '© 2026',
+    aiTitle: 'Assistant IA éducatif',
+    aiSubtitle: 'Aide aux leçons, Scratch, HTML, CSS, Python et informatique au primaire',
+    aiNewConversation: 'Nouvelle conversation',
+    aiLevelLabel: 'Niveau',
+    aiInputPlaceholder: 'Pose ta question sur une leçon, Scratch, HTML, CSS ou Python…',
+    aiSendBtn: 'Envoyer',
+    aiThinking: "L'assistant prépare une explication…",
+    aiWelcomeHeading: 'Bonjour ! Comment puis-je t’aider aujourd’hui ?',
+    aiWelcomeHint:
+      'Je t’aide à réfléchir étape par étape avec des exemples simples adaptés au niveau primaire.',
+    aiStarter1: 'Explique-moi le rôle de la souris et du clavier',
+    aiStarter2: 'Comment faire avancer un lutin avec une boucle en Scratch ?',
+    aiStarter3: 'Donne-moi un exemple simple en HTML et CSS',
+    aiStarter4: 'Propose-moi un petit exercice sur ma leçon',
   },
 
   en: {
@@ -845,6 +973,8 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     navScratch: 'Scratch Studio',
     navScratchMobile: 'Scratch',
     navAteliers: 'Workshops',
+    navAssistant: 'AI Assistant',
+    navAssistantMobile: 'AI',
     navProfil: 'My Profile',
     navProfilMobile: 'Profile',
     logout: 'Sign out',
@@ -958,7 +1088,7 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
 
     lmsBackHome: 'Back',
     lmsHeaderTitle: 'Lessons',
-    lmsHeaderSubtitle: 'Collège Informatique',
+    lmsHeaderSubtitle: 'Primary Computing',
     lmsStatsTotal: 'Total lessons',
     lmsStatsPublished: 'Published lessons',
     lmsStatsCompleted: 'Completed lessons',
@@ -1102,6 +1232,49 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     profCancelBtn: 'Cancel',
     profLogoutBtn: 'Sign out',
     profConnectedAs: 'Signed in:',
+
+    portalBrandName: 'Primary Computing',
+    portalBrandLine1: 'Primary',
+    portalBrandLine2: 'Computing',
+    portalBannerLine1: 'Welcome to',
+    portalWelcomeTitle: 'Welcome to your educational platform',
+    portalWelcomeSubtitle: 'Learn, practice and progress at your own pace',
+    portalHeroCta: 'Explore courses',
+    portalIntroText:
+      'An interactive primary school learning platform (Grade 1 to Grade 6) with structured lessons, exercises, quizzes, Scratch Studio, coding basics, and real-time progress tracking.',
+    portalBackHome: 'Back to Home',
+    portalCardStudentTitle: 'Student Space',
+    portalCardStudentDesc:
+      'Access your lessons, exercises, quizzes and track your learning progress.',
+    portalCardStudentBtn: 'Access my space',
+    portalCardParentTitle: 'Parent Space',
+    portalCardParentDesc:
+      "Follow your child's results, activities and school progress in real time.",
+    portalCardParentBtn: 'Access parent space',
+    portalCardProfTitle: 'Teacher Space',
+    portalCardProfDesc: 'Manage your lessons, exercises, students and their results.',
+    portalCardProfBtn: 'Teacher login',
+    portalCardAiTitle: 'Educational AI Assistant',
+    portalCardAiDesc:
+      'Ask your questions and get smart help to understand your lessons and solve difficulties.',
+    portalCardAiBtn: 'Chat with assistant',
+    portalFooterSchool: 'Jall Al Amal School',
+    portalFooterTeacher: 'Prof. Mahfoud M.',
+    portalFooterYear: '© 2026',
+    aiTitle: 'Educational AI Assistant',
+    aiSubtitle: 'Guided help for lessons, Scratch, HTML, CSS, Python and primary computing',
+    aiNewConversation: 'New conversation',
+    aiLevelLabel: 'Level',
+    aiInputPlaceholder: 'Ask a question about a lesson, Scratch, HTML, CSS or Python…',
+    aiSendBtn: 'Send',
+    aiThinking: 'The assistant is preparing a clear explanation…',
+    aiWelcomeHeading: 'Hello! How can I help you learn today?',
+    aiWelcomeHint:
+      'I guide you step by step with simple examples tailored to primary school students.',
+    aiStarter1: 'Explain the role of the mouse and keyboard simply',
+    aiStarter2: 'How do loops work in Scratch?',
+    aiStarter3: 'Show me a simple HTML and CSS example',
+    aiStarter4: 'Give me a short practice exercise for my level',
   },
 };
 

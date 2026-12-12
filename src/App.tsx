@@ -17,10 +17,14 @@ import {
 import { useRobotixData } from './hooks/useRobotixData';
 import type { ActiveTab, Lesson, NiveauClasse } from './types';
 import {
+  filterLessonsForStudent,
   filterScratchExercisesForStudent,
   formatFirebaseAuthError,
 } from './utils/robotixLogic';
+import { PortalHomeView } from './components/PortalHomeView';
 import { IdentificationView } from './components/IdentificationView';
+import { AiAssistantView } from './components/AiAssistantView';
+import { LanguageSwitcher } from './components/LanguageSwitcher';
 import { TopNav } from './components/TopNav';
 import { LmsSidebar } from './components/LmsSidebar';
 import { MobileBottomNav } from './components/MobileBottomNav';
@@ -58,6 +62,9 @@ export default function App() {
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [profAuthError, setProfAuthError] = useState<string | null>(null);
   const [showParentModal, setShowParentModal] = useState(false);
+  const [guestEntryMode, setGuestEntryMode] = useState<'portal' | 'student_auth' | 'assistant'>(
+    'portal'
+  );
   const [activeTab, setActiveTab] = useState<ActiveTab>('accueil');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [homeLessonId, setHomeLessonId] = useState<string | null>(null);
@@ -182,6 +189,7 @@ export default function App() {
     } finally {
       setScratchPreviewClasse(null);
       setIsProfMode(false);
+      setGuestEntryMode('portal');
       setActiveTab('accueil');
     }
   };
@@ -199,6 +207,7 @@ export default function App() {
     setHomeLessonId(null);
     setScratchPreviewClasse(null);
     setIsProfMode(false);
+    setGuestEntryMode('portal');
     setActiveTab('accueil');
   };
 
@@ -256,51 +265,99 @@ export default function App() {
     );
   }
 
-  // 1. IDENTIFICATION OBLIGATOIRE AU DÉBUT (tant que l'élève n'est pas validé et que Mode Prof n'est pas actif)
+  // 1. PORTAIL D'ACCUEIL PREMIUM -> CHOIX ESPACE ÉLÈVE / PARENT / PROFESSEUR / ASSISTANT IA
   if (!isAuthenticated) {
     return (
       <>
-        <IdentificationView
-          schools={data.schools}
-          students={data.students}
-          pendingRequest={pendingRequest}
-          wasRefused={wasRefused}
-          firestoreWarning={data.firestoreWarning}
-          mutationError={data.mutationError}
-          onDismissMutationError={data.clearMutationError}
-          onSubmitRequest={async (payload) => {
-            setWasRefused(false);
-            const reqId = await data.createStudentRequest(payload);
-            savePendingRequestId(reqId);
-            setPendingRequestId(reqId);
-          }}
-          onReconnectValidatedStudent={(existingId) => {
-            clearParentSession();
-            setParentId(null);
-            saveStudentId(existingId);
-            setStudentId(existingId);
-            setPendingRequestId(null);
-            setWasRefused(false);
-            setActiveTab('accueil');
-            const matched = data.students.find((s) => s.id === existingId);
-            if (matched && !matched.codeEleve && !generatedCodeGuardRef.current.has(matched.id)) {
-              generatedCodeGuardRef.current.add(matched.id);
-              data.ensureStudentCode(matched, existingStudentCodes).catch(() => {
-                generatedCodeGuardRef.current.delete(matched.id);
-              });
-            }
-          }}
-          onResetPending={() => {
-            clearStudentSession();
-            setPendingRequestId(null);
-            setWasRefused(false);
-          }}
-          onOpenProfModal={() => {
-            setProfAuthError(null);
-            setShowAuthModal(true);
-          }}
-          onOpenParentModal={() => setShowParentModal(true)}
-        />
+        {guestEntryMode === 'portal' && (
+          <PortalHomeView
+            school={primarySchool}
+            firestoreWarning={data.firestoreWarning}
+            mutationError={data.mutationError}
+            onDismissMutationError={data.clearMutationError}
+            onOpenStudentAuth={() => setGuestEntryMode('student_auth')}
+            onOpenParentAuth={() => setShowParentModal(true)}
+            onOpenProfAuth={() => {
+              setProfAuthError(null);
+              setShowAuthModal(true);
+            }}
+            onOpenAssistant={() => setGuestEntryMode('assistant')}
+          />
+        )}
+
+        {guestEntryMode === 'student_auth' && (
+          <IdentificationView
+            schools={data.schools}
+            students={data.students}
+            pendingRequest={pendingRequest}
+            wasRefused={wasRefused}
+            firestoreWarning={data.firestoreWarning}
+            mutationError={data.mutationError}
+            onDismissMutationError={data.clearMutationError}
+            onBackToPortal={() => setGuestEntryMode('portal')}
+            onSubmitRequest={async (payload) => {
+              setWasRefused(false);
+              const reqId = await data.createStudentRequest(payload);
+              savePendingRequestId(reqId);
+              setPendingRequestId(reqId);
+            }}
+            onReconnectValidatedStudent={(existingId) => {
+              clearParentSession();
+              setParentId(null);
+              saveStudentId(existingId);
+              setStudentId(existingId);
+              setPendingRequestId(null);
+              setWasRefused(false);
+              setActiveTab('accueil');
+              const matched = data.students.find((s) => s.id === existingId);
+              if (matched && !matched.codeEleve && !generatedCodeGuardRef.current.has(matched.id)) {
+                generatedCodeGuardRef.current.add(matched.id);
+                data.ensureStudentCode(matched, existingStudentCodes).catch(() => {
+                  generatedCodeGuardRef.current.delete(matched.id);
+                });
+              }
+            }}
+            onResetPending={() => {
+              clearStudentSession();
+              setPendingRequestId(null);
+              setWasRefused(false);
+            }}
+            onOpenProfModal={() => {
+              setProfAuthError(null);
+              setShowAuthModal(true);
+            }}
+            onOpenParentModal={() => setShowParentModal(true)}
+          />
+        )}
+
+        {guestEntryMode === 'assistant' && (
+          <div className="min-h-screen bg-[#F7F9FC] flex flex-col">
+            <header className="sticky top-0 z-30 h-16 bg-white/95 backdrop-blur-md border-b border-slate-200/90">
+              <div className="max-w-6xl mx-auto px-3 sm:px-6 h-full flex items-center justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={() => setGuestEntryMode('portal')}
+                  className="flex items-center gap-2 text-start shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#155EEF] rounded-xl px-1 py-0.5"
+                >
+                  <span aria-hidden="true" className="text-xl">
+                    🤖
+                  </span>
+                  <span className="font-display text-base sm:text-lg font-extrabold text-[#102A63] whitespace-nowrap">
+                    {t.portalBrandName}
+                  </span>
+                </button>
+                <LanguageSwitcher compact />
+              </div>
+            </header>
+            <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6">
+              <AiAssistantView
+                lessons={data.lessons}
+                onBackHome={() => setGuestEntryMode('portal')}
+              />
+            </main>
+          </div>
+        )}
+
         {showAuthModal && (
           <ProfAuthModal
             initialError={profAuthError}
@@ -459,6 +516,21 @@ export default function App() {
               data.toggleProjetSemaine(atelier, data.students)
             }
             onDeleteAtelier={data.deleteAtelier}
+          />
+        )}
+
+        {activeTab === 'assistant' && (
+          <AiAssistantView
+            student={activeStudent}
+            lessons={
+              activeStudent && !isProfMode
+                ? filterLessonsForStudent(
+                    data.lessons,
+                    activeStudent,
+                    primarySchool?.codeEcole
+                  ).filter((l) => l.statut === 'publie')
+                : data.lessons
+            }
           />
         )}
 

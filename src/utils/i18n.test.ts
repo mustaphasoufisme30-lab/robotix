@@ -85,6 +85,10 @@ test('TRANSLATIONS has complete non-empty UI strings for AR, FR, and EN and keep
       const value = TRANSLATIONS[lang][key];
       if (typeof value === 'string') {
         assert.ok(value.trim().length > 0, `TRANSLATIONS.${lang}.${String(key)} must be non-empty`);
+        assert.ok(
+          !/coll[eè]ge|إعدادية/i.test(value),
+          `TRANSLATIONS.${lang}.${String(key)} must use primaire instead of collège`
+        );
       } else {
         assert.equal(typeof value, 'function', `TRANSLATIONS.${lang}.${String(key)} must be a function`);
       }
@@ -94,6 +98,11 @@ test('TRANSLATIONS has complete non-empty UI strings for AR, FR, and EN and keep
       `${lang} footer must preserve Prof Mahfoud Mustapha`
     );
   }
+
+  assert.equal(TRANSLATIONS.fr.portalBrandName, 'Informatique Primaire');
+  assert.equal(TRANSLATIONS.fr.portalHeroCta, 'Découvrir les formations');
+  assert.equal(TRANSLATIONS.fr.portalFooterSchool, 'École Jall Al Amal');
+  assert.equal(TRANSLATIONS.fr.portalFooterTeacher, 'Prof. Mahfoud M.');
 });
 
 test('lesson titles and summaries stay untranslated in AR and FR, while EN translates La souris', () => {

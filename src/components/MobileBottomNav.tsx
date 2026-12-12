@@ -1,4 +1,4 @@
-import { Award, BookOpen, Home, Wrench } from 'lucide-react';
+import { Award, BookOpen, Bot, Home, Wrench } from 'lucide-react';
 import type { ActiveTab } from '../types';
 import { useLanguage } from '../context/LanguageContext';
 
@@ -39,13 +39,14 @@ export function MobileBottomNav({
     { id: 'lecons', label: t.navLecons, icon: BookOpen },
     { id: 'scratch', label: t.navScratchMobile, isScratch: true },
     { id: 'ateliers', label: t.navAteliers, icon: Wrench },
+    { id: 'assistant', label: t.navAssistantMobile, icon: Bot },
     { id: 'profil', label: t.navProfilMobile, icon: Award },
   ];
 
   return (
     <nav
       aria-label="Navigation mobile"
-      className="lg:hidden fixed bottom-0 inset-x-0 z-40 h-14 bg-white/95 backdrop-blur-md border-t border-slate-200/90 shadow-[0_-4px_18px_rgba(15,23,42,0.06)] px-1.5 grid grid-cols-5 items-center"
+      className="lg:hidden fixed bottom-0 inset-x-0 z-40 h-14 bg-white/95 backdrop-blur-md border-t border-slate-200/90 shadow-[0_-4px_18px_rgba(15,23,42,0.06)] px-1.5 grid grid-cols-6 items-center"
     >
       {items.map((item) => {
         const isActive = activeTab === item.id;

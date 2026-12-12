@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { collection, getDocs } from 'firebase/firestore';
 import {
+  ArrowLeft,
   ArrowRight,
   Award,
   BookOpen,
@@ -58,6 +59,7 @@ interface IdentificationViewProps {
   onResetPending: () => void;
   onOpenProfModal: () => void;
   onOpenParentModal: () => void;
+  onBackToPortal?: () => void;
 }
 
 export function IdentificationView({
@@ -73,6 +75,7 @@ export function IdentificationView({
   onResetPending,
   onOpenProfModal,
   onOpenParentModal,
+  onBackToPortal,
 }: IdentificationViewProps) {
   const { lang, t } = useLanguage();
   const [codeEcole, setCodeEcole] = useState('');
@@ -193,12 +196,25 @@ export function IdentificationView({
       {/* Top Bar minimaliste pour Identification + sélecteur de langue + accès Espace Parent & Mode Prof */}
       <header className="bg-white border-b border-slate-200">
         <div className="max-w-6xl mx-auto px-2.5 sm:px-6 min-h-16 py-2 flex flex-wrap items-center justify-between gap-2 sm:gap-4">
-          <div
-            className="text-base sm:text-xl font-extrabold tracking-tight text-blue-600 flex items-center gap-1 sm:gap-2 whitespace-nowrap shrink-0"
-            dir="ltr"
-          >
-            <span aria-hidden="true">🤖</span>
-            <span className="robotix-logo-brand">ROBOTIX</span>
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            {onBackToPortal && (
+              <button
+                type="button"
+                onClick={onBackToPortal}
+                aria-label={t.portalBackHome}
+                className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-slate-100 hover:bg-[#EEF4FF] text-slate-700 hover:text-[#155EEF] border border-slate-200 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              >
+                <ArrowLeft className="w-3.5 h-3.5 rtl:rotate-180 shrink-0" aria-hidden="true" />
+                <span className="hidden sm:inline">{t.portalBackHome}</span>
+              </button>
+            )}
+            <div
+              className="text-base sm:text-xl font-extrabold tracking-tight text-blue-600 flex items-center gap-1 sm:gap-2 whitespace-nowrap shrink-0"
+              dir="ltr"
+            >
+              <span aria-hidden="true">🤖</span>
+              <span className="robotix-logo-brand">ROBOTIX</span>
+            </div>
           </div>
           <div className="hidden lg:flex items-center gap-1.5 text-sm text-slate-500 truncate">
             <SchoolIcon className="w-4 h-4 text-blue-600 shrink-0" aria-hidden="true" />

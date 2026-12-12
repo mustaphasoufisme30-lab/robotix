@@ -1,6 +1,7 @@
 import {
   Award,
   BookOpen,
+  Bot,
   Home,
   PanelLeftClose,
   PanelLeftOpen,
@@ -64,6 +65,7 @@ export function LmsSidebar({
       badge: scratchCount > 0 ? scratchCount : undefined,
     },
     { id: 'ateliers', label: t.navAteliers, icon: Wrench },
+    { id: 'assistant', label: t.navAssistant, icon: Bot },
     { id: 'profil', label: t.navProfil, icon: Award },
   ];
 
