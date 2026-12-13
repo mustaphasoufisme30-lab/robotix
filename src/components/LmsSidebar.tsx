@@ -10,12 +10,15 @@ import {
 } from 'lucide-react';
 import type { ActiveTab, Student } from '../types';
 import { useLanguage } from '../context/LanguageContext';
+import type { ScratchFormationSection } from './FormationScratchDropdown';
 
 interface LmsSidebarProps {
   activeTab: ActiveTab;
+  scratchFormationSection?: ScratchFormationSection;
   collapsed: boolean;
   onToggleCollapse: () => void;
   onSelectTab: (tab: ActiveTab) => void;
+  onSelectScratchFormation?: (section: ScratchFormationSection) => void;
   student?: Student | null;
   isProfMode: boolean;
   pendingCount: number;
@@ -38,9 +41,11 @@ function OrangeScratchCatIcon() {
 
 export function LmsSidebar({
   activeTab,
+  scratchFormationSection = 'cours',
   collapsed,
   onToggleCollapse,
   onSelectTab,
+  onSelectScratchFormation,
   student,
   isProfMode,
   pendingCount,
@@ -63,6 +68,11 @@ export function LmsSidebar({
       label: t.navScratch,
       isScratch: true,
       badge: scratchCount > 0 ? scratchCount : undefined,
+    },
+    {
+      id: 'formation_scratch',
+      label: t.navFormationScratch,
+      isScratch: true,
     },
     { id: 'ateliers', label: t.navAteliers, icon: Wrench },
     { id: 'assistant', label: t.navAssistant, icon: Bot },
@@ -92,8 +102,8 @@ export function LmsSidebar({
             const isActive = activeTab === item.id;
             const Icon = item.icon;
             return (
+              <div key={item.id} className="space-y-1">
               <button
-                key={item.id}
                 type="button"
                 onClick={() => onSelectTab(item.id)}
                 title={collapsed ? item.label : undefined}
@@ -139,6 +149,38 @@ export function LmsSidebar({
                   </span>
                 )}
               </button>
+
+              {!collapsed &&
+                item.id === 'formation_scratch' &&
+                onSelectScratchFormation && (
+                  <div className="ms-4 ps-3 border-s border-orange-200 space-y-1 py-0.5">
+                    <button
+                      type="button"
+                      onClick={() => onSelectScratchFormation('cours')}
+                      className={`w-full text-start px-2.5 py-1.5 rounded-xl text-xs font-bold transition-colors ${
+                        activeTab === 'formation_scratch' &&
+                        scratchFormationSection === 'cours'
+                          ? 'bg-blue-50 text-[#1665E8]'
+                          : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                      }`}
+                    >
+                      {t.navScratchCours}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onSelectScratchFormation('exercices')}
+                      className={`w-full text-start px-2.5 py-1.5 rounded-xl text-xs font-bold transition-colors ${
+                        activeTab === 'formation_scratch' &&
+                        scratchFormationSection === 'exercices'
+                          ? 'bg-orange-50 text-orange-700'
+                          : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                      }`}
+                    >
+                      {t.navScratchExercices}
+                    </button>
+                  </div>
+                )}
+              </div>
             );
           })}
         </nav>

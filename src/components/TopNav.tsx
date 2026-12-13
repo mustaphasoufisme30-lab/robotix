@@ -11,10 +11,16 @@ import type { ActiveTab, Student } from '../types';
 import { getAvatarEmoji } from '../utils/robotixLogic';
 import { useLanguage } from '../context/LanguageContext';
 import { LanguageSwitcher } from './LanguageSwitcher';
+import {
+  FormationScratchDropdown,
+  type ScratchFormationSection,
+} from './FormationScratchDropdown';
 
 interface TopNavProps {
   activeTab: ActiveTab;
+  scratchFormationSection?: ScratchFormationSection;
   onSelectTab: (tab: ActiveTab) => void;
+  onSelectScratchFormation?: (section: ScratchFormationSection) => void;
   student?: Student | null;
   onLogoutStudent?: () => void;
   isProfMode: boolean;
@@ -27,7 +33,9 @@ interface TopNavProps {
 
 export function TopNav({
   activeTab,
+  scratchFormationSection = 'cours',
   onSelectTab,
+  onSelectScratchFormation,
   student,
   onLogoutStudent,
   isProfMode,
@@ -60,8 +68,8 @@ export function TopNav({
   const totalBadge = isProfMode ? pendingCount : availableEvaluationsCount;
 
   return (
-    <header className="sticky top-0 z-30 h-14 sm:h-16 bg-white/95 backdrop-blur-md border-b border-slate-200/90">
-      <div className="max-w-[1440px] mx-auto px-2.5 sm:px-6 h-full flex items-center justify-between gap-1.5 sm:gap-4">
+    <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/90">
+      <div className="max-w-[1440px] mx-auto px-2.5 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-1.5 sm:gap-4">
         {/* Zone 1 : Logo Robot Mascotte + Plateforme */}
         <button
           type="button"
@@ -101,8 +109,20 @@ export function TopNav({
           </div>
         </button>
 
-        {/* Zone 2 : Sélecteur AR/FR/EN + Notifications réelles + Profil + Espace Prof */}
+        {/* Zone 2 : Formation Scratch + Sélecteur AR/FR/EN + Notifications + Profil + Espace Prof */}
         <div className="flex items-center gap-1 sm:gap-2.5 shrink-0">
+          {onSelectScratchFormation && (
+            <div className="hidden md:flex items-center">
+              <FormationScratchDropdown
+                variant="lms"
+                align="end"
+                isActive={activeTab === 'formation_scratch'}
+                activeSection={scratchFormationSection}
+                onSelectSection={onSelectScratchFormation}
+              />
+            </div>
+          )}
+
           <LanguageSwitcher compact />
 
           {/* Cloche Notifications (données réelles Firebase) */}
@@ -293,6 +313,19 @@ export function TopNav({
           </button>
         </div>
       </div>
+
+      {/* Sous-barre compacte mobile pour accéder directement à Formation Scratch (Cours / Exercices corrigés) */}
+      {onSelectScratchFormation && (
+        <div className="md:hidden border-t border-slate-100 px-3 py-1 flex items-center justify-center bg-slate-50/70">
+          <FormationScratchDropdown
+            variant="lms"
+            align="center"
+            isActive={activeTab === 'formation_scratch'}
+            activeSection={scratchFormationSection}
+            onSelectSection={onSelectScratchFormation}
+          />
+        </div>
+      )}
     </header>
   );
 }

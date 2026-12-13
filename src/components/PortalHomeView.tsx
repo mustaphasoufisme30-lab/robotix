@@ -14,6 +14,10 @@ import {
 import type { School } from '../types';
 import { useLanguage } from '../context/LanguageContext';
 import { LanguageSwitcher } from './LanguageSwitcher';
+import {
+  FormationScratchDropdown,
+  type ScratchFormationSection,
+} from './FormationScratchDropdown';
 
 interface PortalHomeViewProps {
   school: School | null;
@@ -24,6 +28,7 @@ interface PortalHomeViewProps {
   onOpenParentAuth: () => void;
   onOpenProfAuth: () => void;
   onOpenAssistant: () => void;
+  onOpenFormationScratch?: (section: ScratchFormationSection) => void;
 }
 
 export function PortalHomeView({
@@ -35,6 +40,7 @@ export function PortalHomeView({
   onOpenParentAuth,
   onOpenProfAuth,
   onOpenAssistant,
+  onOpenFormationScratch,
 }: PortalHomeViewProps) {
   const { t } = useLanguage();
   const [imgErrors, setImgErrors] = useState<Record<string, boolean>>({});
@@ -133,45 +139,80 @@ export function PortalHomeView({
     <div className="min-h-screen bg-gradient-to-b from-[#EAF2FF] via-[#F3F8FF] to-[#EAF2FF] flex flex-col">
       {/* 1. Barre de navigation blanche moderne, arrondie et responsive */}
       <div className="sticky top-0 z-30 pt-2.5 sm:pt-3.5 px-3 sm:px-6">
-        <header className="max-w-[1220px] mx-auto bg-white/95 backdrop-blur-md rounded-2xl border border-blue-100/90 shadow-[0_8px_24px_rgba(15,43,98,0.06)] px-3.5 sm:px-6 h-16 sm:h-[68px] flex items-center justify-between gap-2 sm:gap-6">
-          {/* À gauche : Logo académique + Informatique Primaire */}
-          <button
-            type="button"
-            onClick={scrollToTop}
-            className="flex items-center gap-2 sm:gap-2.5 min-w-0 shrink-0 text-start rounded-xl py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1665E8]"
-          >
-            <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-[#2B85FF] to-[#0D56D9] text-white flex items-center justify-center shadow-[0_4px_12px_rgba(22,101,232,0.25)] shrink-0">
-              <GraduationCap className="w-5 h-5 sm:w-6 sm:h-6" aria-hidden="true" />
-            </span>
-            <span className="font-display leading-[1.08] flex flex-col min-w-0">
-              <span className="text-[13px] sm:text-[15px] font-extrabold text-[#0D2D6B] whitespace-nowrap">
-                {t.portalBrandLine1}
-              </span>
-              <span className="text-[14px] sm:text-[16px] font-extrabold text-[#1665E8] whitespace-nowrap">
-                {t.portalBrandLine2}
-              </span>
-            </span>
-          </button>
-
-          {/* Au centre : Accueil avec icône maison et soulignement bleu discret (masqué sur très petit mobile) */}
-          <nav aria-label={t.navAccueil} className="hidden sm:flex items-center justify-center">
+        <header className="max-w-[1220px] mx-auto bg-white/95 backdrop-blur-md rounded-2xl border border-blue-100/90 shadow-[0_8px_24px_rgba(15,43,98,0.06)]">
+          <div className="px-3.5 sm:px-6 h-14 sm:h-[68px] flex items-center justify-between gap-2 sm:gap-4">
+            {/* À gauche : Logo académique + Informatique Primaire */}
             <button
               type="button"
               onClick={scrollToTop}
-              aria-current="page"
-              className="relative inline-flex flex-col items-center justify-center px-3 py-1 text-[#1665E8] font-extrabold text-sm whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1665E8] rounded-lg"
+              className="flex items-center gap-2 sm:gap-2.5 min-w-0 shrink-0 text-start rounded-xl py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1665E8]"
             >
-              <Home className="w-4 h-4 mb-0.5" aria-hidden="true" />
-              <span>{t.navAccueil}</span>
-              <span
-                aria-hidden="true"
-                className="mt-1 h-[2.5px] w-full rounded-full bg-[#1665E8]"
-              />
+              <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-[#2B85FF] to-[#0D56D9] text-white flex items-center justify-center shadow-[0_4px_12px_rgba(22,101,232,0.25)] shrink-0">
+                <GraduationCap className="w-5 h-5 sm:w-6 sm:h-6" aria-hidden="true" />
+              </span>
+              <span className="font-display leading-[1.08] flex flex-col min-w-0">
+                <span className="text-[13px] sm:text-[15px] font-extrabold text-[#0D2D6B] whitespace-nowrap">
+                  {t.portalBrandLine1}
+                </span>
+                <span className="text-[14px] sm:text-[16px] font-extrabold text-[#1665E8] whitespace-nowrap">
+                  {t.portalBrandLine2}
+                </span>
+              </span>
             </button>
-          </nav>
 
-          {/* À droite : Sélecteur FR / EN / AR */}
-          <LanguageSwitcher variant="portal" order={['fr', 'en', 'ar']} />
+            {/* Au centre (tablette/desktop) : Accueil + Formation Scratch (Cours / Exercices corrigés) */}
+            <nav
+              aria-label="Navigation principale"
+              className="hidden md:flex items-center justify-center gap-3 lg:gap-5"
+            >
+              <button
+                type="button"
+                onClick={scrollToTop}
+                aria-current="page"
+                className="relative inline-flex items-center gap-1.5 px-3 py-1.5 text-[#1665E8] font-extrabold text-sm whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1665E8] rounded-xl"
+              >
+                <Home className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>{t.navAccueil}</span>
+                <span
+                  aria-hidden="true"
+                  className="absolute bottom-0 inset-x-3 h-[2.5px] rounded-full bg-[#1665E8]"
+                />
+              </button>
+
+              {onOpenFormationScratch && (
+                <FormationScratchDropdown
+                  variant="portal"
+                  onSelectSection={onOpenFormationScratch}
+                />
+              )}
+            </nav>
+
+            {/* À droite : Sélecteur FR / EN / AR */}
+            <LanguageSwitcher variant="portal" order={['fr', 'en', 'ar']} />
+          </div>
+
+          {/* Barre secondaire compacte sur téléphone pour accéder à Accueil & Formation Scratch */}
+          {onOpenFormationScratch && (
+            <nav
+              aria-label="Menu mobile Formation Scratch"
+              className="md:hidden border-t border-blue-50 px-3 py-1.5 flex items-center justify-center gap-3"
+            >
+              <button
+                type="button"
+                onClick={scrollToTop}
+                aria-current="page"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-extrabold text-[#1665E8] bg-blue-50/70 whitespace-nowrap"
+              >
+                <Home className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{t.navAccueil}</span>
+              </button>
+              <FormationScratchDropdown
+                variant="portal"
+                align="end"
+                onSelectSection={onOpenFormationScratch}
+              />
+            </nav>
+          )}
         </header>
       </div>
 

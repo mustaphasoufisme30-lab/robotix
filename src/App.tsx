@@ -37,6 +37,11 @@ import { ProfDashboardView } from './components/ProfDashboardView';
 import { ProfAuthModal } from './components/ProfAuthModal';
 import { ParentAuthModal } from './components/ParentAuthModal';
 import { ParentDashboardView } from './components/ParentDashboardView';
+import { FormationScratchView } from './components/FormationScratchView';
+import {
+  FormationScratchDropdown,
+  type ScratchFormationSection,
+} from './components/FormationScratchDropdown';
 import { useLanguage } from './context/LanguageContext';
 
 export default function App() {
@@ -62,9 +67,11 @@ export default function App() {
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [profAuthError, setProfAuthError] = useState<string | null>(null);
   const [showParentModal, setShowParentModal] = useState(false);
-  const [guestEntryMode, setGuestEntryMode] = useState<'portal' | 'student_auth' | 'assistant'>(
-    'portal'
-  );
+  const [guestEntryMode, setGuestEntryMode] = useState<
+    'portal' | 'student_auth' | 'assistant' | 'formation_scratch'
+  >('portal');
+  const [scratchFormationSection, setScratchFormationSection] =
+    useState<ScratchFormationSection>('cours');
   const [activeTab, setActiveTab] = useState<ActiveTab>('accueil');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [homeLessonId, setHomeLessonId] = useState<string | null>(null);
@@ -282,6 +289,10 @@ export default function App() {
               setShowAuthModal(true);
             }}
             onOpenAssistant={() => setGuestEntryMode('assistant')}
+            onOpenFormationScratch={(section) => {
+              setScratchFormationSection(section);
+              setGuestEntryMode('formation_scratch');
+            }}
           />
         )}
 
@@ -358,6 +369,75 @@ export default function App() {
           </div>
         )}
 
+        {guestEntryMode === 'formation_scratch' && (
+          <div className="min-h-screen bg-[#F3F8FF] flex flex-col">
+            <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-blue-100/90 shadow-2xs">
+              <div className="max-w-[1220px] mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
+                <button
+                  type="button"
+                  onClick={() => setGuestEntryMode('portal')}
+                  className="flex items-center gap-2 text-start shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1665E8] rounded-xl px-1 py-0.5"
+                >
+                  <span className="font-display leading-[1.08] flex flex-col">
+                    <span className="text-[13px] sm:text-[15px] font-extrabold text-[#0D2D6B] whitespace-nowrap">
+                      {t.portalBrandLine1}
+                    </span>
+                    <span className="text-[14px] sm:text-[16px] font-extrabold text-[#1665E8] whitespace-nowrap">
+                      {t.portalBrandLine2}
+                    </span>
+                  </span>
+                </button>
+
+                <div className="flex items-center gap-2 sm:gap-3">
+                  <div className="hidden md:flex items-center">
+                    <FormationScratchDropdown
+                      variant="portal"
+                      align="end"
+                      isActive
+                      activeSection={scratchFormationSection}
+                      onSelectSection={(sec) => setScratchFormationSection(sec)}
+                    />
+                  </div>
+                  <div className="hidden sm:block">
+                    <LanguageSwitcher variant="portal" order={['fr', 'en', 'ar']} />
+                  </div>
+                  <div className="sm:hidden">
+                    <LanguageSwitcher compact />
+                  </div>
+                </div>
+              </div>
+
+              <nav
+                aria-label="Menu mobile Formation Scratch"
+                className="md:hidden border-t border-blue-50 px-3 py-1.5 flex items-center justify-center gap-3 bg-slate-50/60"
+              >
+                <button
+                  type="button"
+                  onClick={() => setGuestEntryMode('portal')}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-extrabold text-[#0D2D6B] hover:text-[#1665E8] bg-white border border-slate-200 whitespace-nowrap"
+                >
+                  <span>{t.navAccueil}</span>
+                </button>
+                <FormationScratchDropdown
+                  variant="portal"
+                  align="center"
+                  isActive
+                  activeSection={scratchFormationSection}
+                  onSelectSection={(sec) => setScratchFormationSection(sec)}
+                />
+              </nav>
+            </header>
+
+            <main className="flex-1 max-w-[1220px] w-full mx-auto px-3 sm:px-6 py-6">
+              <FormationScratchView
+                initialSection={scratchFormationSection}
+                school={primarySchool}
+                onBackHome={() => setGuestEntryMode('portal')}
+              />
+            </main>
+          </div>
+        )}
+
         {showAuthModal && (
           <ProfAuthModal
             initialError={profAuthError}
@@ -399,7 +479,12 @@ export default function App() {
     <div className="min-h-screen bg-[#F7F9FC] flex flex-col">
       <TopNav
         activeTab={activeTab}
+        scratchFormationSection={scratchFormationSection}
         onSelectTab={handleSelectTab}
+        onSelectScratchFormation={(section) => {
+          setScratchFormationSection(section);
+          setActiveTab('formation_scratch');
+        }}
         student={activeStudent}
         onLogoutStudent={handleStudentLogout}
         isProfMode={isProfMode}
@@ -416,9 +501,14 @@ export default function App() {
       <div className="flex-1 flex min-w-0">
         <LmsSidebar
           activeTab={activeTab}
+          scratchFormationSection={scratchFormationSection}
           collapsed={sidebarCollapsed}
           onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
           onSelectTab={handleSelectTab}
+          onSelectScratchFormation={(section) => {
+            setScratchFormationSection(section);
+            setActiveTab('formation_scratch');
+          }}
           student={activeStudent}
           isProfMode={isProfMode}
           pendingCount={totalPendingNotifications}
@@ -502,6 +592,15 @@ export default function App() {
             onSaveProject={data.saveScratchProject}
             onCreateScratchExercise={data.createScratchExercise}
             onDeleteScratchExercise={data.deleteScratchExercise}
+          />
+        )}
+
+        {activeTab === 'formation_scratch' && (
+          <FormationScratchView
+            initialSection={scratchFormationSection}
+            student={activeStudent}
+            school={primarySchool}
+            onBackHome={() => setActiveTab('accueil')}
           />
         )}
 

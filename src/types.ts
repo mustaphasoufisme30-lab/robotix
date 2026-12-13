@@ -9,6 +9,7 @@ export type ActiveTab =
   | 'accueil'
   | 'lecons'
   | 'scratch'
+  | 'formation_scratch'
   | 'ateliers'
   | 'assistant'
   | 'profil'
