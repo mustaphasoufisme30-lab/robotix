@@ -37,11 +37,13 @@ import { ProfDashboardView } from './components/ProfDashboardView';
 import { ProfAuthModal } from './components/ProfAuthModal';
 import { ParentAuthModal } from './components/ParentAuthModal';
 import { ParentDashboardView } from './components/ParentDashboardView';
+import { Bot, Home } from 'lucide-react';
 import { FormationScratchView } from './components/FormationScratchView';
 import {
   FormationScratchDropdown,
   type ScratchFormationSection,
 } from './components/FormationScratchDropdown';
+import { RobotiqueView } from './components/RobotiqueView';
 import { useLanguage } from './context/LanguageContext';
 
 export default function App() {
@@ -68,7 +70,7 @@ export default function App() {
   const [profAuthError, setProfAuthError] = useState<string | null>(null);
   const [showParentModal, setShowParentModal] = useState(false);
   const [guestEntryMode, setGuestEntryMode] = useState<
-    'portal' | 'student_auth' | 'assistant' | 'formation_scratch'
+    'portal' | 'student_auth' | 'assistant' | 'formation_scratch' | 'robotique'
   >('portal');
   const [scratchFormationSection, setScratchFormationSection] =
     useState<ScratchFormationSection>('cours');
@@ -293,6 +295,7 @@ export default function App() {
               setScratchFormationSection(section);
               setGuestEntryMode('formation_scratch');
             }}
+            onOpenRobotique={() => setGuestEntryMode('robotique')}
           />
         )}
 
@@ -389,7 +392,15 @@ export default function App() {
                 </button>
 
                 <div className="flex items-center gap-2 sm:gap-3">
-                  <div className="hidden md:flex items-center">
+                  <div className="hidden md:flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setGuestEntryMode('portal')}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold text-[#0D2D6B] hover:text-[#1665E8] hover:bg-blue-50/70 transition-colors whitespace-nowrap shrink-0"
+                    >
+                      <Home className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>{t.navAccueil}</span>
+                    </button>
                     <FormationScratchDropdown
                       variant="portal"
                       align="end"
@@ -397,19 +408,28 @@ export default function App() {
                       activeSection={scratchFormationSection}
                       onSelectSection={(sec) => setScratchFormationSection(sec)}
                     />
+                    <button
+                      type="button"
+                      data-testid="nav-robotique-btn"
+                      onClick={() => setGuestEntryMode('robotique')}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold text-[#0D2D6B] hover:text-[#1665E8] hover:bg-blue-50/70 transition-colors whitespace-nowrap shrink-0"
+                    >
+                      <Bot className="w-4 h-4 text-[#0EA5E9] shrink-0" aria-hidden="true" />
+                      <span>{t.navRobotique}</span>
+                    </button>
                   </div>
                   <div className="hidden sm:block">
                     <LanguageSwitcher variant="portal" order={['fr', 'en', 'ar']} />
                   </div>
                   <div className="sm:hidden">
-                    <LanguageSwitcher compact />
+                    <LanguageSwitcher compact order={['fr', 'en', 'ar']} />
                   </div>
                 </div>
               </div>
 
               <nav
-                aria-label="Menu mobile Formation Scratch"
-                className="md:hidden border-t border-blue-50 px-3 py-1.5 flex items-center justify-center gap-3 bg-slate-50/60"
+                aria-label="Menu mobile Formation Scratch et Robotique"
+                className="md:hidden border-t border-blue-50 px-3 py-1.5 flex items-center justify-center flex-wrap gap-2 bg-slate-50/60"
               >
                 <button
                   type="button"
@@ -425,12 +445,119 @@ export default function App() {
                   activeSection={scratchFormationSection}
                   onSelectSection={(sec) => setScratchFormationSection(sec)}
                 />
+                <button
+                  type="button"
+                  data-testid="nav-robotique-btn-mobile"
+                  onClick={() => setGuestEntryMode('robotique')}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-extrabold text-[#0D2D6B] bg-white border border-slate-200 whitespace-nowrap"
+                >
+                  <Bot className="w-3.5 h-3.5 text-[#0EA5E9] shrink-0" aria-hidden="true" />
+                  <span>{t.navRobotique}</span>
+                </button>
               </nav>
             </header>
 
             <main className="flex-1 max-w-[1220px] w-full mx-auto px-3 sm:px-6 py-6">
               <FormationScratchView
                 initialSection={scratchFormationSection}
+                school={primarySchool}
+                onBackHome={() => setGuestEntryMode('portal')}
+              />
+            </main>
+          </div>
+        )}
+
+        {guestEntryMode === 'robotique' && (
+          <div className="min-h-screen bg-[#F3F8FF] flex flex-col">
+            <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-blue-100/90 shadow-2xs">
+              <div className="max-w-[1220px] mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
+                <button
+                  type="button"
+                  onClick={() => setGuestEntryMode('portal')}
+                  className="flex items-center gap-2 text-start shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1665E8] rounded-xl px-1 py-0.5"
+                >
+                  <span className="font-display leading-[1.08] flex flex-col">
+                    <span className="text-[13px] sm:text-[15px] font-extrabold text-[#0D2D6B] whitespace-nowrap">
+                      {t.portalBrandLine1}
+                    </span>
+                    <span className="text-[14px] sm:text-[16px] font-extrabold text-[#1665E8] whitespace-nowrap">
+                      {t.portalBrandLine2}
+                    </span>
+                  </span>
+                </button>
+
+                <div className="flex items-center gap-2 sm:gap-3">
+                  <div className="hidden md:flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setGuestEntryMode('portal')}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold text-[#0D2D6B] hover:text-[#1665E8] hover:bg-blue-50/70 transition-colors whitespace-nowrap shrink-0"
+                    >
+                      <Home className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>{t.navAccueil}</span>
+                    </button>
+                    <FormationScratchDropdown
+                      variant="portal"
+                      align="end"
+                      activeSection={scratchFormationSection}
+                      onSelectSection={(sec) => {
+                        setScratchFormationSection(sec);
+                        setGuestEntryMode('formation_scratch');
+                      }}
+                    />
+                    <button
+                      type="button"
+                      data-testid="nav-robotique-btn"
+                      onClick={() => setGuestEntryMode('robotique')}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold text-[#0284C7] bg-sky-50 transition-colors whitespace-nowrap shrink-0"
+                    >
+                      <Bot className="w-4 h-4 text-[#0EA5E9] shrink-0" aria-hidden="true" />
+                      <span>{t.navRobotique}</span>
+                    </button>
+                  </div>
+                  <div className="hidden sm:block">
+                    <LanguageSwitcher variant="portal" order={['fr', 'en', 'ar']} />
+                  </div>
+                  <div className="sm:hidden">
+                    <LanguageSwitcher compact order={['fr', 'en', 'ar']} />
+                  </div>
+                </div>
+              </div>
+
+              <nav
+                aria-label="Menu mobile Formation Scratch et Robotique"
+                className="md:hidden border-t border-blue-50 px-3 py-1.5 flex items-center justify-center flex-wrap gap-2 bg-slate-50/60"
+              >
+                <button
+                  type="button"
+                  onClick={() => setGuestEntryMode('portal')}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-extrabold text-[#0D2D6B] hover:text-[#1665E8] bg-white border border-slate-200 whitespace-nowrap"
+                >
+                  <span>{t.navAccueil}</span>
+                </button>
+                <FormationScratchDropdown
+                  variant="portal"
+                  align="center"
+                  activeSection={scratchFormationSection}
+                  onSelectSection={(sec) => {
+                    setScratchFormationSection(sec);
+                    setGuestEntryMode('formation_scratch');
+                  }}
+                />
+                <button
+                  type="button"
+                  data-testid="nav-robotique-btn-mobile"
+                  onClick={() => setGuestEntryMode('robotique')}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-extrabold text-[#0284C7] bg-sky-50 border border-sky-200 whitespace-nowrap"
+                >
+                  <Bot className="w-3.5 h-3.5 text-[#0EA5E9] shrink-0" aria-hidden="true" />
+                  <span>{t.navRobotique}</span>
+                </button>
+              </nav>
+            </header>
+
+            <main className="flex-1 max-w-[1220px] w-full mx-auto px-3 sm:px-6 py-6">
+              <RobotiqueView
                 school={primarySchool}
                 onBackHome={() => setGuestEntryMode('portal')}
               />
@@ -598,6 +725,14 @@ export default function App() {
         {activeTab === 'formation_scratch' && (
           <FormationScratchView
             initialSection={scratchFormationSection}
+            student={activeStudent}
+            school={primarySchool}
+            onBackHome={() => setActiveTab('accueil')}
+          />
+        )}
+
+        {activeTab === 'robotique' && (
+          <RobotiqueView
             student={activeStudent}
             school={primarySchool}
             onBackHome={() => setActiveTab('accueil')}

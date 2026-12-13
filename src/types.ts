@@ -10,6 +10,7 @@ export type ActiveTab =
   | 'lecons'
   | 'scratch'
   | 'formation_scratch'
+  | 'robotique'
   | 'ateliers'
   | 'assistant'
   | 'profil'

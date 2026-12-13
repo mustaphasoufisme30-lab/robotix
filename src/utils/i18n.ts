@@ -48,6 +48,7 @@ export interface UiTranslations {
   navFormationScratch: string;
   navScratchCours: string;
   navScratchExercices: string;
+  navRobotique: string;
   navAteliers: string;
   navAssistant: string;
   navAssistantMobile: string;
@@ -363,6 +364,7 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     navFormationScratch: 'تكوين سكراتش',
     navScratchCours: 'الدروس',
     navScratchExercices: 'تمارين مصححة',
+    navRobotique: 'الروبوتيك',
     navAteliers: 'الورشات',
     navAssistant: 'المساعد الذكي',
     navAssistantMobile: 'المساعد',
@@ -671,6 +673,7 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     navFormationScratch: 'Formation Scratch',
     navScratchCours: 'Cours',
     navScratchExercices: 'Exercices corrigés',
+    navRobotique: 'Robotique',
     navAteliers: 'Ateliers',
     navAssistant: 'Assistant IA',
     navAssistantMobile: 'IA',
@@ -984,6 +987,7 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     navFormationScratch: 'Scratch Training',
     navScratchCours: 'Courses',
     navScratchExercices: 'Solved Exercises',
+    navRobotique: 'Robotics',
     navAteliers: 'Workshops',
     navAssistant: 'AI Assistant',
     navAssistantMobile: 'AI',

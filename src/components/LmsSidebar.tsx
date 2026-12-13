@@ -74,6 +74,7 @@ export function LmsSidebar({
       label: t.navFormationScratch,
       isScratch: true,
     },
+    { id: 'robotique', label: t.navRobotique, icon: Bot },
     { id: 'ateliers', label: t.navAteliers, icon: Wrench },
     { id: 'assistant', label: t.navAssistant, icon: Bot },
     { id: 'profil', label: t.navProfil, icon: Award },

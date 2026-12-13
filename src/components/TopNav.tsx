@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Bell,
+  Bot,
   ChevronDown,
   Lock,
   LogOut,
@@ -112,7 +113,7 @@ export function TopNav({
         {/* Zone 2 : Formation Scratch + Sélecteur AR/FR/EN + Notifications + Profil + Espace Prof */}
         <div className="flex items-center gap-1 sm:gap-2.5 shrink-0">
           {onSelectScratchFormation && (
-            <div className="hidden md:flex items-center">
+            <div className="hidden md:flex items-center gap-1.5">
               <FormationScratchDropdown
                 variant="lms"
                 align="end"
@@ -120,6 +121,19 @@ export function TopNav({
                 activeSection={scratchFormationSection}
                 onSelectSection={onSelectScratchFormation}
               />
+              <button
+                type="button"
+                data-testid="nav-robotique-btn"
+                onClick={() => onSelectTab('robotique')}
+                className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-extrabold transition-colors whitespace-nowrap shrink-0 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#155EEF] ${
+                  activeTab === 'robotique'
+                    ? 'bg-sky-50 text-sky-700 border-sky-300 shadow-2xs'
+                    : 'bg-white text-[#0D2D6B] border-slate-200 hover:border-sky-300 hover:bg-sky-50/60'
+                }`}
+              >
+                <Bot className="w-4 h-4 text-[#0EA5E9] shrink-0" aria-hidden="true" />
+                <span>{t.navRobotique}</span>
+              </button>
             </div>
           )}
 
@@ -314,9 +328,9 @@ export function TopNav({
         </div>
       </div>
 
-      {/* Sous-barre compacte mobile pour accéder directement à Formation Scratch (Cours / Exercices corrigés) */}
+      {/* Sous-barre compacte mobile pour accéder directement à Formation Scratch & Robotique */}
       {onSelectScratchFormation && (
-        <div className="md:hidden border-t border-slate-100 px-3 py-1 flex items-center justify-center bg-slate-50/70">
+        <div className="md:hidden border-t border-slate-100 px-3 py-1 flex items-center justify-center gap-2 bg-slate-50/70">
           <FormationScratchDropdown
             variant="lms"
             align="center"
@@ -324,6 +338,19 @@ export function TopNav({
             activeSection={scratchFormationSection}
             onSelectSection={onSelectScratchFormation}
           />
+          <button
+            type="button"
+            data-testid="nav-robotique-btn-mobile"
+            onClick={() => onSelectTab('robotique')}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-extrabold transition-colors whitespace-nowrap shrink-0 border ${
+              activeTab === 'robotique'
+                ? 'bg-sky-50 text-sky-700 border-sky-300'
+                : 'bg-white text-[#0D2D6B] border-slate-200 hover:border-sky-300'
+            }`}
+          >
+            <Bot className="w-3.5 h-3.5 text-[#0EA5E9] shrink-0" aria-hidden="true" />
+            <span>{t.navRobotique}</span>
+          </button>
         </div>
       )}
     </header>

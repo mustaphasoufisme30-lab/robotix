@@ -29,6 +29,7 @@ interface PortalHomeViewProps {
   onOpenProfAuth: () => void;
   onOpenAssistant: () => void;
   onOpenFormationScratch?: (section: ScratchFormationSection) => void;
+  onOpenRobotique?: () => void;
 }
 
 export function PortalHomeView({
@@ -41,6 +42,7 @@ export function PortalHomeView({
   onOpenProfAuth,
   onOpenAssistant,
   onOpenFormationScratch,
+  onOpenRobotique,
 }: PortalHomeViewProps) {
   const { t } = useLanguage();
   const [imgErrors, setImgErrors] = useState<Record<string, boolean>>({});
@@ -185,32 +187,57 @@ export function PortalHomeView({
                   onSelectSection={onOpenFormationScratch}
                 />
               )}
+
+              {onOpenRobotique && (
+                <button
+                  type="button"
+                  data-testid="nav-robotique-btn"
+                  onClick={onOpenRobotique}
+                  className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold text-[#0D2D6B] hover:text-[#1665E8] hover:bg-blue-50/70 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1665E8]"
+                >
+                  <Bot className="w-4 h-4 text-[#0EA5E9] shrink-0" aria-hidden="true" />
+                  <span>{t.navRobotique}</span>
+                </button>
+              )}
             </nav>
 
             {/* À droite : Sélecteur FR / EN / AR */}
             <LanguageSwitcher variant="portal" order={['fr', 'en', 'ar']} />
           </div>
 
-          {/* Barre secondaire compacte sur téléphone pour accéder à Accueil & Formation Scratch */}
-          {onOpenFormationScratch && (
+          {/* Barre secondaire compacte sur téléphone pour accéder à Accueil, Formation Scratch & Robotique */}
+          {(onOpenFormationScratch || onOpenRobotique) && (
             <nav
-              aria-label="Menu mobile Formation Scratch"
-              className="md:hidden border-t border-blue-50 px-3 py-1.5 flex items-center justify-center gap-3"
+              aria-label="Menu mobile Formation Scratch et Robotique"
+              className="md:hidden border-t border-blue-50 px-2.5 py-1.5 flex items-center justify-center flex-wrap gap-2"
             >
               <button
                 type="button"
                 onClick={scrollToTop}
                 aria-current="page"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-extrabold text-[#1665E8] bg-blue-50/70 whitespace-nowrap"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-extrabold text-[#1665E8] bg-blue-50/70 whitespace-nowrap"
               >
                 <Home className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>{t.navAccueil}</span>
               </button>
-              <FormationScratchDropdown
-                variant="portal"
-                align="end"
-                onSelectSection={onOpenFormationScratch}
-              />
+              {onOpenFormationScratch && (
+                <FormationScratchDropdown
+                  variant="portal"
+                  align="center"
+                  onSelectSection={onOpenFormationScratch}
+                />
+              )}
+              {onOpenRobotique && (
+                <button
+                  type="button"
+                  data-testid="nav-robotique-btn-mobile"
+                  onClick={onOpenRobotique}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-extrabold text-[#0D2D6B] hover:text-[#1665E8] bg-slate-50 border border-slate-200 whitespace-nowrap"
+                >
+                  <Bot className="w-3.5 h-3.5 text-[#0EA5E9] shrink-0" aria-hidden="true" />
+                  <span>{t.navRobotique}</span>
+                </button>
+              )}
             </nav>
           )}
         </header>
