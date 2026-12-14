@@ -14,9 +14,11 @@ import {
   Wrench,
   Zap,
 } from 'lucide-react';
-import type { ActiveTab, Atelier, Lesson, School, Student } from '../types';
+import type { ActiveTab, Atelier, Lesson, Result, School, ScratchProject, Student } from '../types';
 import {
+  computeStudentStatsAndBadges,
   filterLessonsForStudent,
+  formatFrenchNumber,
   getAvatarEmoji,
   getRobotixLevel,
 } from '../utils/robotixLogic';
@@ -31,7 +33,9 @@ interface HomeViewProps {
   student: Student | null;
   school: School | null;
   lessons: Lesson[];
+  results?: Result[];
   ateliers: Atelier[];
+  scratchProjects?: ScratchProject[];
   isProfMode: boolean;
   onNavigate: (tab: ActiveTab) => void;
   onOpenLessonFromHome: (lesson: Lesson) => void;
@@ -45,7 +49,9 @@ export function HomeView({
   student,
   school,
   lessons,
+  results = [],
   ateliers,
+  scratchProjects = [],
   isProfMode,
   onNavigate,
   onOpenLessonFromHome,
@@ -66,7 +72,12 @@ export function HomeView({
         ? filterLessonsForStudent(lessons, student, school?.codeEcole)
         : lessons.slice(0, 4);
 
-  const levelInfo = getRobotixLevel(student?.points ?? 0);
+  const studentSummary = student
+    ? computeStudentStatsAndBadges(student, results, ateliers, scratchProjects)
+    : null;
+  const studentPoints = studentSummary?.totalPoints ?? 0;
+  const studentBadgesCount = studentSummary?.unlockedBadges.length ?? 0;
+  const levelInfo = studentSummary?.levelInfo ?? getRobotixLevel(0);
   const schoolDisplayName = school ? school.nomEcole : stripLeadingEmoji(t.homeDefaultSchool);
   const lessonsSectionTitle = stripLeadingEmoji(
     student
@@ -101,7 +112,7 @@ export function HomeView({
                     </span>
                     <span aria-hidden="true">·</span>
                     <span className="tabular-nums">
-                      {translateRobotixLevelName(levelInfo.nom, lang)} · {student.points} pts
+                      {translateRobotixLevelName(levelInfo.nom, lang)} · {formatFrenchNumber(studentPoints)} pts
                     </span>
                   </>
                 )}
@@ -201,7 +212,7 @@ export function HomeView({
             <div>
               <p className="text-xs font-medium text-slate-500">{t.homeRobotixPoints}</p>
               <p className="font-display text-3xl font-extrabold text-blue-600 tabular-nums mt-0.5">
-                {student.points} <span className="text-base font-semibold text-slate-500">pts</span>
+                {formatFrenchNumber(studentPoints)} <span className="text-base font-semibold text-slate-500">pts</span>
               </p>
               <p className="text-xs text-slate-500 mt-1">
                 {levelInfo.nextThreshold
@@ -222,7 +233,7 @@ export function HomeView({
             <div>
               <p className="text-xs font-medium text-slate-500">{t.homeMyBadges}</p>
               <p className="font-display text-3xl font-extrabold text-amber-600 tabular-nums mt-0.5">
-                {student.badges.length}
+                {studentBadgesCount}
               </p>
               <p className="text-xs text-blue-600 font-semibold mt-1 inline-flex items-center gap-1">
                 <span>{t.homeSeeCollection}</span>

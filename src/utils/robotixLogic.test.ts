@@ -8,6 +8,7 @@ import {
   buildParentWhatsAppProfMessage,
   buildParentWhatsAppProfUrl,
   computeDashboardStats,
+  computeStudentStatsAndBadges,
   deriveProjectTitleFromSb3Filename,
   evaluateQuiz,
   filterLessonsForStudent,
@@ -20,6 +21,7 @@ import {
   formatAnneePrimaire,
   formatFirebaseAuthError,
   formatFirestoreMutationError,
+  formatFrenchNumber,
   formatNiveauOptionLabel,
   formatProfStudentNames,
   generateStudentCode,
@@ -1212,4 +1214,231 @@ test('formatProfStudentNames formats UPPERCASE French full name and optional Ara
   });
   assert.equal(frenchOnly.frenchFullName, 'DRISS NAJI');
   assert.equal(frenchOnly.arabicFullName, '');
+});
+
+test('computeStudentStatsAndBadges computes exact points (20+20+4=44), comma average (14,7/20), and real badges without inflation', () => {
+  const mohammed: Student = {
+    id: 'st-mohammed',
+    nom: 'JADRANE',
+    prenom: 'MOHAMMED',
+    classe: 'CM2',
+    groupe: 'Groupe A',
+    avatar: 'garcon',
+    points: 170, // Ancienne valeur gonflée à corriger
+    badges: [
+      'premier_pas',
+      'badge_or',
+      'score_parfait',
+      'niveau_roboticien',
+      'constructeur',
+      'etoile_semaine',
+      'niveau_super',
+    ],
+    derniereActivite: '2026-12-14',
+  };
+
+  const results: Result[] = [
+    {
+      id: 'res-1',
+      studentId: 'st-mohammed',
+      lessonId: 'l-1',
+      titre: 'Introduction de Scratch',
+      type: 'exercice',
+      score: 20,
+      date: '2026-12-14T10:00:00.000Z',
+    },
+    {
+      id: 'res-2',
+      studentId: 'st-mohammed',
+      lessonId: 'l-2',
+      titre: 'Interface Scratch',
+      type: 'evaluation',
+      score: 20,
+      date: '2026-12-14T11:00:00.000Z',
+    },
+    {
+      id: 'res-3',
+      studentId: 'st-mohammed',
+      lessonId: 'l-3',
+      titre: 'Les blocs de Scratch',
+      type: 'exercice',
+      score: 4,
+      date: '2026-12-14T12:00:00.000Z',
+    },
+  ];
+
+  const summary = computeStudentStatsAndBadges(
+    mohammed,
+    results,
+    [],
+    [],
+    '2026-12-14T13:00:00.000Z'
+  );
+
+  assert.equal(summary.totalPoints, 44);
+  assert.equal(formatFrenchNumber(summary.totalPoints), '44');
+  assert.equal(summary.averageSur20, 14.7);
+  assert.equal(summary.formattedAverage, '14,7/20');
+  assert.equal(summary.levelInfo.nom, 'Apprenti');
+  assert.deepEqual(summary.unlockedBadgeIds, ['premier_pas', 'badge_or', 'score_parfait']);
+  assert.equal(summary.unlockedBadges.length, 3);
+
+  const scratchBadge = summary.lockedBadges.find((b) => b.id === 'projet_scratch');
+  assert.ok(scratchBadge);
+  assert.equal(scratchBadge.unlocked, false);
+  assert.equal(scratchBadge.lockedReason, 'Projet non réalisé');
+});
+
+test('computeStudentStatsAndBadges revokes atelier badges immediately when atelier is deleted', () => {
+  const student: Student = {
+    id: 'st-1',
+    nom: 'EL ALAMI',
+    prenom: 'YOUSSEF',
+    classe: 'CE2',
+    groupe: 'Groupe A',
+    avatar: 'garcon',
+    points: 0,
+    badges: [],
+    derniereActivite: '2026-12-14',
+  };
+
+  const featuredAtelier: Atelier = {
+    id: 'at-1',
+    photo_URL: 'data:image/png;base64,abc',
+    titre: 'Robot suiveur',
+    description: 'Projet',
+    nom: 'EL ALAMI',
+    prenom: 'YOUSSEF',
+    classe: 'CE2',
+    groupe: 'Groupe A',
+    studentId: 'st-1',
+    statut: 'publie',
+    likes: 3,
+    projetSemaine: true,
+    createdAt: '2026-12-14T09:00:00.000Z',
+  };
+
+  const withAtelier = computeStudentStatsAndBadges(student, [], [featuredAtelier], []);
+  assert.ok(withAtelier.unlockedBadgeIds.includes('constructeur'));
+  assert.ok(withAtelier.unlockedBadgeIds.includes('etoile_semaine'));
+
+  // Suppression de l'atelier -> retrait automatique immédiat des 2 badges
+  const afterDelete = computeStudentStatsAndBadges(student, [], [], []);
+  assert.equal(afterDelete.unlockedBadgeIds.includes('constructeur'), false);
+  assert.equal(afterDelete.unlockedBadgeIds.includes('etoile_semaine'), false);
+});
+
+test('computeStudentStatsAndBadges enforces Projet Scratch badge lock states strictly', () => {
+  const student: Student = {
+    id: 'st-scratch',
+    nom: 'BENNANI',
+    prenom: 'SALMA',
+    classe: 'CM1',
+    groupe: 'Groupe B',
+    avatar: 'fille',
+    points: 0,
+    badges: [],
+    derniereActivite: '2026-12-14',
+  };
+
+  // 1. Aucun projet
+  const none = computeStudentStatsAndBadges(student, [], [], []);
+  const noneBadge = none.badgeStatuses.find((b) => b.id === 'projet_scratch')!;
+  assert.equal(noneBadge.unlocked, false);
+  assert.equal(noneBadge.lockedReason, 'Projet non réalisé');
+
+  // 2. Projet soumis, en attente
+  const pendingProj: ScratchProject = {
+    id: 'sp-1',
+    eleveId: 'st-scratch',
+    elevePrenom: 'SALMA',
+    classe: 'CM1',
+    codeEcole: 'ECOLE',
+    titre: 'Mon jeu',
+    dateCreation: '2026-12-14T10:00:00.000Z',
+    statutEvaluation: '',
+  };
+  const pending = computeStudentStatsAndBadges(student, [], [], [pendingProj]);
+  const pendingBadge = pending.badgeStatuses.find((b) => b.id === 'projet_scratch')!;
+  assert.equal(pendingBadge.unlocked, false);
+  assert.equal(pendingBadge.lockedReason, 'En attente de validation du professeur');
+
+  // 3. Validé 'bravo' -> débloqué avec date
+  const approvedProj: ScratchProject = { ...pendingProj, statutEvaluation: 'bravo' };
+  const approved = computeStudentStatsAndBadges(student, [], [], [approvedProj]);
+  const approvedBadge = approved.badgeStatuses.find((b) => b.id === 'projet_scratch')!;
+  assert.equal(approvedBadge.unlocked, true);
+  assert.equal(approvedBadge.unlockedAt, '2026-12-14T10:00:00.000Z');
+
+  // 4. Refusé 'a_refaire' -> verrouillé
+  const refusedProj: ScratchProject = { ...pendingProj, statutEvaluation: 'a_refaire' };
+  const refused = computeStudentStatsAndBadges(student, [], [], [refusedProj]);
+  const refusedBadge = refused.badgeStatuses.find((b) => b.id === 'projet_scratch')!;
+  assert.equal(refusedBadge.unlocked, false);
+  assert.match(refusedBadge.lockedReason, /refusé/i);
+});
+
+test('computeStudentStatsAndBadges recalculates totals, medals, and rank thresholds on grade edit/delete and evaluateQuiz uses exact score', () => {
+  const student: Student = {
+    id: 'st-calc',
+    nom: 'NAJI',
+    prenom: 'DRISS',
+    classe: 'CP',
+    groupe: 'Groupe A',
+    avatar: 'garcon',
+    points: 0,
+    badges: [],
+    derniereActivite: '2026-12-14',
+  };
+
+  const initialResults: Result[] = [
+    { id: 'r1', studentId: 'st-calc', lessonId: 'l1', score: 20, type: 'exercice', date: '2026-12-14' },
+    { id: 'r2', studentId: 'st-calc', lessonId: 'l2', score: 20, type: 'evaluation', date: '2026-12-14' },
+    { id: 'r3', studentId: 'st-calc', lessonId: 'l3', score: 4, type: 'exercice', date: '2026-12-14' },
+  ];
+
+  // Édition de la note 4 -> 12 : total = 52 (> 50 => Rang Roboticien débloqué + Médaille d'Argent)
+  const edited = initialResults.map((r) => (r.id === 'r3' ? { ...r, score: 12 } : r));
+  const afterEdit = computeStudentStatsAndBadges(student, edited, [], []);
+  assert.equal(afterEdit.totalPoints, 52);
+  assert.equal(afterEdit.formattedAverage, '17,3/20');
+  assert.equal(afterEdit.levelInfo.nom, 'Roboticien');
+  assert.ok(afterEdit.unlockedBadgeIds.includes('badge_argent'));
+  assert.ok(afterEdit.unlockedBadgeIds.includes('niveau_roboticien'));
+
+  // Suppression des deux 20 -> reste 12 => score_parfait et niveau_roboticien retirés
+  const afterDelete = computeStudentStatsAndBadges(student, [edited[2]], [], []);
+  assert.equal(afterDelete.totalPoints, 12);
+  assert.equal(afterDelete.formattedAverage, '12/20');
+  assert.equal(afterDelete.levelInfo.nom, 'Apprenti');
+  assert.equal(afterDelete.unlockedBadgeIds.includes('score_parfait'), false);
+  assert.equal(afterDelete.unlockedBadgeIds.includes('niveau_roboticien'), false);
+
+  // Seuils de rang exacts (> 50, > 150, > 300)
+  const rank50 = mergeStudentBadges([], [], 50);
+  assert.equal(rank50.includes('niveau_roboticien'), false);
+  const rank51 = mergeStudentBadges([], [], 51);
+  assert.equal(rank51.includes('niveau_roboticien'), true);
+  assert.equal(rank51.includes('niveau_super'), false);
+  const rank151 = mergeStudentBadges([], [], 151);
+  assert.equal(rank151.includes('niveau_super'), true);
+  const rank301 = mergeStudentBadges([], [], 301);
+  assert.equal(rank301.includes('niveau_maitre'), true);
+
+  // evaluateQuiz n'ajoute pas de points artificiels
+  const q: ExerciseQuestion[] = [
+    {
+      id: 'q1',
+      question: 'Test',
+      type: 'QCM',
+      choix: ['A', 'B'],
+      bonneReponse: 'A',
+      explication: 'A',
+      points: 20,
+    },
+  ];
+  const quizOk = evaluateQuiz(q, { q1: 'A' });
+  assert.equal(quizOk.earnedXp, 20);
+  const quizZero = evaluateQuiz(q, { q1: 'B' });
+  assert.equal(quizZero.earnedXp, 0);
 });

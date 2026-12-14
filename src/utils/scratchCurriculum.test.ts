@@ -12,7 +12,7 @@ import {
   saveScratchCourseProgress,
   toggleModuleCompleted,
 } from './scratchCourseProgress';
-import { buildScratchCorrectionPdfDoc } from './scratchPdf';
+import { buildScratchCorrectionPdfDoc, buildScratchModulePdfDoc } from './scratchPdf';
 
 test('Course curriculum contains all 10 required modules with complete pedagogical fields', () => {
   assert.equal(SCRATCH_COURSE_MODULES.length, 10);
@@ -125,4 +125,40 @@ test('buildScratchCorrectionPdfDoc generates valid A4 PDF with official header, 
   assert.ok(textDump.includes('Formation Scratch'));
   assert.ok(textDump.includes('MAHFOUD Mustapha'));
   assert.ok(textDump.includes(`Page 1 / ${totalPages}`));
+});
+
+test('buildScratchModulePdfDoc generates valid A4 PDF for course modules with school header, module title, and Prof MAHFOUD Mustapha', () => {
+  const mod1 = SCRATCH_COURSE_MODULES[0];
+  const doc = buildScratchModulePdfDoc(mod1, {
+    schoolName: 'École Jall Al Amal - ROBOTIX',
+    logo: null,
+    exampleScriptImage: null,
+    correctionScriptImage: null,
+  });
+
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  assert.ok(Math.abs(pageWidth - 210) < 1);
+  assert.ok(Math.abs(pageHeight - 297) < 1);
+
+  const totalPages = doc.getNumberOfPages();
+  assert.ok(totalPages >= 1);
+
+  const rawPdf = doc.output('arraybuffer');
+  assert.ok(rawPdf.byteLength > 2000);
+
+  const textDump = new TextDecoder('latin1').decode(rawPdf);
+  assert.ok(textDump.includes('Formation Scratch - Informatique - Cours'));
+  assert.ok(textDump.includes('Prof : MAHFOUD Mustapha'));
+  assert.ok(textDump.includes('Module 1'));
+  assert.ok(textDump.includes('Objectifs'));
+  assert.ok(textDump.includes(`Page 1 / ${totalPages}`));
+
+  const mod10 = SCRATCH_COURSE_MODULES[9];
+  const doc10 = buildScratchModulePdfDoc(mod10, {
+    schoolName: 'École Jall Al Amal - ROBOTIX',
+  });
+  const textDump10 = new TextDecoder('latin1').decode(doc10.output('arraybuffer'));
+  assert.ok(textDump10.includes('Module 10'));
+  assert.ok(textDump10.includes('Prof : MAHFOUD Mustapha'));
 });

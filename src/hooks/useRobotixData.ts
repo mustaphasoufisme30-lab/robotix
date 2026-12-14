@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import {
   addDoc,
   collection,
@@ -37,9 +37,9 @@ import type {
   TargetGroupe,
 } from '../types';
 import {
+  computeStudentStatsAndBadges,
   formatFirestoreMutationError,
   generateStudentCode,
-  mergeStudentBadges,
   normalizeTargetGroup,
 } from '../utils/robotixLogic';
 
@@ -74,9 +74,23 @@ export function useRobotixData() {
     schools: false,
     students: false,
     requests: false,
+    results: false,
+    ateliers: false,
+    scratchProjects: false,
   });
   const [firestoreWarning, setFirestoreWarning] = useState<string | null>(null);
   const [mutationError, setMutationError] = useState<string | null>(null);
+
+  const studentsRef = useRef<Student[]>([]);
+  const resultsRef = useRef<Result[]>([]);
+  const ateliersRef = useRef<Atelier[]>([]);
+  const scratchProjectsRef = useRef<ScratchProject[]>([]);
+  const syncedSignatureRef = useRef<Map<string, string>>(new Map());
+
+  studentsRef.current = students;
+  resultsRef.current = results;
+  ateliersRef.current = ateliers;
+  scratchProjectsRef.current = scratchProjects;
 
   const clearMutationError = useCallback(() => {
     setMutationError(null);
@@ -181,10 +195,20 @@ export function useRobotixData() {
             avatar: (data.avatar === 'fille' ? 'fille' : 'garcon') as AvatarKey,
             points: Number(data.points ?? 0),
             badges: Array.isArray(data.badges) ? data.badges.map(String) : [],
+            badgeDates:
+              data.badgeDates && typeof data.badgeDates === 'object'
+                ? Object.fromEntries(
+                    Object.entries(data.badgeDates as Record<string, unknown>).map(([k, v]) => [
+                      k,
+                      String(v ?? ''),
+                    ])
+                  )
+                : undefined,
             derniereActivite: String(data.derniereActivite ?? ''),
           };
         });
         list.sort((a, b) => b.points - a.points);
+        studentsRef.current = list;
         setStudents(list);
         setLoadedFlags((prev) => ({ ...prev, students: true }));
       },
@@ -284,6 +308,7 @@ export function useRobotixData() {
             id: d.id,
             studentId: String(data.studentId ?? ''),
             lessonId: String(data.lessonId ?? ''),
+            titre: typeof data.titre === 'string' && data.titre.trim() ? data.titre.trim() : undefined,
             codeEcole: typeof data.codeEcole === 'string' ? data.codeEcole : undefined,
             classe: (data.classe as NiveauClasse | undefined) ?? undefined,
             groupe: (data.groupe as GroupeClasse | undefined) ?? undefined,
@@ -298,7 +323,9 @@ export function useRobotixData() {
           };
         });
         list.sort((a, b) => b.date.localeCompare(a.date));
+        resultsRef.current = list;
         setResults(list);
+        setLoadedFlags((prev) => ({ ...prev, results: true }));
       },
       handleSnapError('results')
     );
@@ -333,7 +360,9 @@ export function useRobotixData() {
           if (a.projetSemaine !== b.projetSemaine) return a.projetSemaine ? -1 : 1;
           return (b.createdAt ?? '').localeCompare(a.createdAt ?? '');
         });
+        ateliersRef.current = list;
         setAteliers(list);
+        setLoadedFlags((prev) => ({ ...prev, ateliers: true }));
       },
       handleSnapError('ateliers')
     );
@@ -399,7 +428,9 @@ export function useRobotixData() {
           };
         });
         list.sort((a, b) => (b.dateCreation ?? '').localeCompare(a.dateCreation ?? ''));
+        scratchProjectsRef.current = list;
         setScratchProjects(list);
+        setLoadedFlags((prev) => ({ ...prev, scratchProjects: true }));
       },
       handleSnapError('projets_scratch')
     );
@@ -418,6 +449,99 @@ export function useRobotixData() {
       unsubScratchProjects();
     };
   }, []);
+
+  // --- SYNCHRONISATION AUTOMATIQUE POINTS & BADGES ÉLÈVES ---
+
+  const syncStudentDocFromState = useCallback(
+    async (
+      studentId: string,
+      override?: {
+        results?: Result[];
+        ateliers?: Atelier[];
+        scratchProjects?: ScratchProject[];
+        derniereActivite?: string;
+      }
+    ) => {
+      const student = studentsRef.current.find((s) => s.id === studentId);
+      if (!student) return;
+      const nextResults = override?.results ?? resultsRef.current;
+      const nextAteliers = override?.ateliers ?? ateliersRef.current;
+      const nextScratch = override?.scratchProjects ?? scratchProjectsRef.current;
+      const summary = computeStudentStatsAndBadges(
+        student,
+        nextResults,
+        nextAteliers,
+        nextScratch
+      );
+      const payload: Record<string, unknown> = {
+        points: summary.totalPoints,
+        badges: summary.unlockedBadgeIds,
+        badgeDates: summary.badgeDates,
+      };
+      if (override?.derniereActivite) {
+        payload.derniereActivite = override.derniereActivite;
+      }
+      const sig = JSON.stringify({
+        p: summary.totalPoints,
+        b: summary.unlockedBadgeIds,
+      });
+      syncedSignatureRef.current.set(student.id, sig);
+      await updateDoc(doc(db, 'students', student.id), payload);
+    },
+    []
+  );
+
+  // Réconcilie les anciens profils désynchronisés dès qu'un Professeur authentifié charge les données
+  useEffect(() => {
+    if (
+      !auth.currentUser ||
+      !loadedFlags.students ||
+      !loadedFlags.results ||
+      !loadedFlags.ateliers ||
+      !loadedFlags.scratchProjects
+    ) {
+      return;
+    }
+
+    for (const student of students) {
+      const summary = computeStudentStatsAndBadges(
+        student,
+        results,
+        ateliers,
+        scratchProjects
+      );
+      const storedBadges = [...(student.badges ?? [])].sort().join(',');
+      const realBadges = [...summary.unlockedBadgeIds].sort().join(',');
+      const pointsMismatch =
+        Math.abs((Number(student.points) || 0) - summary.totalPoints) > 0.05;
+      const badgesMismatch = storedBadges !== realBadges;
+      if (!pointsMismatch && !badgesMismatch) continue;
+
+      const sig = JSON.stringify({
+        p: summary.totalPoints,
+        b: summary.unlockedBadgeIds,
+      });
+      if (syncedSignatureRef.current.get(student.id) === sig) continue;
+      syncedSignatureRef.current.set(student.id, sig);
+
+      updateDoc(doc(db, 'students', student.id), {
+        points: summary.totalPoints,
+        badges: summary.unlockedBadgeIds,
+        badgeDates: summary.badgeDates,
+      }).catch(() => {
+        syncedSignatureRef.current.delete(student.id);
+      });
+    }
+  }, [
+    students,
+    results,
+    ateliers,
+    scratchProjects,
+    loadedFlags.students,
+    loadedFlags.results,
+    loadedFlags.ateliers,
+    loadedFlags.scratchProjects,
+  ]);
 
   // --- MUTATIONS ---
 
@@ -767,31 +891,40 @@ export function useRobotixData() {
       answers?: Record<string, string>;
     }) => {
       const now = new Date().toISOString();
+      const safeScore = Math.max(0, Math.min(20, Math.round(params.scoreSur20 * 10) / 10));
       setMutationError(null);
       try {
-        await addDoc(collection(db, 'results'), {
+        const docRef = await addDoc(collection(db, 'results'), {
           studentId: params.student.id,
           lessonId: params.lessonId,
           codeEcole: params.student.codeEcole ?? '',
           classe: params.student.classe,
           groupe: params.student.groupe,
           type: params.type,
-          score: params.scoreSur20,
+          score: safeScore,
           date: now,
           badgeGagne: params.medalLabel ?? '',
           answers: params.answers ?? {},
         });
 
-        const newTotalPoints = (params.student.points ?? 0) + params.earnedXp;
-        const mergedBadges = mergeStudentBadges(
-          params.student.badges ?? [],
-          params.unlockedBadgeIds,
-          newTotalPoints
-        );
-
-        await updateDoc(doc(db, 'students', params.student.id), {
-          points: newTotalPoints,
-          badges: mergedBadges,
+        const nextResults: Result[] = [
+          {
+            id: docRef.id,
+            studentId: params.student.id,
+            lessonId: params.lessonId,
+            codeEcole: params.student.codeEcole ?? '',
+            classe: params.student.classe,
+            groupe: params.student.groupe,
+            type: params.type,
+            score: safeScore,
+            date: now,
+            badgeGagne: params.medalLabel ?? '',
+            answers: params.answers ?? {},
+          },
+          ...resultsRef.current,
+        ];
+        await syncStudentDocFromState(params.student.id, {
+          results: nextResults,
           derniereActivite: now,
         });
       } catch (error) {
@@ -800,20 +933,124 @@ export function useRobotixData() {
         throw error;
       }
     },
-    []
+    [syncStudentDocFromState]
   );
 
-  const deleteResult = useCallback(async (resultId: string) => {
-    setMutationError(null);
-    try {
-      requireProfUserForWrite('suppression résultat');
-      await deleteDoc(doc(db, 'results', resultId));
-    } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, `results/${resultId}`);
-      setMutationError(formatFirestoreMutationError(error, 'suppression résultat'));
-      throw error;
-    }
-  }, []);
+  const addManualResult = useCallback(
+    async (params: {
+      student: Student;
+      lessonId?: string;
+      titre: string;
+      type: 'exercice' | 'evaluation';
+      score: number;
+    }) => {
+      const now = new Date().toISOString();
+      const safeScore = Math.max(0, Math.min(20, Math.round((Number(params.score) || 0) * 10) / 10));
+      const cleanTitle = params.titre.trim() || 'Activité ROBOTIX';
+      setMutationError(null);
+      try {
+        requireProfUserForWrite('ajout note');
+        const docRef = await addDoc(collection(db, 'results'), {
+          studentId: params.student.id,
+          lessonId: params.lessonId ?? '',
+          titre: cleanTitle,
+          codeEcole: params.student.codeEcole ?? '',
+          classe: params.student.classe,
+          groupe: params.student.groupe,
+          type: params.type,
+          score: safeScore,
+          date: now,
+        });
+
+        const nextResults: Result[] = [
+          {
+            id: docRef.id,
+            studentId: params.student.id,
+            lessonId: params.lessonId ?? '',
+            titre: cleanTitle,
+            codeEcole: params.student.codeEcole ?? '',
+            classe: params.student.classe,
+            groupe: params.student.groupe,
+            type: params.type,
+            score: safeScore,
+            date: now,
+          },
+          ...resultsRef.current,
+        ];
+        await syncStudentDocFromState(params.student.id, {
+          results: nextResults,
+          derniereActivite: now,
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.CREATE, 'results');
+        setMutationError(formatFirestoreMutationError(error, 'ajout note'));
+        throw error;
+      }
+    },
+    [syncStudentDocFromState]
+  );
+
+  const updateResultScore = useCallback(
+    async (params: {
+      resultId: string;
+      score: number;
+      titre?: string;
+      type?: 'exercice' | 'evaluation';
+    }) => {
+      const safeScore = Math.max(0, Math.min(20, Math.round((Number(params.score) || 0) * 10) / 10));
+      const target = resultsRef.current.find((r) => r.id === params.resultId);
+      setMutationError(null);
+      try {
+        requireProfUserForWrite('modification note');
+        const patch: Record<string, unknown> = { score: safeScore };
+        if (params.titre !== undefined) {
+          patch.titre = params.titre.trim();
+        }
+        if (params.type !== undefined) {
+          patch.type = params.type;
+        }
+        await updateDoc(doc(db, 'results', params.resultId), patch);
+        if (target?.studentId) {
+          const nextResults = resultsRef.current.map((r) =>
+            r.id === params.resultId
+              ? {
+                  ...r,
+                  score: safeScore,
+                  titre: params.titre !== undefined ? params.titre.trim() : r.titre,
+                  type: params.type ?? r.type,
+                }
+              : r
+          );
+          await syncStudentDocFromState(target.studentId, { results: nextResults });
+        }
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, `results/${params.resultId}`);
+        setMutationError(formatFirestoreMutationError(error, 'modification note'));
+        throw error;
+      }
+    },
+    [syncStudentDocFromState]
+  );
+
+  const deleteResult = useCallback(
+    async (resultId: string) => {
+      const target = resultsRef.current.find((r) => r.id === resultId);
+      setMutationError(null);
+      try {
+        requireProfUserForWrite('suppression résultat');
+        await deleteDoc(doc(db, 'results', resultId));
+        if (target?.studentId) {
+          const nextResults = resultsRef.current.filter((r) => r.id !== resultId);
+          await syncStudentDocFromState(target.studentId, { results: nextResults });
+        }
+      } catch (error) {
+        handleFirestoreError(error, OperationType.DELETE, `results/${resultId}`);
+        setMutationError(formatFirestoreMutationError(error, 'suppression résultat'));
+        throw error;
+      }
+    },
+    [syncStudentDocFromState]
+  );
 
   const createAtelier = useCallback(
     async (payload: {
@@ -855,41 +1092,46 @@ export function useRobotixData() {
   );
 
   const publishAtelier = useCallback(
-    async (atelier: Atelier, studentList: Student[]) => {
+    async (atelier: Atelier, _studentList: Student[]) => {
       setMutationError(null);
       try {
         requireProfUserForWrite('publication atelier');
         await updateDoc(doc(db, 'ateliers', atelier.id), { statut: 'publie' });
-        const owner = studentList.find((s) => s.id === atelier.studentId);
-        if (owner) {
-          const nextPts = (owner.points ?? 0) + 15;
-          const nextBadges = mergeStudentBadges(owner.badges ?? [], ['constructeur'], nextPts);
-          await updateDoc(doc(db, 'students', owner.id), {
-            points: nextPts,
-            badges: nextBadges,
-            derniereActivite: new Date().toISOString(),
-          });
-        }
+        const nextAteliers = ateliersRef.current.map((a) =>
+          a.id === atelier.id ? { ...a, statut: 'publie' as const } : a
+        );
+        await syncStudentDocFromState(atelier.studentId, {
+          ateliers: nextAteliers,
+          derniereActivite: new Date().toISOString(),
+        });
       } catch (error) {
         handleFirestoreError(error, OperationType.UPDATE, `ateliers/${atelier.id}`);
         setMutationError(formatFirestoreMutationError(error, 'publication atelier'));
         throw error;
       }
     },
-    []
+    [syncStudentDocFromState]
   );
 
-  const deleteAtelier = useCallback(async (atelierId: string) => {
-    setMutationError(null);
-    try {
-      requireProfUserForWrite('suppression atelier');
-      await deleteDoc(doc(db, 'ateliers', atelierId));
-    } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, `ateliers/${atelierId}`);
-      setMutationError(formatFirestoreMutationError(error, 'suppression atelier'));
-      throw error;
-    }
-  }, []);
+  const deleteAtelier = useCallback(
+    async (atelierId: string) => {
+      const target = ateliersRef.current.find((a) => a.id === atelierId);
+      setMutationError(null);
+      try {
+        requireProfUserForWrite('suppression atelier');
+        await deleteDoc(doc(db, 'ateliers', atelierId));
+        if (target?.studentId) {
+          const nextAteliers = ateliersRef.current.filter((a) => a.id !== atelierId);
+          await syncStudentDocFromState(target.studentId, { ateliers: nextAteliers });
+        }
+      } catch (error) {
+        handleFirestoreError(error, OperationType.DELETE, `ateliers/${atelierId}`);
+        setMutationError(formatFirestoreMutationError(error, 'suppression atelier'));
+        throw error;
+      }
+    },
+    [syncStudentDocFromState]
+  );
 
   const toggleAtelierLike = useCallback(async (atelier: Atelier, actorId: string) => {
     setMutationError(null);
@@ -912,7 +1154,7 @@ export function useRobotixData() {
   }, []);
 
   const toggleProjetSemaine = useCallback(
-    async (atelier: Atelier, studentList: Student[]) => {
+    async (atelier: Atelier, _studentList: Student[]) => {
       setMutationError(null);
       try {
         requireProfUserForWrite('projet de la semaine');
@@ -920,29 +1162,20 @@ export function useRobotixData() {
         await updateDoc(doc(db, 'ateliers', atelier.id), {
           projetSemaine: nextValue,
         });
-        if (nextValue) {
-          const owner = studentList.find((s) => s.id === atelier.studentId);
-          if (owner) {
-            const nextPts = (owner.points ?? 0) + 25;
-            const nextBadges = mergeStudentBadges(
-              owner.badges ?? [],
-              ['etoile_semaine'],
-              nextPts
-            );
-            await updateDoc(doc(db, 'students', owner.id), {
-              points: nextPts,
-              badges: nextBadges,
-              derniereActivite: new Date().toISOString(),
-            });
-          }
-        }
+        const nextAteliers = ateliersRef.current.map((a) =>
+          a.id === atelier.id ? { ...a, projetSemaine: nextValue } : a
+        );
+        await syncStudentDocFromState(atelier.studentId, {
+          ateliers: nextAteliers,
+          derniereActivite: nextValue ? new Date().toISOString() : undefined,
+        });
       } catch (error) {
         handleFirestoreError(error, OperationType.UPDATE, `ateliers/${atelier.id}`);
         setMutationError(formatFirestoreMutationError(error, 'projet de la semaine'));
         throw error;
       }
     },
-    []
+    [syncStudentDocFromState]
   );
 
   const createScratchExercise = useCallback(
@@ -1038,6 +1271,7 @@ export function useRobotixData() {
         commentaireProf: string;
       }
     ) => {
+      const target = scratchProjectsRef.current.find((p) => p.id === projectId);
       setMutationError(null);
       try {
         requireProfUserForWrite('correction projet Scratch');
@@ -1046,26 +1280,51 @@ export function useRobotixData() {
           statutEvaluation: review.statutEvaluation,
           commentaireProf: review.commentaireProf.trim(),
         });
+        if (target?.eleveId) {
+          const nextScratch = scratchProjectsRef.current.map((p) =>
+            p.id === projectId
+              ? {
+                  ...p,
+                  note: review.note.trim(),
+                  statutEvaluation: review.statutEvaluation,
+                  commentaireProf: review.commentaireProf.trim(),
+                }
+              : p
+          );
+          await syncStudentDocFromState(target.eleveId, {
+            scratchProjects: nextScratch,
+            derniereActivite:
+              review.statutEvaluation === 'bravo' ? new Date().toISOString() : undefined,
+          });
+        }
       } catch (error) {
         handleFirestoreError(error, OperationType.UPDATE, `projets_scratch/${projectId}`);
         setMutationError(formatFirestoreMutationError(error, 'correction projet Scratch'));
         throw error;
       }
     },
-    []
+    [syncStudentDocFromState]
   );
 
-  const deleteScratchProject = useCallback(async (projectId: string) => {
-    setMutationError(null);
-    try {
-      requireProfUserForWrite('suppression projet Scratch');
-      await deleteDoc(doc(db, 'projets_scratch', projectId));
-    } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, `projets_scratch/${projectId}`);
-      setMutationError(formatFirestoreMutationError(error, 'suppression projet Scratch'));
-      throw error;
-    }
-  }, []);
+  const deleteScratchProject = useCallback(
+    async (projectId: string) => {
+      const target = scratchProjectsRef.current.find((p) => p.id === projectId);
+      setMutationError(null);
+      try {
+        requireProfUserForWrite('suppression projet Scratch');
+        await deleteDoc(doc(db, 'projets_scratch', projectId));
+        if (target?.eleveId) {
+          const nextScratch = scratchProjectsRef.current.filter((p) => p.id !== projectId);
+          await syncStudentDocFromState(target.eleveId, { scratchProjects: nextScratch });
+        }
+      } catch (error) {
+        handleFirestoreError(error, OperationType.DELETE, `projets_scratch/${projectId}`);
+        setMutationError(formatFirestoreMutationError(error, 'suppression projet Scratch'));
+        throw error;
+      }
+    },
+    [syncStudentDocFromState]
+  );
 
   const loading = !(loadedFlags.schools && loadedFlags.students && loadedFlags.requests);
 
@@ -1098,6 +1357,8 @@ export function useRobotixData() {
     saveExerciseDoc,
     deleteExerciseDoc,
     recordQuizResult,
+    addManualResult,
+    updateResultScore,
     deleteResult,
     createAtelier,
     publishAtelier,

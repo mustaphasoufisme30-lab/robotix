@@ -828,3 +828,283 @@ export async function downloadScratchCorrectionPdf(
 
   return doc;
 }
+
+// ---------- Générateur principal A4 PDF de module de cours Scratch ----------
+
+export function buildScratchModulePdfDoc(
+  module: import('../data/scratchCurriculum').ScratchCourseModule,
+  options?: {
+    schoolName?: string;
+    logo?: PdfLogoAsset | null;
+    exampleScriptImage?: CanvasScriptImage | null;
+    correctionScriptImage?: CanvasScriptImage | null;
+  }
+): jsPDF {
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const margin = 16;
+  const contentWidth = pageWidth - margin * 2;
+  const bottomLimitY = pageHeight - 20;
+
+  let y = 11;
+
+  // 1. En-tête officiel : Image École (/logo-ecole.png)
+  const logo = options?.logo ?? null;
+  if (logo && logo.dataUrl) {
+    const { widthMm, heightMm } = computePdfLogoDimensionsMm(
+      logo.naturalWidth,
+      logo.naturalHeight,
+      110
+    );
+    if (widthMm > 0 && heightMm > 0) {
+      const logoX = (pageWidth - widthMm) / 2;
+      try {
+        doc.addImage(
+          logo.dataUrl,
+          logo.format ?? 'PNG',
+          logoX,
+          y,
+          widthMm,
+          heightMm,
+          undefined,
+          'FAST'
+        );
+        y += heightMm + 3;
+      } catch {
+        // Ignore broken logo gracefully
+      }
+    }
+  }
+
+  // 2. Bandeau officiel : Titre du module + Prof : MAHFOUD Mustapha
+  const moduleHeaderTitle = cleanScratchPdfText(`Module ${module.number} : ${module.title}`);
+  doc.setFillColor(13, 45, 107);
+  doc.roundedRect(margin, y, contentWidth, 26, 3, 3, 'F');
+
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(13);
+  doc.text(cleanScratchPdfText(`${SCRATCH_PDF_TITLE} - Cours`), margin + 5, y + 8.5);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.5);
+  doc.setTextColor(255, 216, 54);
+  doc.text(SCRATCH_PDF_TEACHER, pageWidth - margin - 5, y + 8.5, { align: 'right' });
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.5);
+  doc.setTextColor(219, 234, 254);
+  const schoolLine = cleanScratchPdfText(options?.schoolName || 'École Jall Al Amal - ROBOTIX');
+  doc.text(`${schoolLine}  |  ${moduleHeaderTitle}`, margin + 5, y + 18.5);
+
+  y += 33;
+
+  // Titre du module & sous-titre
+  doc.setTextColor(22, 101, 232);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(15.5);
+  const titleLines = doc.splitTextToSize(moduleHeaderTitle, contentWidth) as string[];
+  doc.text(titleLines, margin, y);
+  y += titleLines.length * 6.5 + 1.5;
+
+  doc.setTextColor(71, 85, 105);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(10);
+  const subtitleText = cleanScratchPdfText(`${module.subtitle} (${module.durationLabel})`);
+  const subLines = doc.splitTextToSize(subtitleText, contentWidth) as string[];
+  doc.text(subLines, margin, y);
+  y += subLines.length * 4.8 + 4;
+
+  const ensureSpace = (neededMm: number) => {
+    if (y + neededMm > bottomLimitY) {
+      doc.addPage();
+      y = 18;
+    }
+  };
+
+  const drawSectionHeading = (label: string, rgb: [number, number, number] = [13, 45, 107]) => {
+    ensureSpace(14);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    doc.setTextColor(...rgb);
+    doc.text(cleanScratchPdfText(label), margin, y);
+    y += 1.5;
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.35);
+    doc.line(margin, y, pageWidth - margin, y);
+    y += 5;
+  };
+
+  const drawParagraph = (text: string) => {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(10);
+    doc.setTextColor(30, 41, 59);
+    const lines = doc.splitTextToSize(cleanScratchPdfText(text), contentWidth) as string[];
+    lines.forEach((line) => {
+      ensureSpace(6);
+      doc.text(line, margin, y);
+      y += 4.8;
+    });
+    y += 2;
+  };
+
+  const drawScriptVisual = (
+    scriptImage: CanvasScriptImage | null | undefined,
+    scripts: ScratchBlockNode[][]
+  ) => {
+    if (scriptImage && scriptImage.dataUrl && scriptImage.widthPx > 0 && scriptImage.heightPx > 0) {
+      const pxToMm = 25.4 / 96;
+      let drawW = Math.min(contentWidth, scriptImage.widthPx * pxToMm * 0.85);
+      let drawH = drawW * (scriptImage.heightPx / scriptImage.widthPx);
+      const maxPageH = bottomLimitY - 22;
+      if (drawH > maxPageH) {
+        const ratio = maxPageH / drawH;
+        drawH = maxPageH;
+        drawW = drawW * ratio;
+      }
+      ensureSpace(drawH + 4);
+      const imgX = (pageWidth - drawW) / 2;
+      doc.addImage(scriptImage.dataUrl, 'PNG', imgX, y, drawW, drawH, undefined, 'FAST');
+      y += drawH + 5;
+    } else {
+      y = drawVectorBlocksFallback(doc, scripts, margin, y, contentWidth);
+      y += 4;
+    }
+  };
+
+  // 1. Objectifs pédagogiques
+  drawSectionHeading('1. Objectifs pédagogiques', [22, 101, 232]);
+  module.objectives.forEach((obj) => {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(10);
+    doc.setTextColor(30, 41, 59);
+    const lines = doc.splitTextToSize(cleanScratchPdfText(`- ${obj}`), contentWidth - 3) as string[];
+    ensureSpace(lines.length * 4.8 + 2);
+    doc.text(lines, margin + 2, y);
+    y += lines.length * 4.8 + 1;
+  });
+  y += 3;
+
+  // 2. Notions essentielles du chapitre
+  drawSectionHeading('2. Notions essentielles du chapitre');
+  module.topics.forEach((topic, idx) => {
+    ensureSpace(14);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.setTextColor(13, 45, 107);
+    doc.text(cleanScratchPdfText(`${idx + 1}. ${topic.title}`), margin, y);
+    y += 4.8;
+    drawParagraph(topic.explanation);
+  });
+
+  // 3. Exemple de script Scratch
+  drawSectionHeading(`3. Exemple de script : ${module.exampleTitle}`, [217, 119, 6]);
+  drawParagraph(module.exampleCaption);
+  drawScriptVisual(options?.exampleScriptImage ?? null, module.exampleScripts);
+
+  // 4. Étapes de réalisation
+  drawSectionHeading('4. Étapes de réalisation');
+  module.steps.forEach((step, idx) => {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(10);
+    doc.setTextColor(30, 41, 59);
+    const lines = doc.splitTextToSize(
+      cleanScratchPdfText(`${idx + 1}. ${step}`),
+      contentWidth - 3
+    ) as string[];
+    ensureSpace(lines.length * 4.8 + 2);
+    doc.text(lines, margin + 2, y);
+    y += lines.length * 4.8 + 1.5;
+  });
+  y += 3;
+
+  // 5. Exercice d'application
+  drawSectionHeading(
+    `5. Exercice d'application : ${module.applicationExercise.title}`,
+    [234, 88, 12]
+  );
+  const promptLines = doc.splitTextToSize(
+    cleanScratchPdfText(module.applicationExercise.prompt),
+    contentWidth - 10
+  ) as string[];
+  const boxH = promptLines.length * 5 + 8;
+  ensureSpace(boxH + 4);
+  doc.setFillColor(255, 247, 237);
+  doc.setDrawColor(253, 186, 116);
+  doc.roundedRect(margin, y, contentWidth, boxH, 3, 3, 'FD');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10);
+  doc.setTextColor(154, 52, 18);
+  doc.text(promptLines, margin + 5, y + 6);
+  y += boxH + 6;
+
+  // 6. Correction expliquée étape par étape
+  drawSectionHeading('6. Correction expliquée étape par étape', [5, 150, 105]);
+  module.correction.explanationSteps.forEach((step, idx) => {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(10);
+    doc.setTextColor(30, 41, 59);
+    const lines = doc.splitTextToSize(
+      cleanScratchPdfText(`${idx + 1}. ${step}`),
+      contentWidth - 3
+    ) as string[];
+    ensureSpace(lines.length * 4.8 + 2);
+    doc.text(lines, margin + 2, y);
+    y += lines.length * 4.8 + 1.5;
+  });
+  y += 3;
+  drawScriptVisual(options?.correctionScriptImage ?? null, module.correction.scripts);
+
+  // Pied de page officiel sur TOUTES les pages
+  const totalPages = doc.getNumberOfPages();
+  for (let p = 1; p <= totalPages; p++) {
+    doc.setPage(p);
+    const lineY = pageHeight - 14;
+    const footerY = pageHeight - 9;
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.3);
+    doc.line(margin, lineY, pageWidth - margin, lineY);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(13, 45, 107);
+    doc.text(SCRATCH_PDF_TEACHER, margin, footerY);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(100, 116, 139);
+    doc.text(SCRATCH_PDF_FOOTER_NOTE, pageWidth / 2, footerY, { align: 'center' });
+
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(51, 65, 85);
+    doc.text(`Page ${p} / ${totalPages}`, pageWidth - margin, footerY, { align: 'right' });
+  }
+
+  return doc;
+}
+
+export async function downloadScratchModulePdf(
+  module: import('../data/scratchCurriculum').ScratchCourseModule,
+  options?: { schoolName?: string; skipSave?: boolean }
+): Promise<jsPDF> {
+  const logo = await loadSchoolLogoForPdf();
+  const exampleScriptImage = renderScratchScriptsToPngDataUrl(module.exampleScripts);
+  const correctionScriptImage = renderScratchScriptsToPngDataUrl(module.correction.scripts);
+  const doc = buildScratchModulePdfDoc(module, {
+    schoolName: options?.schoolName,
+    logo,
+    exampleScriptImage,
+    correctionScriptImage,
+  });
+
+  if (!options?.skipSave) {
+    const slug = cleanScratchPdfText(module.title)
+      .replace(/[^a-zA-Z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 36);
+    const fileName = `ROBOTIX_Scratch_Module_${module.number}_${slug}.pdf`;
+    triggerPdfBlobDownload(doc, fileName);
+  }
+
+  return doc;
+}

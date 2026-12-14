@@ -48,7 +48,10 @@ export interface RobotixLevelInfo {
 }
 
 export function getRobotixLevel(points: number): RobotixLevelInfo {
-  const safePts = Math.max(0, Math.floor(Number.isFinite(points) ? points : 0));
+  const safePts = Math.max(
+    0,
+    Number.isFinite(points) ? Math.round(points * 10) / 10 : 0
+  );
 
   if (safePts <= 50) {
     return {
@@ -57,7 +60,7 @@ export function getRobotixLevel(points: number): RobotixLevelInfo {
       minPoints: 0,
       nextThreshold: 51,
       progressPercent: Math.min(100, Math.round((safePts / 51) * 100)),
-      pointsToNext: 51 - safePts,
+      pointsToNext: Math.max(0, Math.round((51 - safePts) * 10) / 10),
     };
   }
   if (safePts <= 150) {
@@ -68,7 +71,7 @@ export function getRobotixLevel(points: number): RobotixLevelInfo {
       minPoints: 51,
       nextThreshold: 151,
       progressPercent: Math.min(100, Math.round(((safePts - 51) / span) * 100)),
-      pointsToNext: 151 - safePts,
+      pointsToNext: Math.max(0, Math.round((151 - safePts) * 10) / 10),
     };
   }
   if (safePts <= 300) {
@@ -79,7 +82,7 @@ export function getRobotixLevel(points: number): RobotixLevelInfo {
       minPoints: 151,
       nextThreshold: 301,
       progressPercent: Math.min(100, Math.round(((safePts - 151) / span) * 100)),
-      pointsToNext: 301 - safePts,
+      pointsToNext: Math.max(0, Math.round((301 - safePts) * 10) / 10),
     };
   }
   return {
@@ -97,81 +100,383 @@ export interface BadgeDefinition {
   nom: string;
   emoji: string;
   description: string;
+  condition: string;
   colorClass: string;
 }
 
 export const BADGE_CATALOG: BadgeDefinition[] = [
   {
+    id: 'premier_pas',
+    nom: 'Premier Pas',
+    emoji: '🚀',
+    description: 'Terminer son tout premier exercice ou évaluation sur ROBOTIX',
+    condition: '1 exercice ou évaluation réalisé',
+    colorClass: 'bg-blue-50 border-blue-300 text-blue-900',
+  },
+  {
     id: 'badge_or',
     nom: "Médaille d'Or",
     emoji: '🥇',
     description: 'Obtenir 16/20 ou plus à un exercice ou une évaluation',
+    condition: 'Note >= 16/20',
     colorClass: 'bg-amber-50 border-amber-300 text-amber-900',
   },
   {
     id: 'badge_argent',
     nom: "Médaille d'Argent",
     emoji: '🥈',
-    description: 'Obtenir entre 12/20 et 15.9/20 à un quiz',
+    description: 'Obtenir entre 12/20 et 15,9/20 à un exercice ou une évaluation',
+    condition: 'Note entre 12 et 15,9/20',
     colorClass: 'bg-slate-100 border-slate-300 text-slate-900',
   },
   {
     id: 'badge_bronze',
     nom: 'Médaille de Bronze',
     emoji: '🥉',
-    description: 'Obtenir entre 8/20 et 11.9/20 à un quiz',
+    description: 'Obtenir entre 8/20 et 11,9/20 à un exercice ou une évaluation',
+    condition: 'Note entre 8 et 11,9/20',
     colorClass: 'bg-orange-50 border-orange-300 text-orange-900',
-  },
-  {
-    id: 'premier_pas',
-    nom: 'Premier Pas',
-    emoji: '🚀',
-    description: 'Terminer son tout premier exercice sur ROBOTIX',
-    colorClass: 'bg-blue-50 border-blue-300 text-blue-900',
   },
   {
     id: 'score_parfait',
     nom: 'Génie 20/20',
     emoji: '🌟',
     description: 'Réussir un sans-faute de 20/20 !',
+    condition: 'Obtenir 20/20',
     colorClass: 'bg-yellow-50 border-yellow-300 text-yellow-900',
   },
   {
     id: 'constructeur',
     nom: "Constructeur d'Atelier",
     emoji: '🔧',
-    description: 'Publier son projet dans la galerie Ateliers',
+    description: 'Publier un projet dans la galerie Ateliers',
+    condition: 'Atelier publié par le Prof',
     colorClass: 'bg-emerald-50 border-emerald-300 text-emerald-900',
   },
   {
     id: 'etoile_semaine',
     nom: 'Projet de la Semaine',
     emoji: '⭐',
-    description: 'Avoir un projet élu Projet de la semaine par le Prof',
+    description: 'Avoir un atelier élu Projet de la semaine par le Prof',
+    condition: 'Atelier élu Projet de la semaine',
     colorClass: 'bg-rose-50 border-rose-300 text-rose-900',
+  },
+  {
+    id: 'projet_scratch',
+    nom: 'Projet Scratch',
+    emoji: '🐱',
+    description: 'Réaliser un projet Scratch validé par le Professeur',
+    condition: 'Projet Scratch validé par le Prof',
+    colorClass: 'bg-violet-50 border-violet-300 text-violet-900',
   },
   {
     id: 'niveau_roboticien',
     nom: 'Rang Roboticien',
     emoji: '⚡',
-    description: 'Dépasser 50 points Robotix',
+    description: 'Dépasser 50 points cumulés',
+    condition: 'Plus de 50 points (> 50 pts)',
     colorClass: 'bg-cyan-50 border-cyan-300 text-cyan-900',
   },
   {
     id: 'niveau_super',
     nom: 'Super Roboticien',
     emoji: '🛸',
-    description: 'Dépasser 150 points Robotix',
+    description: 'Dépasser 150 points cumulés',
+    condition: 'Plus de 150 points (> 150 pts)',
     colorClass: 'bg-indigo-50 border-indigo-300 text-indigo-900',
   },
   {
     id: 'niveau_maitre',
     nom: 'Maître Roboticien',
     emoji: '👑',
-    description: 'Dépasser 300 points Robotix',
+    description: 'Dépasser 300 points cumulés',
+    condition: 'Plus de 300 points (> 300 pts)',
     colorClass: 'bg-amber-100 border-amber-400 text-amber-950',
   },
 ];
+
+export interface DynamicBadgeStatus extends BadgeDefinition {
+  unlocked: boolean;
+  unlockedAt: string | null;
+  lockedReason: string;
+}
+
+export interface StudentComputedSummary {
+  totalPoints: number;
+  gradesCount: number;
+  averageSur20: number;
+  formattedAverage: string;
+  levelInfo: RobotixLevelInfo;
+  unlockedBadgeIds: string[];
+  unlockedBadges: DynamicBadgeStatus[];
+  lockedBadges: DynamicBadgeStatus[];
+  badgeStatuses: DynamicBadgeStatus[];
+  badgeDates: Record<string, string>;
+  sortedResults: Result[];
+}
+
+export function formatFrenchNumber(value: number): string {
+  const safe = Number.isFinite(value) ? Math.round(value * 10) / 10 : 0;
+  return String(safe).replace('.', ',');
+}
+
+export function computeStudentStatsAndBadges(
+  student: Student,
+  results: Result[],
+  ateliers: Atelier[],
+  scratchProjects: ScratchProject[],
+  nowIso: string = new Date().toISOString()
+): StudentComputedSummary {
+  const studentResults = results
+    .filter((r) => r.studentId === student.id)
+    .slice()
+    .sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
+
+  const rawSum = studentResults.reduce((acc, r) => {
+    const score = Number.isFinite(r.score) ? Math.max(0, r.score) : 0;
+    return acc + score;
+  }, 0);
+
+  const totalPoints = Math.round(rawSum * 10) / 10;
+  const gradesCount = studentResults.length;
+  const averageSur20 =
+    gradesCount > 0 ? Math.round((rawSum / gradesCount) * 10) / 10 : 0;
+  const formattedAverage =
+    gradesCount > 0 ? `${formatFrenchNumber(averageSur20)}/20` : '0/20';
+
+  const levelInfo = getRobotixLevel(totalPoints);
+
+  const studentPublishedAteliers = ateliers.filter(
+    (a) => a.studentId === student.id && a.statut === 'publie'
+  );
+  const studentFeaturedAteliers = studentPublishedAteliers.filter((a) =>
+    Boolean(a.projetSemaine)
+  );
+  const studentScratchProjects = scratchProjects.filter(
+    (p) => p.eleveId === student.id
+  );
+  const validatedScratchProjects = studentScratchProjects.filter(
+    (p) => p.statutEvaluation === 'bravo'
+  );
+  const pendingScratchProjects = studentScratchProjects.filter(
+    (p) => !p.statutEvaluation
+  );
+
+  const earliestDateFromResults = (predicate: (r: Result) => boolean): string | null => {
+    const matches = studentResults
+      .filter(predicate)
+      .map((r) => r.date)
+      .filter(Boolean)
+      .sort((a, b) => a.localeCompare(b));
+    return matches[0] ?? null;
+  };
+
+  const existingDates = student.badgeDates ?? {};
+
+  const evaluateBadge = (
+    def: BadgeDefinition
+  ): { unlocked: boolean; dateCandidate: string | null; lockedReason: string } => {
+    switch (def.id) {
+      case 'premier_pas': {
+        const unlocked = gradesCount > 0;
+        return {
+          unlocked,
+          dateCandidate: unlocked
+            ? existingDates[def.id] ||
+              earliestDateFromResults(() => true) ||
+              nowIso
+            : null,
+          lockedReason: 'Termine un premier exercice ou une évaluation',
+        };
+      }
+      case 'badge_or': {
+        const unlocked = studentResults.some((r) => (Number(r.score) || 0) >= 16);
+        return {
+          unlocked,
+          dateCandidate: unlocked
+            ? existingDates[def.id] ||
+              earliestDateFromResults((r) => (Number(r.score) || 0) >= 16) ||
+              nowIso
+            : null,
+          lockedReason: 'Obtiens au moins 16/20 à une activité',
+        };
+      }
+      case 'badge_argent': {
+        const unlocked = studentResults.some((r) => {
+          const s = Number(r.score) || 0;
+          return s >= 12 && s < 16;
+        });
+        return {
+          unlocked,
+          dateCandidate: unlocked
+            ? existingDates[def.id] ||
+              earliestDateFromResults((r) => {
+                const s = Number(r.score) || 0;
+                return s >= 12 && s < 16;
+              }) ||
+              nowIso
+            : null,
+          lockedReason: 'Obtiens une note entre 12 et 15,9/20',
+        };
+      }
+      case 'badge_bronze': {
+        const unlocked = studentResults.some((r) => {
+          const s = Number(r.score) || 0;
+          return s >= 8 && s < 12;
+        });
+        return {
+          unlocked,
+          dateCandidate: unlocked
+            ? existingDates[def.id] ||
+              earliestDateFromResults((r) => {
+                const s = Number(r.score) || 0;
+                return s >= 8 && s < 12;
+              }) ||
+              nowIso
+            : null,
+          lockedReason: 'Obtiens une note entre 8 et 11,9/20',
+        };
+      }
+      case 'score_parfait': {
+        const unlocked = studentResults.some((r) => (Number(r.score) || 0) >= 20);
+        return {
+          unlocked,
+          dateCandidate: unlocked
+            ? existingDates[def.id] ||
+              earliestDateFromResults((r) => (Number(r.score) || 0) >= 20) ||
+              nowIso
+            : null,
+          lockedReason: 'Obtiens un 20/20 parfait',
+        };
+      }
+      case 'constructeur': {
+        const unlocked = studentPublishedAteliers.length > 0;
+        const earliestAtelier = studentPublishedAteliers
+          .map((a) => a.createdAt ?? '')
+          .filter(Boolean)
+          .sort((a, b) => a.localeCompare(b))[0];
+        return {
+          unlocked,
+          dateCandidate: unlocked
+            ? existingDates[def.id] || earliestAtelier || nowIso
+            : null,
+          lockedReason: 'Publie un atelier validé par le Prof',
+        };
+      }
+      case 'etoile_semaine': {
+        const unlocked = studentFeaturedAteliers.length > 0;
+        const earliestFeatured = studentFeaturedAteliers
+          .map((a) => a.createdAt ?? '')
+          .filter(Boolean)
+          .sort((a, b) => a.localeCompare(b))[0];
+        return {
+          unlocked,
+          dateCandidate: unlocked
+            ? existingDates[def.id] || earliestFeatured || nowIso
+            : null,
+          lockedReason: 'Atelier élu Projet de la semaine requis',
+        };
+      }
+      case 'projet_scratch': {
+        if (validatedScratchProjects.length > 0) {
+          const earliestScratch = validatedScratchProjects
+            .map((p) => p.dateCreation ?? '')
+            .filter(Boolean)
+            .sort((a, b) => a.localeCompare(b))[0];
+          return {
+            unlocked: true,
+            dateCandidate: existingDates[def.id] || earliestScratch || nowIso,
+            lockedReason: '',
+          };
+        }
+        if (studentScratchProjects.length === 0) {
+          return {
+            unlocked: false,
+            dateCandidate: null,
+            lockedReason: 'Projet non réalisé',
+          };
+        }
+        if (pendingScratchProjects.length > 0) {
+          return {
+            unlocked: false,
+            dateCandidate: null,
+            lockedReason: 'En attente de validation du professeur',
+          };
+        }
+        return {
+          unlocked: false,
+          dateCandidate: null,
+          lockedReason: 'Projet refusé : à refaire pour débloquer',
+        };
+      }
+      case 'niveau_roboticien': {
+        const unlocked = totalPoints > 50;
+        return {
+          unlocked,
+          dateCandidate: unlocked ? existingDates[def.id] || nowIso : null,
+          lockedReason: 'Atteindre plus de 50 points cumulés',
+        };
+      }
+      case 'niveau_super': {
+        const unlocked = totalPoints > 150;
+        return {
+          unlocked,
+          dateCandidate: unlocked ? existingDates[def.id] || nowIso : null,
+          lockedReason: 'Atteindre plus de 150 points cumulés',
+        };
+      }
+      case 'niveau_maitre': {
+        const unlocked = totalPoints > 300;
+        return {
+          unlocked,
+          dateCandidate: unlocked ? existingDates[def.id] || nowIso : null,
+          lockedReason: 'Atteindre plus de 300 points cumulés',
+        };
+      }
+      default:
+        return {
+          unlocked: false,
+          dateCandidate: null,
+          lockedReason: def.condition,
+        };
+    }
+  };
+
+  const badgeStatuses: DynamicBadgeStatus[] = [];
+  const badgeDates: Record<string, string> = {};
+  const unlockedBadgeIds: string[] = [];
+
+  for (const def of BADGE_CATALOG) {
+    const res = evaluateBadge(def);
+    if (res.unlocked && res.dateCandidate) {
+      unlockedBadgeIds.push(def.id);
+      badgeDates[def.id] = res.dateCandidate;
+    }
+    badgeStatuses.push({
+      ...def,
+      unlocked: res.unlocked,
+      unlockedAt: res.unlocked ? res.dateCandidate : null,
+      lockedReason: res.lockedReason,
+    });
+  }
+
+  const unlockedBadges = badgeStatuses.filter((b) => b.unlocked);
+  const lockedBadges = badgeStatuses.filter((b) => !b.unlocked);
+
+  return {
+    totalPoints,
+    gradesCount,
+    averageSur20,
+    formattedAverage,
+    levelInfo,
+    unlockedBadgeIds,
+    unlockedBadges,
+    lockedBadges,
+    badgeStatuses,
+    badgeDates,
+    sortedResults: studentResults,
+  };
+}
 
 export function normalizeAnswerText(value: string): string {
   return value
@@ -254,7 +559,7 @@ export function evaluateQuiz(
     medalEmoji = '🥉';
   }
 
-  const earnedXp = Math.max(5, Math.round(scoreSur20 * 1.5));
+  const earnedXp = scoreSur20;
   const unlockedBadgeIds: string[] = ['premier_pas'];
   if (medalBadgeId) unlockedBadgeIds.push(medalBadgeId);
   if (scoreSur20 >= 20) unlockedBadgeIds.push('score_parfait');
@@ -282,9 +587,9 @@ export function mergeStudentBadges(
   for (const b of newBadges) {
     if (b) set.add(b);
   }
-  if (newTotalPoints >= 51) set.add('niveau_roboticien');
-  if (newTotalPoints >= 151) set.add('niveau_super');
-  if (newTotalPoints >= 301) set.add('niveau_maitre');
+  if (newTotalPoints > 50) set.add('niveau_roboticien');
+  if (newTotalPoints > 150) set.add('niveau_super');
+  if (newTotalPoints > 300) set.add('niveau_maitre');
   return Array.from(set);
 }
 

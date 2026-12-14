@@ -32,7 +32,7 @@ import {
   toggleModuleCompleted,
   type ScratchCourseProgress,
 } from '../utils/scratchCourseProgress';
-import { downloadScratchCorrectionPdf } from '../utils/scratchPdf';
+import { downloadScratchCorrectionPdf, downloadScratchModulePdf } from '../utils/scratchPdf';
 import { ScratchBlockRenderer } from './ScratchBlockRenderer';
 import { ScratchModuleIllustration } from './ScratchModuleIllustration';
 import type { ScratchFormationSection } from './FormationScratchDropdown';
@@ -142,6 +142,27 @@ export function FormationScratchView({
       setPdfFeedback({
         type: 'error',
         text: 'Impossible de générer le document PDF. Réessaie dans un instant.',
+      });
+    } finally {
+      setDownloadingPdfId(null);
+    }
+  };
+
+  const handleDownloadModulePdf = async (mod: ScratchCourseModule) => {
+    setPdfFeedback(null);
+    setDownloadingPdfId(mod.id);
+    try {
+      await downloadScratchModulePdf(mod, {
+        schoolName: school?.nomEcole || 'École Jall Al Amal - ROBOTIX',
+      });
+      setPdfFeedback({
+        type: 'success',
+        text: `Le cours PDF « Module ${mod.number} : ${mod.title} » a été généré et téléchargé.`,
+      });
+    } catch {
+      setPdfFeedback({
+        type: 'error',
+        text: 'Impossible de générer le document PDF du module. Réessaie dans un instant.',
       });
     } finally {
       setDownloadingPdfId(null);
@@ -294,6 +315,26 @@ export function FormationScratchView({
             )}
           </div>
 
+          {pdfFeedback && (
+            <div
+              role="status"
+              className={`rounded-2xl border p-4 text-sm font-bold flex items-center justify-between gap-3 ${
+                pdfFeedback.type === 'success'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  : 'bg-rose-50 border-rose-200 text-rose-800'
+              }`}
+            >
+              <span>{pdfFeedback.text}</span>
+              <button
+                type="button"
+                onClick={() => setPdfFeedback(null)}
+                className="px-2.5 py-1 rounded-lg bg-white/70 text-xs font-extrabold"
+              >
+                OK
+              </button>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
             {SCRATCH_COURSE_MODULES.map((mod) => {
               const isCompleted = progress.completedModuleIds.includes(mod.id);
@@ -365,21 +406,37 @@ export function FormationScratchView({
                     </ul>
                   </div>
 
-                  <button
-                    type="button"
-                    data-testid={`open-module-${mod.number}`}
-                    onClick={() => handleOpenModule(mod)}
-                    className={`w-full py-2.5 px-4 rounded-xl text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors min-h-[44px] ${
-                      isCompleted
-                        ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200'
-                        : 'bg-[#1665E8] hover:bg-[#0D56D9] text-white shadow-xs'
-                    }`}
-                  >
-                    <span>
-                      {isCompleted ? 'Revoir le chapitre' : `Ouvrir le Module ${mod.number}`}
-                    </span>
-                    <ArrowRight className="w-4 h-4 rtl:rotate-180" aria-hidden="true" />
-                  </button>
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                    <button
+                      type="button"
+                      data-testid={`open-module-${mod.number}`}
+                      onClick={() => handleOpenModule(mod)}
+                      className={`flex-1 py-2.5 px-4 rounded-xl text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors min-h-[44px] ${
+                        isCompleted
+                          ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200'
+                          : 'bg-[#1665E8] hover:bg-[#0D56D9] text-white shadow-xs'
+                      }`}
+                    >
+                      <span>
+                        {isCompleted ? 'Revoir le chapitre' : `Ouvrir le Module ${mod.number}`}
+                      </span>
+                      <ArrowRight className="w-4 h-4 rtl:rotate-180" aria-hidden="true" />
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid={`download-scratch-module-card-pdf-${mod.number}`}
+                      disabled={downloadingPdfId === mod.id}
+                      onClick={() => handleDownloadModulePdf(mod)}
+                      aria-label={`Télécharger le Module ${mod.number} en PDF`}
+                      className="py-2.5 px-3.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 hover:text-[#1665E8] disabled:opacity-60 text-slate-700 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors min-h-[44px] whitespace-nowrap"
+                    >
+                      <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>
+                        {downloadingPdfId === mod.id ? 'PDF…' : 'Télécharger en PDF'}
+                      </span>
+                    </button>
+                  </div>
                 </article>
               );
             })}
@@ -410,6 +467,20 @@ export function FormationScratchView({
               </span>
               <button
                 type="button"
+                data-testid="download-scratch-module-pdf-btn"
+                disabled={downloadingPdfId === selectedModule.id}
+                onClick={() => handleDownloadModulePdf(selectedModule)}
+                className="px-3.5 py-2 rounded-xl bg-[#1665E8] hover:bg-[#0D56D9] disabled:opacity-60 text-white text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors min-h-[40px] whitespace-nowrap"
+              >
+                <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>
+                  {downloadingPdfId === selectedModule.id
+                    ? 'Génération du PDF…'
+                    : 'Télécharger en PDF'}
+                </span>
+              </button>
+              <button
+                type="button"
                 data-testid="toggle-module-complete-btn"
                 onClick={() => handleToggleModuleComplete(selectedModule.id)}
                 className={`px-3.5 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors min-h-[40px] ${
@@ -427,6 +498,26 @@ export function FormationScratchView({
               </button>
             </div>
           </div>
+
+          {pdfFeedback && (
+            <div
+              role="status"
+              className={`rounded-2xl border p-4 text-sm font-bold flex items-center justify-between gap-3 ${
+                pdfFeedback.type === 'success'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  : 'bg-rose-50 border-rose-200 text-rose-800'
+              }`}
+            >
+              <span>{pdfFeedback.text}</span>
+              <button
+                type="button"
+                onClick={() => setPdfFeedback(null)}
+                className="px-2.5 py-1 rounded-lg bg-white/70 text-xs font-extrabold"
+              >
+                OK
+              </button>
+            </div>
+          )}
 
           {/* Titre clair */}
           <header className="space-y-2">

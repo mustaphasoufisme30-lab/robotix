@@ -53,6 +53,7 @@ export interface Student {
   avatar: AvatarKey;
   points: number;
   badges: string[];
+  badgeDates?: Record<string, string>;
   derniereActivite: string;
 }
 
@@ -116,6 +117,7 @@ export interface Result {
   id: string;
   studentId: string;
   lessonId: string;
+  titre?: string;
   codeEcole?: string;
   classe?: NiveauClasse;
   groupe?: GroupeClasse;

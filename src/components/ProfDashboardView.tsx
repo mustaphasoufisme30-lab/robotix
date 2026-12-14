@@ -18,6 +18,9 @@ import {
   RefreshCw,
   MessageSquare,
   Search,
+  Lock,
+  Pencil,
+  Plus,
 } from 'lucide-react';
 import type {
   Atelier,
@@ -36,18 +39,18 @@ import type {
   TargetGroupe,
 } from '../types';
 import {
-  BADGE_CATALOG,
   CLASSES,
   GROUPES,
   buildParentShareMessage,
   computeDashboardStats,
+  computeStudentStatsAndBadges,
   filterResultsForProf,
   filterValidatedStudentsForProf,
+  formatFrenchNumber,
   formatNiveauOptionLabel,
   formatProfStudentNames,
   formatShortDate,
   getAvatarEmoji,
-  getRobotixLevel,
 } from '../utils/robotixLogic';
 import { ProfScratchSection } from './ProfScratchSection';
 import { useLanguage } from '../context/LanguageContext';
@@ -97,6 +100,19 @@ interface ProfDashboardViewProps {
   onAcceptRequest: (req: StudentRequest) => Promise<void>;
   onRefuseRequest: (reqId: string) => Promise<void>;
   onDeleteStudent: (studentId: string) => Promise<void>;
+  onAddResult: (params: {
+    student: Student;
+    lessonId?: string;
+    titre: string;
+    type: 'exercice' | 'evaluation';
+    score: number;
+  }) => Promise<void>;
+  onUpdateResultScore: (params: {
+    resultId: string;
+    score: number;
+    titre?: string;
+    type?: 'exercice' | 'evaluation';
+  }) => Promise<void>;
   onDeleteResult: (resultId: string) => Promise<void>;
   onRegenerateStudentCode: (student: Student) => Promise<string>;
   onPublishAtelier: (atelier: Atelier) => Promise<void>;
@@ -143,6 +159,8 @@ export function ProfDashboardView({
   onAcceptRequest,
   onRefuseRequest,
   onDeleteStudent,
+  onAddResult,
+  onUpdateResultScore,
   onDeleteResult,
   onRegenerateStudentCode,
   onPublishAtelier,
@@ -177,6 +195,21 @@ export function ProfDashboardView({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [regenBusyId, setRegenBusyId] = useState<string | null>(null);
 
+  // Édition et ajout de notes depuis le modal détail élève & l'onglet Résultats
+  const [editingResultId, setEditingResultId] = useState<string | null>(null);
+  const [editScoreInput, setEditScoreInput] = useState<string>('');
+  const [editTitleInput, setEditTitleInput] = useState<string>('');
+  const [editSaving, setEditSaving] = useState(false);
+  const [showAddGradeForm, setShowAddGradeForm] = useState(false);
+  const [newGradeTitle, setNewGradeTitle] = useState('');
+  const [newGradeType, setNewGradeType] = useState<'exercice' | 'evaluation'>('exercice');
+  const [newGradeScore, setNewGradeScore] = useState('20');
+  const [addingGrade, setAddingGrade] = useState(false);
+  const [gradeFeedback, setGradeFeedback] = useState<string | null>(null);
+  const [editingTabResultId, setEditingTabResultId] = useState<string | null>(null);
+  const [tabScoreInput, setTabScoreInput] = useState<string>('');
+  const [tabSaving, setTabSaving] = useState(false);
+
   // Paramètres École
   const currentSchool = schools[0] ?? null;
   const [nomEcole, setNomEcole] = useState(currentSchool?.nomEcole ?? '');
@@ -184,6 +217,17 @@ export function ProfDashboardView({
   const [savingSchool, setSavingSchool] = useState(false);
   const [schoolMsg, setSchoolMsg] = useState<string | null>(null);
   const [actionBusyId, setActionBusyId] = useState<string | null>(null);
+
+  const liveSelectedStudent = selectedStudent
+    ? (students.find((s) => s.id === selectedStudent.id) ?? selectedStudent)
+    : null;
+
+  const openStudentModal = (st: Student) => {
+    setSelectedStudent(st);
+    setEditingResultId(null);
+    setShowAddGradeForm(false);
+    setGradeFeedback(null);
+  };
 
   const triggerCopy = async (key: string, text: string) => {
     await copyToClipboard(text);
@@ -537,6 +581,12 @@ export function ProfDashboardView({
                     const msgCopied = copiedKey === `msg-${st.id}`;
                     const isRegenerating = regenBusyId === st.id;
                     const { frenchFullName, arabicFullName } = formatProfStudentNames(st);
+                    const rowSummary = computeStudentStatsAndBadges(
+                      st,
+                      results,
+                      ateliers,
+                      scratchProjects
+                    );
                     return (
                       <tr key={st.id} className="hover:bg-slate-50/70 align-middle">
                         <td className="py-3.5 pe-3">
@@ -559,7 +609,7 @@ export function ProfDashboardView({
                             )}
                           </div>
                           <div className="text-xs text-slate-500">
-                            {st.classe} · {st.points} pts
+                            {st.classe} · {formatFrenchNumber(rowSummary.totalPoints)} pts
                             {st.derniereActivite ? ` · ${formatShortDate(st.derniereActivite)}` : ''}
                           </div>
                         </td>
@@ -667,7 +717,7 @@ export function ProfDashboardView({
                             </button>
                             <button
                               type="button"
-                              onClick={() => setSelectedStudent(st)}
+                              onClick={() => openStudentModal(st)}
                               className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-xs font-bold text-slate-700 inline-flex items-center gap-1 whitespace-nowrap"
                             >
                               <Eye className="w-3.5 h-3.5" aria-hidden="true" />
@@ -703,7 +753,10 @@ export function ProfDashboardView({
               <p className="text-xs text-slate-500 mt-0.5">
                 {filteredResults.length}{' '}
                 {filteredResults.length > 1 ? 'résultats affichés' : 'résultat affiché'} · Moyenne
-                du filtre : <strong className="font-mono text-blue-600">{filteredResultsAverage}/20</strong>
+                du filtre :{' '}
+                <strong className="font-mono text-blue-600">
+                  {formatFrenchNumber(filteredResultsAverage)}/20
+                </strong>
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2.5">
@@ -771,9 +824,12 @@ export function ProfDashboardView({
                     const st = students.find((s) => s.id === res.studentId);
                     const studentName = st ? `${st.prenom} ${st.nom}`.trim() : 'Élève';
                     const lessonTitle =
-                      lessons.find((l) => l.id === res.lessonId)?.titre ?? 'Leçon ROBOTIX';
+                      res.titre ||
+                      lessons.find((l) => l.id === res.lessonId)?.titre ||
+                      'Leçon ROBOTIX';
                     const classe = res.classe ?? st?.classe ?? '—';
                     const groupe = res.groupe ?? st?.groupe ?? '—';
+                    const isEditingTabRow = editingTabResultId === res.id;
                     return (
                       <tr key={res.id} className="hover:bg-slate-50/70">
                         <td className="py-3 pr-4 font-bold text-slate-900 whitespace-nowrap">
@@ -804,26 +860,90 @@ export function ProfDashboardView({
                           </span>
                         </td>
                         <td className="py-3 px-3 font-mono font-bold text-blue-600 tabular-nums whitespace-nowrap">
-                          {res.score} / 20
+                          {isEditingTabRow ? (
+                            <div className="inline-flex items-center gap-1.5">
+                              <input
+                                type="number"
+                                min={0}
+                                max={20}
+                                step={0.5}
+                                aria-label={`Modifier la note de ${studentName}`}
+                                value={tabScoreInput}
+                                onChange={(e) => setTabScoreInput(e.target.value)}
+                                className="w-16 px-2 py-1 rounded-lg border border-blue-300 bg-white text-slate-900 text-xs font-mono font-bold"
+                              />
+                              <span className="text-xs text-slate-500">/20</span>
+                            </div>
+                          ) : (
+                            `${formatFrenchNumber(res.score)} / 20`
+                          )}
                         </td>
                         <td className="py-3 px-3 text-xs text-slate-500 whitespace-nowrap">
                           {formatShortDate(res.date)}
                         </td>
                         <td className="py-3 pl-3 text-right whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setResultToDelete({
-                                result: res,
-                                studentName,
-                                lessonTitle,
-                              })
-                            }
-                            aria-label={`Supprimer le résultat de ${studentName} pour ${lessonTitle}`}
-                            className="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap transition-colors"
-                          >
-                            <span>🗑️ Supprimer</span>
-                          </button>
+                          <div className="inline-flex items-center gap-1.5">
+                            {isEditingTabRow ? (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={tabSaving}
+                                  onClick={async () => {
+                                    const parsed = Number(tabScoreInput.replace(',', '.'));
+                                    if (!Number.isFinite(parsed) || parsed < 0 || parsed > 20) return;
+                                    setTabSaving(true);
+                                    try {
+                                      await onUpdateResultScore({ resultId: res.id, score: parsed });
+                                      setEditingTabResultId(null);
+                                    } finally {
+                                      setTabSaving(false);
+                                    }
+                                  }}
+                                  className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1"
+                                >
+                                  <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <span>Valider</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={tabSaving}
+                                  onClick={() => setEditingTabResultId(null)}
+                                  className="px-2 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold"
+                                >
+                                  Annuler
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingTabResultId(res.id);
+                                    setTabScoreInput(String(res.score));
+                                  }}
+                                  aria-label={`Modifier la note de ${studentName} pour ${lessonTitle}`}
+                                  className="px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap transition-colors"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <span>Modifier</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setResultToDelete({
+                                      result: res,
+                                      studentName,
+                                      lessonTitle,
+                                    })
+                                  }
+                                  aria-label={`Supprimer le résultat de ${studentName} pour ${lessonTitle}`}
+                                  className="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap transition-colors"
+                                >
+                                  <span>🗑️ Supprimer</span>
+                                </button>
+                              </>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     );
@@ -1205,136 +1325,389 @@ export function ProfDashboardView({
       )}
 
       {/* MODAL DÉTAIL ÉLÈVE */}
-      {selectedStudent && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="student-detail-title"
-          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
-        >
-          <div className="bg-white rounded-3xl border border-slate-200 max-w-xl w-full p-6 sm:p-7 space-y-5 shadow-xl my-8">
-            <div className="flex items-start justify-between gap-4">
-              <div className="flex items-center gap-4">
-                <div className="w-14 h-14 rounded-2xl bg-blue-50 border border-blue-200 flex items-center justify-center text-4xl">
-                  {getAvatarEmoji(selectedStudent.avatar)}
-                </div>
-                <div>
-                  <h3
-                    id="student-detail-title"
-                    className="font-display text-xl font-extrabold text-slate-900"
+      {liveSelectedStudent &&
+        (() => {
+          const modalSummary = computeStudentStatsAndBadges(
+            liveSelectedStudent,
+            results,
+            ateliers,
+            scratchProjects
+          );
+          const studentFullName = `${liveSelectedStudent.prenom} ${liveSelectedStudent.nom}`.trim();
+          return (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="student-detail-title"
+              className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+            >
+              <div className="bg-white rounded-3xl border border-slate-200 max-w-xl w-full p-5 sm:p-7 space-y-5 shadow-xl my-4 max-h-[92vh] overflow-y-auto">
+                <div className="flex items-start justify-between gap-4">
+                  <div className="flex items-center gap-4">
+                    <div className="w-14 h-14 rounded-2xl bg-blue-50 border border-blue-200 flex items-center justify-center text-4xl shrink-0">
+                      {getAvatarEmoji(liveSelectedStudent.avatar)}
+                    </div>
+                    <div>
+                      <h3
+                        id="student-detail-title"
+                        className="font-display text-xl font-extrabold text-slate-900 uppercase"
+                      >
+                        {studentFullName}
+                      </h3>
+                      <p className="text-xs text-slate-500">
+                        {liveSelectedStudent.classe} · {liveSelectedStudent.groupe} ·{' '}
+                        {modalSummary.levelInfo.emoji} {modalSummary.levelInfo.nom}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Fermer le détail"
+                    onClick={() => setSelectedStudent(null)}
+                    className="p-2 rounded-xl hover:bg-slate-100 text-slate-500"
                   >
-                    {selectedStudent.prenom} {selectedStudent.nom}
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    {selectedStudent.classe} · {selectedStudent.groupe} ·{' '}
-                    {getRobotixLevel(selectedStudent.points).emoji}{' '}
-                    {getRobotixLevel(selectedStudent.points).nom}
-                  </p>
+                    <X className="w-5 h-5" aria-hidden="true" />
+                  </button>
                 </div>
-              </div>
-              <button
-                type="button"
-                aria-label="Fermer le détail"
-                onClick={() => setSelectedStudent(null)}
-                className="p-2 rounded-xl hover:bg-slate-100 text-slate-500"
-              >
-                <X className="w-5 h-5" aria-hidden="true" />
-              </button>
-            </div>
 
-            {selectedStudent.codeEleve && (
-              <div className="rounded-2xl bg-amber-50 border border-amber-300 p-3.5 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <p className="text-[11px] font-bold text-amber-900">🔑 Code Secret Parent</p>
-                  <p className="font-mono text-base font-extrabold text-amber-950 tracking-wider">
-                    {selectedStudent.codeEleve}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    triggerCopy(`modal-code-${selectedStudent.id}`, selectedStudent.codeEleve!)
-                  }
-                  className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-bold inline-flex items-center gap-1"
-                >
-                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>
-                    {copiedKey === `modal-code-${selectedStudent.id}` ? 'Copié' : 'Copier'}
-                  </span>
-                </button>
-              </div>
-            )}
-
-            <div className="grid grid-cols-3 gap-3 text-center">
-              <div className="rounded-2xl bg-blue-50 p-3">
-                <p className="text-[11px] font-semibold text-blue-700">Points</p>
-                <p className="font-display text-2xl font-extrabold text-blue-700 tabular-nums">
-                  {selectedStudent.points}
-                </p>
-              </div>
-              <div className="rounded-2xl bg-amber-50 p-3">
-                <p className="text-[11px] font-semibold text-amber-800">Badges</p>
-                <p className="font-display text-2xl font-extrabold text-amber-700 tabular-nums">
-                  {selectedStudent.badges.length}
-                </p>
-              </div>
-              <div className="rounded-2xl bg-emerald-50 p-3">
-                <p className="text-[11px] font-semibold text-emerald-800">Moyenne</p>
-                <p className="font-display text-2xl font-extrabold text-emerald-700 tabular-nums">
-                  {stats.avgByStudent[selectedStudent.id] ?? 0}/20
-                </p>
-              </div>
-            </div>
-
-            <div>
-              <h4 className="text-xs font-bold text-slate-600 mb-2">Badges obtenus</h4>
-              {selectedStudent.badges.length === 0 ? (
-                <p className="text-xs text-slate-500">Aucun badge encore gagné.</p>
-              ) : (
-                <div className="flex flex-wrap gap-2">
-                  {selectedStudent.badges.map((bid) => {
-                    const def = BADGE_CATALOG.find((b) => b.id === bid);
-                    return (
-                      <span
-                        key={bid}
-                        className="px-2.5 py-1 rounded-lg bg-slate-100 text-xs font-bold text-slate-800"
-                      >
-                        {def ? `${def.emoji} ${def.nom}` : bid}
+                {liveSelectedStudent.codeEleve && (
+                  <div className="rounded-2xl bg-amber-50 border border-amber-300 p-3.5 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-[11px] font-bold text-amber-900">🔑 Code Secret Parent</p>
+                      <p className="font-mono text-base font-extrabold text-amber-950 tracking-wider">
+                        {liveSelectedStudent.codeEleve}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        triggerCopy(
+                          `modal-code-${liveSelectedStudent.id}`,
+                          liveSelectedStudent.codeEleve!
+                        )
+                      }
+                      className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-bold inline-flex items-center gap-1"
+                    >
+                      <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>
+                        {copiedKey === `modal-code-${liveSelectedStudent.id}` ? 'Copié' : 'Copier'}
                       </span>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+                    </button>
+                  </div>
+                )}
 
-            <div>
-              <h4 className="text-xs font-bold text-slate-600 mb-2">Historique des notes</h4>
-              {results.filter((r) => r.studentId === selectedStudent.id).length === 0 ? (
-                <p className="text-xs text-slate-500">Aucun exercice complété pour l&apos;instant.</p>
-              ) : (
-                <div className="space-y-1.5 max-h-48 overflow-y-auto">
-                  {results
-                    .filter((r) => r.studentId === selectedStudent.id)
-                    .map((r) => (
+                <div className="grid grid-cols-3 gap-2 sm:gap-3 text-center">
+                  <div className="rounded-2xl bg-blue-50 p-2.5 sm:p-3">
+                    <p className="text-[11px] font-semibold text-blue-700">Points</p>
+                    <p
+                      data-testid="modal-student-points"
+                      className="font-display text-xl sm:text-2xl font-extrabold text-blue-700 tabular-nums whitespace-nowrap"
+                    >
+                      {formatFrenchNumber(modalSummary.totalPoints)}
+                    </p>
+                  </div>
+                  <div className="rounded-2xl bg-amber-50 p-2.5 sm:p-3">
+                    <p className="text-[11px] font-semibold text-amber-800">Badges</p>
+                    <p
+                      data-testid="modal-student-badges"
+                      className="font-display text-xl sm:text-2xl font-extrabold text-amber-700 tabular-nums whitespace-nowrap"
+                    >
+                      {modalSummary.unlockedBadges.length}
+                    </p>
+                  </div>
+                  <div className="rounded-2xl bg-emerald-50 p-2.5 sm:p-3">
+                    <p className="text-[11px] font-semibold text-emerald-800">Moyenne</p>
+                    <p
+                      data-testid="modal-student-average"
+                      className="font-display text-lg sm:text-2xl font-extrabold text-emerald-700 tabular-nums whitespace-nowrap"
+                    >
+                      {modalSummary.formattedAverage}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Badges obtenus */}
+                <div>
+                  <h4 className="text-xs font-bold text-slate-600 mb-2">
+                    Badges obtenus ({modalSummary.unlockedBadges.length})
+                  </h4>
+                  {modalSummary.unlockedBadges.length === 0 ? (
+                    <p className="text-xs text-slate-500">Aucun badge encore gagné.</p>
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      {modalSummary.unlockedBadges.map((badge) => (
+                        <span
+                          key={badge.id}
+                          data-testid={`modal-badge-unlocked-${badge.id}`}
+                          className="px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200/80 text-xs font-bold text-slate-800 inline-flex items-center gap-1"
+                        >
+                          <span aria-hidden="true">{badge.emoji}</span>
+                          <span>{badge.nom}</span>
+                          {badge.unlockedAt && (
+                            <span className="text-[10px] font-semibold text-slate-500">
+                              · {formatShortDate(badge.unlockedAt)}
+                            </span>
+                          )}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Historique des notes + Ajout / Modification / Suppression */}
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="text-xs font-bold text-slate-600">
+                      Historique des notes ({modalSummary.sortedResults.length})
+                    </h4>
+                    <button
+                      type="button"
+                      data-testid="modal-add-grade-toggle"
+                      onClick={() => {
+                        setShowAddGradeForm((prev) => !prev);
+                        setGradeFeedback(null);
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 text-[11px] font-bold inline-flex items-center gap-1 transition-colors"
+                    >
+                      <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{showAddGradeForm ? 'Fermer' : 'Ajouter une note'}</span>
+                    </button>
+                  </div>
+
+                  {gradeFeedback && (
+                    <div
+                      role="status"
+                      className="rounded-xl bg-blue-50 border border-blue-200 px-3 py-2 text-xs font-semibold text-blue-800"
+                    >
+                      {gradeFeedback}
+                    </div>
+                  )}
+
+                  {showAddGradeForm && (
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        const parsed = Number(newGradeScore.replace(',', '.'));
+                        if (!newGradeTitle.trim() || !Number.isFinite(parsed) || parsed < 0 || parsed > 20) {
+                          setGradeFeedback('⚠️ Indique un titre et une note entre 0 et 20.');
+                          return;
+                        }
+                        setAddingGrade(true);
+                        setGradeFeedback(null);
+                        try {
+                          await onAddResult({
+                            student: liveSelectedStudent,
+                            titre: newGradeTitle.trim(),
+                            type: newGradeType,
+                            score: parsed,
+                          });
+                          setNewGradeTitle('');
+                          setNewGradeScore('20');
+                          setShowAddGradeForm(false);
+                          setGradeFeedback('✅ Note ajoutée et totaux recalculés.');
+                        } catch (err) {
+                          setGradeFeedback(
+                            `⚠️ ${err instanceof Error ? err.message : 'Impossible d’ajouter la note.'}`
+                          );
+                        } finally {
+                          setAddingGrade(false);
+                        }
+                      }}
+                      className="rounded-2xl bg-slate-50 border border-slate-200 p-3 space-y-2.5"
+                    >
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                        <input
+                          type="text"
+                          required
+                          value={newGradeTitle}
+                          onChange={(e) => setNewGradeTitle(e.target.value)}
+                          placeholder="Titre (ex : Introduction de Scratch)"
+                          aria-label="Titre de la note"
+                          className="sm:col-span-6 px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-900"
+                        />
+                        <select
+                          aria-label="Type d'activité"
+                          value={newGradeType}
+                          onChange={(e) =>
+                            setNewGradeType(e.target.value as 'exercice' | 'evaluation')
+                          }
+                          className="sm:col-span-3 px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800"
+                        >
+                          <option value="exercice">Exercice</option>
+                          <option value="evaluation">Évaluation</option>
+                        </select>
+                        <input
+                          type="number"
+                          min={0}
+                          max={20}
+                          step={0.5}
+                          required
+                          value={newGradeScore}
+                          onChange={(e) => setNewGradeScore(e.target.value)}
+                          aria-label="Note sur 20"
+                          className="sm:col-span-3 px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-mono font-bold text-slate-900"
+                        />
+                      </div>
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="submit"
+                          disabled={addingGrade}
+                          className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-bold"
+                        >
+                          {addingGrade ? 'Enregistrement…' : 'Enregistrer la note'}
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  {modalSummary.sortedResults.length === 0 ? (
+                    <p className="text-xs text-slate-500">Aucun exercice complété pour l&apos;instant.</p>
+                  ) : (
+                    <div className="space-y-1.5 max-h-56 overflow-y-auto pr-0.5">
+                      {modalSummary.sortedResults.map((r) => {
+                        const labelTitle =
+                          r.titre || lessons.find((l) => l.id === r.lessonId)?.titre || 'Leçon';
+                        const isEditing = editingResultId === r.id;
+                        return (
+                          <div
+                            key={r.id}
+                            className="flex flex-wrap items-center justify-between gap-2 text-xs p-2.5 rounded-xl bg-slate-50 border border-slate-100"
+                          >
+                            {isEditing ? (
+                              <div className="flex-1 flex flex-wrap items-center gap-2">
+                                <input
+                                  type="text"
+                                  value={editTitleInput}
+                                  onChange={(e) => setEditTitleInput(e.target.value)}
+                                  aria-label="Modifier le titre de la note"
+                                  className="flex-1 min-w-[130px] px-2.5 py-1 rounded-lg border border-blue-300 bg-white text-xs font-semibold text-slate-900"
+                                />
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={20}
+                                  step={0.5}
+                                  value={editScoreInput}
+                                  onChange={(e) => setEditScoreInput(e.target.value)}
+                                  aria-label="Modifier la note sur 20"
+                                  className="w-16 px-2 py-1 rounded-lg border border-blue-300 bg-white text-xs font-mono font-bold text-slate-900"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={editSaving}
+                                  onClick={async () => {
+                                    const parsed = Number(editScoreInput.replace(',', '.'));
+                                    if (!Number.isFinite(parsed) || parsed < 0 || parsed > 20) {
+                                      setGradeFeedback('⚠️ La note doit être comprise entre 0 et 20.');
+                                      return;
+                                    }
+                                    setEditSaving(true);
+                                    setGradeFeedback(null);
+                                    try {
+                                      await onUpdateResultScore({
+                                        resultId: r.id,
+                                        score: parsed,
+                                        titre: editTitleInput.trim() || labelTitle,
+                                      });
+                                      setEditingResultId(null);
+                                      setGradeFeedback('✅ Note modifiée et totaux recalculés.');
+                                    } catch (err) {
+                                      setGradeFeedback(
+                                        `⚠️ ${err instanceof Error ? err.message : 'Erreur de modification.'}`
+                                      );
+                                    } finally {
+                                      setEditSaving(false);
+                                    }
+                                  }}
+                                  className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold"
+                                >
+                                  OK
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={editSaving}
+                                  onClick={() => setEditingResultId(null)}
+                                  className="px-2 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold"
+                                >
+                                  Annuler
+                                </button>
+                              </div>
+                            ) : (
+                              <>
+                                <span className="font-semibold text-slate-800 truncate pr-2 flex-1 min-w-[140px]">
+                                  {labelTitle} ({r.type === 'evaluation' ? 'Éval' : 'Exo'})
+                                </span>
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <span className="font-mono font-bold text-blue-600 tabular-nums">
+                                    {formatFrenchNumber(r.score)}/20 · {formatShortDate(r.date)}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    title="Modifier cette note"
+                                    aria-label={`Modifier la note ${labelTitle}`}
+                                    onClick={() => {
+                                      setEditingResultId(r.id);
+                                      setEditScoreInput(String(r.score));
+                                      setEditTitleInput(labelTitle);
+                                      setGradeFeedback(null);
+                                    }}
+                                    className="p-1 rounded-lg hover:bg-blue-100 text-blue-700 transition-colors"
+                                  >
+                                    <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    title="Supprimer cette note"
+                                    aria-label={`Supprimer la note ${labelTitle}`}
+                                    onClick={() =>
+                                      setResultToDelete({
+                                        result: r,
+                                        studentName: studentFullName,
+                                        lessonTitle: labelTitle,
+                                      })
+                                    }
+                                    className="p-1 rounded-lg hover:bg-rose-100 text-rose-600 transition-colors"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                  </button>
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Badges verrouillés */}
+                <div>
+                  <h4 className="text-xs font-bold text-slate-500 mb-2">
+                    Badges verrouillés ({modalSummary.lockedBadges.length})
+                  </h4>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {modalSummary.lockedBadges.map((badge) => (
                       <div
-                        key={r.id}
-                        className="flex items-center justify-between text-xs p-2.5 rounded-xl bg-slate-50 border border-slate-100"
+                        key={badge.id}
+                        data-testid={`modal-badge-locked-${badge.id}`}
+                        title={badge.lockedReason}
+                        className="px-2.5 py-2 rounded-xl bg-slate-100/80 border border-slate-200 text-[11px] text-slate-500 flex items-start gap-2"
                       >
-                        <span className="font-semibold text-slate-800 truncate pr-2">
-                          {lessons.find((l) => l.id === r.lessonId)?.titre ?? 'Leçon'} (
-                          {r.type === 'evaluation' ? 'Éval' : 'Exo'})
-                        </span>
-                        <span className="font-mono font-bold text-blue-600 shrink-0 tabular-nums">
-                          {r.score}/20 · {formatShortDate(r.date)}
-                        </span>
+                        <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0 mt-0.5" aria-hidden="true" />
+                        <div className="min-w-0 leading-snug">
+                          <p className="font-bold text-slate-700 truncate">
+                            {badge.emoji} {badge.nom}
+                          </p>
+                          <p className="text-[10px] text-slate-500">{badge.lockedReason}</p>
+                        </div>
                       </div>
                     ))}
+                  </div>
                 </div>
-              )}
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          );
+        })()}
 
       {/* MODAL CONFIRMATION SUPPRESSION ÉLÈVE */}
       {studentToDelete && (

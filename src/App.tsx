@@ -674,7 +674,9 @@ export default function App() {
             student={activeStudent}
             school={primarySchool}
             lessons={data.lessons}
+            results={data.results}
             ateliers={data.ateliers}
+            scratchProjects={data.scratchProjects}
             isProfMode={isProfMode}
             onNavigate={(tab) => setActiveTab(tab)}
             onOpenLessonFromHome={handleOpenLessonFromHome}
@@ -773,6 +775,8 @@ export default function App() {
             student={activeStudent}
             results={data.results}
             lessons={data.lessons}
+            ateliers={data.ateliers}
+            scratchProjects={data.scratchProjects}
             scratchCount={studentScratchCount}
             onOpenScratch={() => setActiveTab('scratch')}
             onSwitchStudent={handleStudentLogout}
@@ -795,6 +799,8 @@ export default function App() {
             onAcceptRequest={(req) => data.acceptStudentRequest(req, existingStudentCodes)}
             onRefuseRequest={data.refuseStudentRequest}
             onDeleteStudent={data.deleteStudent}
+            onAddResult={data.addManualResult}
+            onUpdateResultScore={data.updateResultScore}
             onDeleteResult={data.deleteResult}
             onRegenerateStudentCode={(st) =>
               data.regenerateStudentCode(st, existingStudentCodes)

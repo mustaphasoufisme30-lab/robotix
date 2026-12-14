@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { Check, Copy, Lock, LogOut } from 'lucide-react';
-import type { Lesson, Result, Student } from '../types';
+import type { Atelier, Lesson, Result, ScratchProject, Student } from '../types';
 import {
-  BADGE_CATALOG,
+  computeStudentStatsAndBadges,
+  formatFrenchNumber,
   formatShortDate,
   getAvatarEmoji,
-  getRobotixLevel,
 } from '../utils/robotixLogic';
 import { useLanguage } from '../context/LanguageContext';
 import { getTranslatedLessonTitle, translateRobotixLevelName } from '../utils/i18n';
@@ -14,6 +14,8 @@ interface ProfileViewProps {
   student: Student | null;
   results: Result[];
   lessons: Lesson[];
+  ateliers?: Atelier[];
+  scratchProjects?: ScratchProject[];
   scratchCount?: number;
   onOpenScratch?: () => void;
   onSwitchStudent: () => void;
@@ -55,6 +57,8 @@ export function ProfileView({
   student,
   results,
   lessons,
+  ateliers = [],
+  scratchProjects = [],
   scratchCount = 0,
   onOpenScratch,
   onSwitchStudent,
@@ -80,9 +84,13 @@ export function ProfileView({
     );
   }
 
-  const levelInfo = getRobotixLevel(student.points);
-  const myResults = results.filter((r) => r.studentId === student.id);
-  const earnedBadgeSet = new Set(student.badges ?? []);
+  const summary = computeStudentStatsAndBadges(
+    student,
+    results,
+    ateliers,
+    scratchProjects
+  );
+  const { levelInfo, sortedResults: myResults } = summary;
 
   const handleCopyStudentCode = async () => {
     if (!student.codeEleve) return;
@@ -180,17 +188,32 @@ export function ProfileView({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-4">
-            <div className="px-5 py-3.5 rounded-2xl bg-blue-50 border border-blue-100 text-center">
-              <p className="text-xs font-semibold text-blue-700">Points Robotix</p>
-              <p className="font-display text-3xl font-extrabold text-blue-600 tabular-nums">
-                {student.points}
+          <div className="grid grid-cols-3 gap-2 sm:gap-3">
+            <div className="px-2 sm:px-4 py-3 sm:py-3.5 rounded-2xl bg-blue-50 border border-blue-100 text-center">
+              <p className="text-[11px] sm:text-xs font-semibold text-blue-700">Points</p>
+              <p
+                data-testid="profile-total-points"
+                className="font-display text-xl sm:text-3xl font-extrabold text-blue-600 tabular-nums whitespace-nowrap"
+              >
+                {formatFrenchNumber(summary.totalPoints)}
               </p>
             </div>
-            <div className="px-5 py-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-center">
-              <p className="text-xs font-semibold text-amber-800">Badges gagnés</p>
-              <p className="font-display text-3xl font-extrabold text-amber-600 tabular-nums">
-                {student.badges.length}
+            <div className="px-2 sm:px-4 py-3 sm:py-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-center">
+              <p className="text-[11px] sm:text-xs font-semibold text-amber-800">Badges</p>
+              <p
+                data-testid="profile-badges-count"
+                className="font-display text-xl sm:text-3xl font-extrabold text-amber-600 tabular-nums whitespace-nowrap"
+              >
+                {summary.unlockedBadges.length}
+              </p>
+            </div>
+            <div className="px-2 sm:px-4 py-3 sm:py-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-center">
+              <p className="text-[11px] sm:text-xs font-semibold text-emerald-800">Moyenne</p>
+              <p
+                data-testid="profile-average"
+                className="font-display text-lg sm:text-3xl font-extrabold text-emerald-700 tabular-nums whitespace-nowrap"
+              >
+                {summary.formattedAverage}
               </p>
             </div>
           </div>
@@ -204,7 +227,7 @@ export function ProfileView({
             </span>
             <span className="font-mono text-xs font-bold text-blue-600 tabular-nums">
               {levelInfo.nextThreshold
-                ? `${student.points} / ${levelInfo.nextThreshold} pts (encore ${levelInfo.pointsToNext} pts !)`
+                ? `${formatFrenchNumber(summary.totalPoints)} / ${levelInfo.nextThreshold} pts (encore ${formatFrenchNumber(levelInfo.pointsToNext)} pts !)`
                 : 'Niveau Maître Roboticien atteint ! 👑'}
             </span>
           </div>
@@ -247,7 +270,7 @@ export function ProfileView({
       </section>
 
       {/* Collection de Badges */}
-      <section className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 space-y-5">
+      <section className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="font-display text-2xl font-extrabold text-slate-900">
@@ -258,51 +281,80 @@ export function ProfileView({
             </p>
           </div>
           <span className="font-mono text-sm font-bold text-slate-700 tabular-nums">
-            {BADGE_CATALOG.filter((b) => earnedBadgeSet.has(b.id)).length} / {BADGE_CATALOG.length}
+            {summary.unlockedBadges.length} / {summary.badgeStatuses.length}
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-          {BADGE_CATALOG.map((badge) => {
-            const unlocked = earnedBadgeSet.has(badge.id);
-            return (
-              <div
-                key={badge.id}
-                className={`rounded-2xl border p-4 flex flex-col items-center text-center transition-all ${
-                  unlocked
-                    ? `${badge.colorClass} shadow-xs`
-                    : 'bg-slate-100/80 border-slate-200 text-slate-400 grayscale'
-                }`}
-              >
-                <div className="relative mb-2">
-                  <span className="text-4xl block" aria-hidden="true">
+        {/* Badges obtenus */}
+        <div className="space-y-2.5">
+          <h3 className="text-xs font-extrabold uppercase tracking-wider text-emerald-700">
+            Badges obtenus ({summary.unlockedBadges.length})
+          </h3>
+          {summary.unlockedBadges.length === 0 ? (
+            <p className="text-sm text-slate-500">
+              Réalise un premier exercice pour débloquer ton premier badge !
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+              {summary.unlockedBadges.map((badge) => (
+                <div
+                  key={badge.id}
+                  data-testid={`profile-badge-unlocked-${badge.id}`}
+                  className={`rounded-2xl border p-4 flex flex-col items-center text-center shadow-xs ${badge.colorClass}`}
+                >
+                  <span className="text-4xl block mb-1.5" aria-hidden="true">
                     {badge.emoji}
                   </span>
-                  {!unlocked && (
-                    <span
-                      title="Badge verrouillé"
-                      className="absolute -bottom-1 -right-2 w-6 h-6 rounded-full bg-slate-700 text-white flex items-center justify-center"
-                    >
-                      <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-                    </span>
-                  )}
+                  <h4 className="font-display text-sm font-extrabold text-slate-900">
+                    {badge.nom}
+                  </h4>
+                  <p className="text-[11px] leading-snug mt-1 opacity-85">
+                    {badge.description}
+                  </p>
+                  <span className="mt-2 text-[11px] font-bold text-emerald-800">
+                    Obtenu{badge.unlockedAt ? ` · ${formatShortDate(badge.unlockedAt)}` : ' ✅'}
+                  </span>
                 </div>
-                <h3
-                  className={`font-display text-sm font-extrabold ${
-                    unlocked ? 'text-slate-900' : 'text-slate-500'
-                  }`}
-                >
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Badges verrouillés */}
+        <div className="space-y-2.5 pt-2 border-t border-slate-100">
+          <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+            Badges verrouillés ({summary.lockedBadges.length})
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            {summary.lockedBadges.map((badge) => (
+              <div
+                key={badge.id}
+                data-testid={`profile-badge-locked-${badge.id}`}
+                className="rounded-2xl border border-slate-200 bg-slate-100/80 text-slate-500 p-4 flex flex-col items-center text-center"
+              >
+                <div className="relative mb-1.5">
+                  <span className="text-4xl block grayscale opacity-70" aria-hidden="true">
+                    {badge.emoji}
+                  </span>
+                  <span
+                    title="Badge verrouillé"
+                    className="absolute -bottom-1 -right-2 w-6 h-6 rounded-full bg-slate-700 text-white flex items-center justify-center"
+                  >
+                    <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                  </span>
+                </div>
+                <h4 className="font-display text-sm font-extrabold text-slate-600">
                   {badge.nom}
-                </h3>
-                <p className="text-[11px] leading-snug mt-1 opacity-85">
-                  {badge.description}
+                </h4>
+                <p className="text-[11px] leading-snug mt-1 text-slate-500">
+                  {badge.condition}
                 </p>
-                <span className="mt-2 text-[11px] font-bold">
-                  {unlocked ? 'Gagné ✅' : 'Verrouillé 🔒'}
+                <span className="mt-2 px-2.5 py-0.5 rounded-full bg-slate-200/80 text-slate-700 text-[11px] font-bold">
+                  🔒 {badge.lockedReason}
                 </span>
               </div>
-            );
-          })}
+            ))}
+          </div>
         </div>
       </section>
 
@@ -339,11 +391,11 @@ export function ProfileView({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {myResults.slice(0, 12).map((res) => {
+                {myResults.slice(0, 20).map((res) => {
                   const foundLesson = lessons.find((l) => l.id === res.lessonId);
-                  const lessonTitle = foundLesson
-                    ? getTranslatedLessonTitle(foundLesson, lang)
-                    : 'ROBOTIX';
+                  const lessonTitle =
+                    res.titre ||
+                    (foundLesson ? getTranslatedLessonTitle(foundLesson, lang) : 'ROBOTIX');
                   return (
                     <tr key={res.id}>
                       <td className="py-3 pr-4 font-semibold text-slate-900">{lessonTitle}</td>
@@ -351,7 +403,7 @@ export function ProfileView({
                         {res.type === 'evaluation' ? t.lessonsTabEvaluation : t.lessonsTabExercise}
                       </td>
                       <td className="py-3 px-4 font-mono font-bold text-blue-600 tabular-nums">
-                        {res.score} / 20
+                        {formatFrenchNumber(res.score)}/20
                       </td>
                       <td className="py-3 pl-4 text-slate-500 text-xs">
                         {formatShortDate(res.date)}
