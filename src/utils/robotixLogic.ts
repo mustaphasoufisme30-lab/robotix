@@ -1401,14 +1401,16 @@ export function buildGeminiQuizPrompt(
   niveau: string,
   nombre: number,
   type: 'exercice' | 'evaluation' = 'exercice',
-  matiere = ''
+  matiere = '',
+  difficulte = ''
 ): string {
   const cleanTitre = (titre ?? '').trim() || 'Informatique';
   const cleanNiveau = (niveau ?? '').trim() || 'CE1';
   const cleanCount = Number.isFinite(nombre) && nombre > 0 ? Math.floor(nombre) : 5;
   const cleanMatiere = matiere.trim() ? `, Matière : ${matiere.trim()}` : '';
+  const cleanDifficulte = difficulte.trim() ? `, Difficulté : ${difficulte.trim()}` : '';
   const kind = type === 'evaluation' ? "une évaluation" : 'un QCM';
-  return `Tu es un prof d'informatique au Maroc. Crée ${kind} de ${cleanCount} questions. Réponds UNIQUEMENT en JSON valide, sans \`\`\`, sans texte avant. Format : {"questions": [{"question": "...", "options": ["A","B","C","D"], "bonneReponse": 0, "explication": "..."}]} Leçon : ${cleanTitre}, Niveau : ${cleanNiveau}${cleanMatiere}, Nombre : ${cleanCount}`;
+  return `Tu es un prof d'informatique au Maroc. Crée ${kind} de ${cleanCount} questions. Réponds UNIQUEMENT en JSON valide, sans \`\`\`, sans texte avant. Format : {"questions": [{"question": "...", "options": ["A","B","C","D"], "bonneReponse": 0, "explication": "..."}]} Leçon : ${cleanTitre}, Niveau : ${cleanNiveau}${cleanMatiere}${cleanDifficulte}, Nombre : ${cleanCount}`;
 }
 
 /**

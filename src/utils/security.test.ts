@@ -19,8 +19,14 @@ import {
   validateGeminiGeneratePayload,
   verifyFirebaseIdToken,
 } from './serverSecurity';
-import { assertProfAuthForWrite } from './robotixLogic';
+import {
+  assertProfAuthForWrite,
+  buildGeminiQuizPrompt,
+  mapGeminiQuestionsToExerciseQuestions,
+  parseGoogleGeminiHttpResponse,
+} from './robotixLogic';
 import { createApiApp } from '../../server';
+import { createTestVercelApp, handleVercelApiRoute, type VercelNodeRequest } from './vercelApiHandler';
 
 function signTestJwt(
   payload: Record<string, unknown>,
@@ -459,6 +465,157 @@ describe('Live Express HTTP Security & Rate-Limiting PoC', () => {
     assert.equal(contactValidation.ok, true);
     if (contactValidation.ok) {
       assert.equal(contactValidation.data.nom.includes('<script>'), false);
+    }
+  });
+
+  it('Vercel serverless files & adapter handle /api/gemini/generate (5 & 10 questions) without 404 or exposing API key', async () => {
+    for (const rel of [
+      'api/gemini/generate.ts',
+      'api/assistant/chat.ts',
+      'api/auth/csrf.ts',
+      'api/contact.ts',
+    ]) {
+      assert.equal(fs.existsSync(path.resolve(process.cwd(), rel)), true, `Missing ${rel}`);
+    }
+
+    const vercelCfg = JSON.parse(
+      fs.readFileSync(path.resolve(process.cwd(), 'vercel.json'), 'utf8')
+    ) as { functions?: Record<string, { maxDuration?: number }> };
+    assert.equal(vercelCfg.functions?.['api/**/*.ts']?.maxDuration, 30);
+
+    const testApp = createTestVercelApp({ verifyTokenOptions: { certsOverride } });
+    // Simule exactement le runtime Vercel @vercel/node : pré-lecture du corps JSON dans req.body avant d'appeler handleVercelApiRoute
+    const vercelSimServer = http.createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (c) => chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c)));
+      req.on('end', () => {
+        const raw = Buffer.concat(chunks).toString('utf8');
+        const vReq = req as VercelNodeRequest;
+        if (raw) {
+          try {
+            vReq.body = JSON.parse(raw);
+          } catch {
+            vReq.body = raw;
+          }
+        }
+        void handleVercelApiRoute('/api/gemini/generate', vReq, res, testApp);
+      });
+    });
+
+    await new Promise<void>((resolve) => vercelSimServer.listen(0, '127.0.0.1', () => resolve()));
+    const addr = vercelSimServer.address() as { port: number };
+    const vercelBaseUrl = `http://127.0.0.1:${addr.port}`;
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    const adminJwt = signTestJwt(
+      {
+        aud: 'robotix-68abe',
+        iss: 'https://securetoken.google.com/robotix-68abe',
+        sub: 'uid_admin',
+        email: 'mustaphasoufisme@gmail.com',
+        email_verified: true,
+        iat: nowSec - 10,
+        exp: nowSec + 300,
+      },
+      privateKey
+    );
+
+    const prevKey = process.env.GEMINI_API_KEY;
+    const prevFetch = globalThis.fetch;
+    process.env.GEMINI_API_KEY = 'server-secret-test-key-never-exposed';
+
+    const makeMockQuestions = (count: number) =>
+      Array.from({ length: count }, (_, idx) => ({
+        question: `Question ${idx + 1} sur dossier et fichier ?`,
+        options: ['Réponse A', 'Réponse B', 'Réponse C', 'Réponse D'],
+        bonneReponse: 0,
+        explication: `Explication ${idx + 1}`,
+      }));
+
+    try {
+      // Unauthenticated -> 401 (route exists, never 404)
+      const unauth = await prevFetch(`${vercelBaseUrl}/api/gemini/generate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ parts: [{ text: 'test' }] }),
+      });
+      assert.equal(unauth.status, 401);
+
+      // Authenticated 5-question & 10-question generation with pre-parsed Vercel body
+      for (const count of [5, 10] as const) {
+        globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+          const urlStr = String(input);
+          if (urlStr.startsWith(vercelBaseUrl)) {
+            return prevFetch(input, init);
+          }
+          assert.ok(urlStr.includes('generativelanguage.googleapis.com'));
+          const hdrs = (init?.headers ?? {}) as Record<string, string>;
+          assert.equal(hdrs['x-goog-api-key'], 'server-secret-test-key-never-exposed');
+          const upstreamJson = JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [{ text: JSON.stringify({ questions: makeMockQuestions(count) }) }],
+                },
+              },
+            ],
+          });
+          return new Response(upstreamJson, {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }) as typeof fetch;
+
+        const prompt = buildGeminiQuizPrompt(
+          'Différence entre dossier et fichier',
+          'CM1',
+          count,
+          'evaluation',
+          'Informatique & Robotique',
+          'Facile'
+        );
+        assert.ok(prompt.includes('Difficulté : Facile'));
+        assert.ok(prompt.includes('Matière : Informatique & Robotique'));
+
+        const res = await prevFetch(`${vercelBaseUrl}/api/gemini/generate`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${adminJwt}`,
+          },
+          body: JSON.stringify({ parts: [{ text: prompt }] }),
+        });
+        assert.equal(res.status, 200);
+        const bodyText = await res.text();
+        assert.equal(bodyText.includes('server-secret-test-key-never-exposed'), false);
+
+        const envelope = JSON.parse(bodyText) as {
+          rawText: string;
+          upstreamStatus: number;
+          upstreamOk: boolean;
+        };
+        const parsed = parseGoogleGeminiHttpResponse(
+          envelope.upstreamStatus,
+          envelope.upstreamOk,
+          envelope.rawText
+        );
+        assert.equal(parsed.ok, true);
+        if (parsed.ok && !Array.isArray(parsed.data)) {
+          const formatted = mapGeminiQuestionsToExerciseQuestions(
+            parsed.data.questions as unknown[]
+          );
+          assert.equal(formatted.length, count);
+          const totalPts = Math.round(
+            formatted.reduce((acc, q) => acc + q.points, 0) * 10
+          ) / 10;
+          assert.equal(totalPts, 20);
+        }
+      }
+    } finally {
+      globalThis.fetch = prevFetch;
+      if (prevKey === undefined) delete process.env.GEMINI_API_KEY;
+      else process.env.GEMINI_API_KEY = prevKey;
+      await new Promise<void>((resolve) => vercelSimServer.close(() => resolve()));
     }
   });
 });

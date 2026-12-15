@@ -308,7 +308,8 @@ export function ExerciseProfBuilder({
         aiNiveau || targetClasse,
         aiCount,
         type,
-        aiMatiere
+        aiMatiere,
+        aiDifficulty
       );
       const parsedResult = await callGoogleGemini([{ text: prompt }]);
 
@@ -368,7 +369,7 @@ export function ExerciseProfBuilder({
     setErrorMsg(null);
     setLastErrorFromAi(false);
     try {
-      const prompt = `Réponds UNIQUEMENT en JSON valide, sans \`\`\`, sans texte avant. Format : {"questions": [{"question": "...", "options": ["A","B","C","D"], "bonneReponse": 0, "explication": "..."}]} Crée 1 nouvelle question différente de "${target.question}". Leçon : ${aiTitle || lesson.titre}, Niveau : ${aiNiveau || lesson.niveau}, Nombre : 1`;
+      const prompt = `Réponds UNIQUEMENT en JSON valide, sans \`\`\`, sans texte avant. Format : {"questions": [{"question": "...", "options": ["A","B","C","D"], "bonneReponse": 0, "explication": "..."}]} Crée 1 nouvelle question différente de "${target.question}". Leçon : ${aiTitle || lesson.titre}, Niveau : ${aiNiveau || targetClasse}, Matière : ${aiMatiere || 'Informatique'}, Difficulté : ${aiDifficulty}, Nombre : 1`;
       const parsedResult = await callGoogleGemini([{ text: prompt }]);
       if (!parsedResult.ok) {
         setErrorMsg(parsedResult.error);

@@ -30,15 +30,24 @@ export async function callGoogleGemini(
     };
   }
 
-  try {
-    const response = await fetch('/api/gemini/generate', {
+  const postToProxy = async (token: string) =>
+    fetch('/api/gemini/generate', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${idToken}`,
+        Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify({ parts }),
     });
+
+  try {
+    let response = await postToProxy(idToken);
+    if (response.status === 401) {
+      const refreshedToken = await getProfIdToken(true);
+      if (refreshedToken && refreshedToken !== idToken) {
+        response = await postToProxy(refreshedToken);
+      }
+    }
 
     const rawBody = await response.text();
     let parsedEnvelope: { rawText?: string; upstreamStatus?: number; upstreamOk?: boolean; error?: string } | null = null;
@@ -54,6 +63,13 @@ export async function callGoogleGemini(
     }
 
     if (!response.ok) {
+      if (response.status === 404) {
+        return {
+          ok: false,
+          error:
+            'Erreur serveur sécurisé - Code : 404 (route /api/gemini/generate introuvable sur cet hébergement).',
+        };
+      }
       return {
         ok: false,
         error:

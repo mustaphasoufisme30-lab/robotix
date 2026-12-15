@@ -990,6 +990,19 @@ test('GEMINI_MODEL and buildGoogleGeminiUrl target exclusively models/gemini-3.5
   assert.ok(prompt.includes('Les touches du clavier'));
   assert.ok(prompt.includes('Niveau : CE1'));
   assert.ok(prompt.includes('Nombre : 5'));
+
+  const evalPrompt10 = buildGeminiQuizPrompt(
+    'Différence entre dossier et fichier',
+    'CM1',
+    10,
+    'evaluation',
+    'Informatique & Robotique',
+    'Difficile'
+  );
+  assert.ok(evalPrompt10.includes('évaluation'));
+  assert.ok(evalPrompt10.includes('Matière : Informatique & Robotique'));
+  assert.ok(evalPrompt10.includes('Difficulté : Difficile'));
+  assert.ok(evalPrompt10.includes('Nombre : 10'));
 });
 
 test('parseGoogleGeminiHttpResponse formats Google errors and parses candidate JSON cleanly', () => {
