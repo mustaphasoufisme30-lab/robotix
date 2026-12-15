@@ -1,3 +1,4 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import crypto from 'node:crypto';
 import type { Request, Response, NextFunction } from 'express';
 import {
@@ -39,11 +40,13 @@ export function buildContentSecurityPolicy(): string {
   ].join('; ');
 }
 
-export function securityHeadersMiddleware(
-  req: Request,
-  res: Response,
-  next: NextFunction
+export function applySecurityHeaders(
+  req: Pick<IncomingMessage, 'url'> & { path?: string },
+  res: Pick<ServerResponse, 'setHeader' | 'removeHeader'>
 ): void {
+  if (typeof res.removeHeader === 'function') {
+    res.removeHeader('X-Powered-By');
+  }
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
@@ -58,12 +61,23 @@ export function securityHeadersMiddleware(
   res.setHeader('X-DNS-Prefetch-Control', 'off');
   res.setHeader('Content-Security-Policy', buildContentSecurityPolicy());
 
-  if (req.path.startsWith('/api/')) {
+  const reqPath =
+    typeof req.path === 'string' && req.path
+      ? req.path
+      : String(req.url ?? '').split('?')[0];
+  if (reqPath.startsWith('/api/')) {
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
     res.setHeader('Pragma', 'no-cache');
   }
+}
 
+export function securityHeadersMiddleware(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): void {
+  applySecurityHeaders(req, res);
   next();
 }
 
@@ -76,22 +90,25 @@ export interface RateLimiterOptions {
   message?: string;
 }
 
-export function extractClientIp(req: Pick<Request, 'ip' | 'headers' | 'socket'>): string {
+export function extractClientIp(
+  req: Pick<IncomingMessage, 'headers' | 'socket'> & { ip?: string }
+): string {
   const forwarded = req.headers?.['x-forwarded-for'];
   if (typeof forwarded === 'string' && forwarded.trim()) {
     return forwarded.split(',')[0].trim();
   }
+  if (Array.isArray(forwarded) && forwarded[0]) {
+    return String(forwarded[0]).split(',')[0].trim();
+  }
   return req.ip || req.socket?.remoteAddress || 'unknown';
 }
 
-export function createRateLimiter(options: RateLimiterOptions) {
+export function createSlidingWindowRateLimiter(options: RateLimiterOptions) {
   const buckets = new Map<string, number[]>();
 
-  return function rateLimiterMiddleware(
-    req: Request,
-    res: Response,
-    next: NextFunction
-  ): void {
+  return function checkRateLimit(
+    req: Pick<IncomingMessage, 'headers' | 'socket'> & { ip?: string }
+  ): { allowed: true } | { allowed: false; retryAfterSec: number; message: string } {
     const now = Date.now();
     const windowStart = now - options.windowMs;
     const ip = extractClientIp(req);
@@ -102,19 +119,18 @@ export function createRateLimiter(options: RateLimiterOptions) {
     if (timestamps.length >= options.maxRequests) {
       const oldest = timestamps[0] ?? now;
       const retryAfterSec = Math.max(1, Math.ceil((oldest + options.windowMs - now) / 1000));
-      res.setHeader('Retry-After', String(retryAfterSec));
-      res.status(429).json({
-        error:
+      return {
+        allowed: false,
+        retryAfterSec,
+        message:
           options.message ||
           'Trop de requêtes détectées. Patiente quelques instants avant de réessayer.',
-      });
-      return;
+      };
     }
 
     timestamps.push(now);
     buckets.set(key, timestamps);
 
-    // Nettoyage périodique léger pour éviter toute fuite mémoire
     if (buckets.size > 5000) {
       for (const [entryKey, list] of buckets.entries()) {
         const recent = list.filter((ts) => ts > windowStart);
@@ -126,6 +142,27 @@ export function createRateLimiter(options: RateLimiterOptions) {
       }
     }
 
+    return { allowed: true };
+  };
+}
+
+export function createRateLimiter(options: RateLimiterOptions) {
+  const checkRateLimit = createSlidingWindowRateLimiter(options);
+
+  return function rateLimiterMiddleware(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): void {
+    const result = checkRateLimit(req);
+    if (!result.allowed) {
+      res.setHeader('Retry-After', String(result.retryAfterSec));
+      res.status(429).json({
+        errorCode: 'RATE_LIMITED',
+        error: result.message,
+      });
+      return;
+    }
     next();
   };
 }

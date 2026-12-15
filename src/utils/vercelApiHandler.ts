@@ -1,104 +1,69 @@
-import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { ApiAppOptions } from '../../server';
-import { createApiApp } from '../../server';
+import type { ServerResponse } from 'node:http';
+import {
+  createApiRateLimiters,
+  handleAssistantChatRequest,
+  handleAuthCsrfRequest,
+  handleContactRequest,
+  handleGeminiGenerateRequest,
+  sendJson,
+  type ApiHandlerOptions,
+  type ApiRateLimiters,
+  type VercelNodeRequest,
+} from '../server/apiHandlers';
 
-let cachedApp: ReturnType<typeof createApiApp> | null = null;
-
-function getSharedApiApp() {
-  if (!cachedApp) {
-    cachedApp = createApiApp();
-  }
-  return cachedApp;
-}
-
-export interface VercelNodeRequest extends IncomingMessage {
-  body?: unknown;
-  query?: Record<string, string | string[]>;
-  _body?: boolean;
-}
+export type { ApiHandlerOptions, ApiRateLimiters, VercelNodeRequest };
 
 /**
- * Délègue les fonctions serverless Vercel (`/api/**`) vers l'application Express
- * unique définie dans `server.ts`, sans dupliquer les routes ni la logique IA/sécurité.
+ * Route directement les fonctions serverless Vercel (`/api/**`) vers les gestionnaires
+ * autonomes de `src/server/apiHandlers.ts` (sans importer `server.ts`, `express` ni `vite`).
  */
-export function handleVercelApiRoute(
+export async function handleVercelApiRoute(
   canonicalPath: string,
   req: VercelNodeRequest,
   res: ServerResponse,
-  appOverride?: ReturnType<typeof createApiApp>
+  options: ApiHandlerOptions = {},
+  limiters?: ApiRateLimiters
 ): Promise<void> {
   const rawUrl = String(req.url ?? '');
   const qIndex = rawUrl.indexOf('?');
   const querySuffix = qIndex !== -1 ? rawUrl.slice(qIndex) : '';
   req.url = `${canonicalPath}${querySuffix}`;
 
-  // Vercel pré-analyse souvent req.body avant d'invoquer la fonction : éviter que express.json() bloque sur le flux déjà lu
-  if (req.body !== undefined) {
-    if (typeof req.body === 'string') {
-      const trimmed = req.body.trim();
-      if (trimmed) {
-        try {
-          req.body = JSON.parse(trimmed);
-          req._body = true;
-        } catch {
-          res.statusCode = 400;
-          res.setHeader('Content-Type', 'application/json; charset=utf-8');
-          res.end(JSON.stringify({ error: 'Requête JSON invalide.' }));
-          return Promise.resolve();
-        }
-      } else {
-        req.body = {};
-        req._body = true;
-      }
-    } else if (Buffer.isBuffer(req.body)) {
-      const text = req.body.toString('utf8').trim();
-      if (text) {
-        try {
-          req.body = JSON.parse(text);
-          req._body = true;
-        } catch {
-          res.statusCode = 400;
-          res.setHeader('Content-Type', 'application/json; charset=utf-8');
-          res.end(JSON.stringify({ error: 'Requête JSON invalide.' }));
-          return Promise.resolve();
-        }
-      } else {
-        req.body = {};
-        req._body = true;
-      }
-    } else if (typeof req.body === 'object') {
-      req._body = true;
+  try {
+    switch (canonicalPath) {
+      case '/api/gemini/generate':
+        await handleGeminiGenerateRequest(req, res, options, limiters);
+        return;
+      case '/api/assistant/chat':
+        await handleAssistantChatRequest(req, res, limiters);
+        return;
+      case '/api/auth/csrf':
+        await handleAuthCsrfRequest(req, res, limiters);
+        return;
+      case '/api/contact':
+        await handleContactRequest(req, res, limiters);
+        return;
+      default:
+        sendJson(res, 404, {
+          ok: false,
+          errorCode: 'ROUTE_NOT_FOUND',
+          error: 'Route API introuvable.',
+        });
+        return;
     }
-  }
-
-  const app = appOverride ?? getSharedApiApp();
-
-  return new Promise<void>((resolve) => {
-    let settled = false;
-    const done = () => {
-      if (!settled) {
-        settled = true;
-        resolve();
-      }
-    };
-    res.once('finish', done);
-    res.once('close', done);
-
-    app(req as never, res as never, (err?: unknown) => {
-      if (err && !res.headersSent) {
-        res.statusCode = 500;
-        res.setHeader('Content-Type', 'application/json; charset=utf-8');
-        res.end(JSON.stringify({ error: 'Erreur interne du serveur.' }));
-      } else if (!res.headersSent) {
-        res.statusCode = 404;
-        res.setHeader('Content-Type', 'application/json; charset=utf-8');
-        res.end(JSON.stringify({ error: 'Route API introuvable.' }));
-      }
-      done();
+  } catch (err) {
+    console.error(
+      `[ROBOTIX VERCEL ADAPTER][${canonicalPath}]`,
+      err instanceof Error ? err.message : String(err)
+    );
+    sendJson(res, 500, {
+      ok: false,
+      errorCode: 'SERVER_INTERNAL_ERROR',
+      error: 'Erreur serveur sécurisé (500) : incident interne du serveur.',
     });
-  });
+  }
 }
 
-export function createTestVercelApp(options: ApiAppOptions) {
-  return createApiApp(options);
+export function createIsolatedRateLimiters(): ApiRateLimiters {
+  return createApiRateLimiters();
 }

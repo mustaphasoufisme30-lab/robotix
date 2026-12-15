@@ -101,6 +101,8 @@ export function ExerciseProfBuilder({
     setQuestions(existingExercise?.questions ?? []);
     setTargetClasse(existingExercise?.classe ?? lesson.classe ?? lesson.niveau);
     setTargetGroupe(existingExercise?.groupe ?? lesson.groupe ?? 'Tous');
+    setAiTitle(lesson.titre);
+    setAiNiveau(existingExercise?.classe ?? lesson.classe ?? lesson.niveau);
     setDocUrlInput(
       existingExercise?.fichier_URL && existingExercise.fichier_URL.startsWith('http')
         ? existingExercise.fichier_URL
@@ -113,7 +115,7 @@ export function ExerciseProfBuilder({
     } else {
       setMode('choose');
     }
-  }, [lesson.id, type, existingExercise?.updatedAt]);
+  }, [lesson.id, lesson.titre, lesson.classe, lesson.niveau, lesson.groupe, type, existingExercise?.updatedAt]);
 
   // Formulaire Gemini
   const [aiTitle, setAiTitle] = useState(lesson.titre);
@@ -336,23 +338,32 @@ export function ExerciseProfBuilder({
 
       setLastErrorFromAi(false);
       setQuestions(formatted);
-      await onSaveExercise(lesson.id, type, formatted, 'brouillon', {
-        codeEcole: lesson.codeEcole || school?.codeEcole || '',
-        classe: targetClasse,
-        groupe: targetGroupe,
-        titre: lesson.titre,
-        fichier_URL: existingExercise?.fichier_URL ?? '',
-        fichier_nom: existingExercise?.fichier_nom ?? '',
-        fichier_type: existingExercise?.fichier_type ?? '',
-      });
       setMode('manual');
-      setSuccessMsg('Brouillon généré avec succès !');
+
+      try {
+        await onSaveExercise(lesson.id, type, formatted, 'brouillon', {
+          codeEcole: lesson.codeEcole || school?.codeEcole || '',
+          classe: targetClasse,
+          groupe: targetGroupe,
+          titre: lesson.titre,
+          fichier_URL: existingExercise?.fichier_URL ?? '',
+          fichier_nom: existingExercise?.fichier_nom ?? '',
+          fichier_type: existingExercise?.fichier_type ?? '',
+        });
+        setSuccessMsg('Brouillon généré et enregistré avec succès !');
+      } catch (saveErr) {
+        setErrorMsg(
+          saveErr instanceof Error
+            ? `Questions générées par Gemini, mais échec d'enregistrement du brouillon dans Firestore : ${saveErr.message}`
+            : "Questions générées par Gemini, mais impossible d'enregistrer le brouillon dans Firestore."
+        );
+      }
     } catch (err) {
       setLastErrorFromAi(true);
       setErrorMsg(
         err instanceof Error
-          ? `Erreur Google - Code : 0 - ${err.message}`
-          : 'Erreur Google - Code : 0 - Erreur inattendue lors de la génération.'
+          ? err.message
+          : 'Erreur inattendue lors de la génération Gemini.'
       );
     } finally {
       setGenerating(false);

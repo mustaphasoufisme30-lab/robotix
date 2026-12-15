@@ -50,12 +50,19 @@ export async function callGoogleGemini(
     }
 
     const rawBody = await response.text();
-    let parsedEnvelope: { rawText?: string; upstreamStatus?: number; upstreamOk?: boolean; error?: string } | null = null;
+    let parsedEnvelope: {
+      rawText?: string;
+      upstreamStatus?: number;
+      upstreamOk?: boolean;
+      errorCode?: string;
+      error?: string;
+    } | null = null;
     try {
       parsedEnvelope = JSON.parse(rawBody) as {
         rawText?: string;
         upstreamStatus?: number;
         upstreamOk?: boolean;
+        errorCode?: string;
         error?: string;
       };
     } catch {
@@ -63,6 +70,12 @@ export async function callGoogleGemini(
     }
 
     if (!response.ok) {
+      if (parsedEnvelope?.error) {
+        return {
+          ok: false,
+          error: parsedEnvelope.error,
+        };
+      }
       if (response.status === 404) {
         return {
           ok: false,
@@ -70,11 +83,36 @@ export async function callGoogleGemini(
             'Erreur serveur sécurisé - Code : 404 (route /api/gemini/generate introuvable sur cet hébergement).',
         };
       }
+      if (response.status === 401 || response.status === 403) {
+        return {
+          ok: false,
+          error: `Erreur d'authentification Professeur - Code : ${response.status}. Reconnecte-toi avec Google puis réessaie.`,
+        };
+      }
+      if (response.status === 429) {
+        return {
+          ok: false,
+          error:
+            'Quota Gemini ou limite de requêtes atteinte - Code : 429. Patiente une minute avant de réessayer.',
+        };
+      }
+      if (response.status === 503) {
+        return {
+          ok: false,
+          error:
+            'Configuration Gemini absente sur le serveur - Code : 503 (vérifie la clé API serveur dans Vercel).',
+        };
+      }
+      if (response.status === 500) {
+        return {
+          ok: false,
+          error:
+            'Erreur serveur sécurisé - Code : 500 (incident interne sur /api/gemini/generate).',
+        };
+      }
       return {
         ok: false,
-        error:
-          parsedEnvelope?.error ||
-          `Erreur serveur sécurisé - Code : ${response.status}`,
+        error: `Erreur serveur sécurisé - Code : ${response.status}`,
       };
     }
 

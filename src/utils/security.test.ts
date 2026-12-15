@@ -26,7 +26,16 @@ import {
   parseGoogleGeminiHttpResponse,
 } from './robotixLogic';
 import { createApiApp } from '../../server';
-import { createTestVercelApp, handleVercelApiRoute, type VercelNodeRequest } from './vercelApiHandler';
+import {
+  classifyGeminiUpstreamError,
+  isConfiguredGeminiKey,
+  redactSensitiveTokens,
+} from '../server/apiHandlers';
+import {
+  createIsolatedRateLimiters,
+  handleVercelApiRoute,
+  type VercelNodeRequest,
+} from './vercelApiHandler';
 
 function signTestJwt(
   payload: Record<string, unknown>,
@@ -483,7 +492,15 @@ describe('Live Express HTTP Security & Rate-Limiting PoC', () => {
     ) as { functions?: Record<string, { maxDuration?: number }> };
     assert.equal(vercelCfg.functions?.['api/**/*.ts']?.maxDuration, 30);
 
-    const testApp = createTestVercelApp({ verifyTokenOptions: { certsOverride } });
+    const adapterSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/utils/vercelApiHandler.ts'),
+      'utf8'
+    );
+    assert.equal(adapterSrc.includes('../../server'), false);
+    assert.equal(adapterSrc.includes("import('vite')"), false);
+    assert.equal(fs.existsSync(path.resolve(process.cwd(), 'server.js')), false);
+
+    const isolatedLimiters = createIsolatedRateLimiters();
     // Simule exactement le runtime Vercel @vercel/node : pré-lecture du corps JSON dans req.body avant d'appeler handleVercelApiRoute
     const vercelSimServer = http.createServer((req, res) => {
       const chunks: Buffer[] = [];
@@ -498,7 +515,13 @@ describe('Live Express HTTP Security & Rate-Limiting PoC', () => {
             vReq.body = raw;
           }
         }
-        void handleVercelApiRoute('/api/gemini/generate', vReq, res, testApp);
+        void handleVercelApiRoute(
+          '/api/gemini/generate',
+          vReq,
+          res,
+          { verifyTokenOptions: { certsOverride } },
+          isolatedLimiters
+        );
       });
     });
 
@@ -611,11 +634,85 @@ describe('Live Express HTTP Security & Rate-Limiting PoC', () => {
           assert.equal(totalPts, 20);
         }
       }
+
+      // Missing / placeholder GEMINI_API_KEY -> 503 GEMINI_CONFIG_ERROR (jamais 500)
+      process.env.GEMINI_API_KEY = 'MY_GEMINI_API_KEY';
+      const missingKeyRes = await prevFetch(`${vercelBaseUrl}/api/gemini/generate`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminJwt}`,
+        },
+        body: JSON.stringify({ parts: [{ text: 'Différence entre dossier et fichier' }] }),
+      });
+      assert.equal(missingKeyRes.status, 503);
+      const missingKeyBody = (await missingKeyRes.json()) as { errorCode?: string; error?: string };
+      assert.equal(missingKeyBody.errorCode, 'GEMINI_CONFIG_ERROR');
+      assert.ok(missingKeyBody.error?.includes('GEMINI_API_KEY'));
+
+      // Upstream Gemini 429 quota -> 429 GEMINI_QUOTA_EXCEEDED
+      process.env.GEMINI_API_KEY = 'AIzaSyFakeKeyForTestingPurposes123456';
+      globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+        if (String(input).startsWith(vercelBaseUrl)) return prevFetch(input, init);
+        return new Response('{"error":{"status":"RESOURCE_EXHAUSTED","message":"Quota exceeded"}}', {
+          status: 429,
+        });
+      }) as typeof fetch;
+      const quotaRes = await prevFetch(`${vercelBaseUrl}/api/gemini/generate`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminJwt}`,
+        },
+        body: JSON.stringify({ parts: [{ text: 'Test quota' }] }),
+      });
+      assert.equal(quotaRes.status, 429);
+      const quotaBody = (await quotaRes.json()) as { errorCode?: string };
+      assert.equal(quotaBody.errorCode, 'GEMINI_QUOTA_EXCEEDED');
+
+      // Upstream Gemini 403 invalid key -> 502 GEMINI_CONFIG_ERROR without key leakage
+      globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+        if (String(input).startsWith(vercelBaseUrl)) return prevFetch(input, init);
+        return new Response('{"error":{"status":"PERMISSION_DENIED","message":"API_KEY_INVALID AIzaSySecretExample123456789"}}', {
+          status: 403,
+        });
+      }) as typeof fetch;
+      const cfgRes = await prevFetch(`${vercelBaseUrl}/api/gemini/generate`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminJwt}`,
+        },
+        body: JSON.stringify({ parts: [{ text: 'Test config' }] }),
+      });
+      assert.equal(cfgRes.status, 502);
+      const cfgText = await cfgRes.text();
+      assert.equal(cfgText.includes('AIzaSySecretExample'), false);
     } finally {
       globalThis.fetch = prevFetch;
       if (prevKey === undefined) delete process.env.GEMINI_API_KEY;
       else process.env.GEMINI_API_KEY = prevKey;
       await new Promise<void>((resolve) => vercelSimServer.close(() => resolve()));
     }
+  });
+
+  it('Classifies Gemini errors and redacts API keys & bearer tokens safely', () => {
+    assert.equal(isConfiguredGeminiKey(undefined), null);
+    assert.equal(isConfiguredGeminiKey('MY_GEMINI_API_KEY'), null);
+    assert.equal(isConfiguredGeminiKey('AIzaSyValidKeyExample1234567'), 'AIzaSyValidKeyExample1234567');
+
+    const redacted = redactSensitiveTokens(
+      'Failed key=AIzaSyAbCdEfGhIjKlMnOpQrStUvWxYz123 with Bearer eyJhbGciOiJSUzI1NiJ9.abc.def'
+    );
+    assert.equal(redacted.includes('AIzaSy'), false);
+    assert.equal(redacted.includes('eyJhbGci'), false);
+
+    const quotaErr = classifyGeminiUpstreamError(429, 'RESOURCE_EXHAUSTED');
+    assert.equal(quotaErr.httpStatus, 429);
+    assert.equal(quotaErr.errorCode, 'GEMINI_QUOTA_EXCEEDED');
+
+    const keyErr = classifyGeminiUpstreamError(403, 'API_KEY_INVALID');
+    assert.equal(keyErr.httpStatus, 502);
+    assert.equal(keyErr.errorCode, 'GEMINI_CONFIG_ERROR');
   });
 });
