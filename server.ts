@@ -2,13 +2,10 @@ import express from 'express';
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 import dotenv from 'dotenv';
-import {
-  createApiRateLimiters,
-  handleAssistantChatRequest,
-  handleAuthCsrfRequest,
-  handleContactRequest,
-  handleGeminiGenerateRequest,
-} from './src/server/apiHandlers';
+import { createGeminiRateLimiter, handleGeminiGenerate } from './api/gemini/generate';
+import { createAssistantRateLimiter, handleAssistantChat } from './api/assistant/chat';
+import { createCsrfRateLimiter, handleAuthCsrf } from './api/auth/csrf';
+import { createContactRateLimiter, handleContact } from './api/contact';
 import {
   securityHeadersMiddleware,
   type VerifyTokenOptions,
@@ -32,7 +29,6 @@ export function createApiApp(options: ApiAppOptions = {}) {
   app.use(securityHeadersMiddleware);
   app.use(express.json({ limit: '1500kb' }));
 
-  // Intercepte les erreurs JSON malformées sans exposer la pile d'exécution
   app.use(
     (
       err: unknown,
@@ -52,29 +48,27 @@ export function createApiApp(options: ApiAppOptions = {}) {
     }
   );
 
-  const limiters = createApiRateLimiters();
+  const csrfLimiter = createCsrfRateLimiter();
+  const assistantLimiter = createAssistantRateLimiter();
+  const geminiProfLimiter = createGeminiRateLimiter();
+  const contactLimiter = createContactRateLimiter();
 
-  // Jeton CSRF Double-Submit (cookie HttpOnly/SameSite + en-tête X-CSRF-Token)
   app.get('/api/auth/csrf', (req, res) => {
-    void handleAuthCsrfRequest(req, res, limiters);
+    void handleAuthCsrf(req, res, csrfLimiter);
   });
 
-  // Assistant IA élève (rate-limité, prompts assainis, clé Gemini serveur uniquement)
   app.post('/api/assistant/chat', (req, res) => {
-    void handleAssistantChatRequest(req, res, limiters);
+    void handleAssistantChat(req, res, assistantLimiter);
   });
 
-  // Proxy sécurisé Gemini pour l'Espace Professeur (QCM, Résumé, Évaluation)
   app.post('/api/gemini/generate', (req, res) => {
-    void handleGeminiGenerateRequest(req, res, options, limiters);
+    void handleGeminiGenerate(req, res, options, geminiProfLimiter);
   });
 
-  // Route de contact / support durcie (Rate Limit + Honeypot + Délai + Turnstile optionnel + CSRF optionnel)
   app.post('/api/contact', (req, res) => {
-    void handleContactRequest(req, res, limiters);
+    void handleContact(req, res, contactLimiter);
   });
 
-  // Filet de sécurité JSON global pour éviter toute page HTML 500 d'Express sur /api/*
   app.use(
     (
       err: unknown,

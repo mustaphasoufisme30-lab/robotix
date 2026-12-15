@@ -30,7 +30,7 @@ import {
   classifyGeminiUpstreamError,
   isConfiguredGeminiKey,
   redactSensitiveTokens,
-} from '../server/apiHandlers';
+} from '../../api/gemini/generate';
 import {
   createIsolatedRateLimiters,
   handleVercelApiRoute,
@@ -492,12 +492,18 @@ describe('Live Express HTTP Security & Rate-Limiting PoC', () => {
     ) as { functions?: Record<string, { maxDuration?: number }> };
     assert.equal(vercelCfg.functions?.['api/**/*.ts']?.maxDuration, 30);
 
-    const adapterSrc = fs.readFileSync(
-      path.resolve(process.cwd(), 'src/utils/vercelApiHandler.ts'),
-      'utf8'
-    );
-    assert.equal(adapterSrc.includes('../../server'), false);
-    assert.equal(adapterSrc.includes("import('vite')"), false);
+    for (const rel of [
+      'api/gemini/generate.ts',
+      'api/assistant/chat.ts',
+      'api/auth/csrf.ts',
+      'api/contact.ts',
+    ]) {
+      const apiSrc = fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+      assert.equal(apiSrc.includes("from '."), false, `${rel} must not use relative imports`);
+      assert.equal(apiSrc.includes("from 'express'"), false, `${rel} must not import express`);
+      assert.equal(apiSrc.includes("from '@google/genai'"), false, `${rel} must not bundle CJS @google/genai`);
+      assert.equal(apiSrc.includes("import('vite')"), false, `${rel} must not reference vite`);
+    }
     assert.equal(fs.existsSync(path.resolve(process.cwd(), 'server.js')), false);
 
     const isolatedLimiters = createIsolatedRateLimiters();
