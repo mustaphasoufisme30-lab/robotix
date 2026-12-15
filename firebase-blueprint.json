@@ -1,0 +1,299 @@
+{
+  "entities": {
+    "School": {
+      "title": "School",
+      "description": "Primary school configuration and access code for ROBOTIX.",
+      "type": "object",
+      "properties": {
+        "nomEcole": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140
+        },
+        "codeEcole": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 40,
+          "pattern": "^[A-Z0-9_-]+$"
+        }
+      },
+      "required": ["nomEcole", "codeEcole"]
+    },
+    "StudentRequest": {
+      "title": "StudentRequest",
+      "description": "Pending student registration request waiting for professor approval.",
+      "type": "object",
+      "properties": {
+        "nom": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "prenom": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "nomArabe": { "type": "string", "maxLength": 80 },
+        "prenomArabe": { "type": "string", "maxLength": 80 },
+        "classe": {
+          "type": "string",
+          "enum": ["CP", "CE1", "CE2", "CM1", "CM2", "6ème"]
+        },
+        "groupe": {
+          "type": "string",
+          "enum": ["Groupe A", "Groupe B"]
+        },
+        "avatar": { "type": "string", "enum": ["fille", "garcon"] },
+        "codeEcole": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "codeEleve": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["nom", "prenom", "classe", "groupe", "avatar", "codeEcole", "createdAt"]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Validated student profile with real computed points and unlocked badges.",
+      "type": "object",
+      "properties": {
+        "nom": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "prenom": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "nomArabe": { "type": "string", "maxLength": 80 },
+        "prenomArabe": { "type": "string", "maxLength": 80 },
+        "classe": {
+          "type": "string",
+          "enum": ["CP", "CE1", "CE2", "CM1", "CM2", "6ème"]
+        },
+        "groupe": {
+          "type": "string",
+          "enum": ["Groupe A", "Groupe B"]
+        },
+        "codeEcole": { "type": "string", "maxLength": 40 },
+        "codeEleve": { "type": "string", "maxLength": 40 },
+        "authUid": { "type": "string", "maxLength": 128 },
+        "parentId": { "type": "string", "maxLength": 128 },
+        "parentNom": { "type": "string", "maxLength": 100 },
+        "avatar": { "type": "string", "enum": ["fille", "garcon"] },
+        "points": { "type": "number" },
+        "badges": { "type": "array" },
+        "badgeDates": { "type": "object" },
+        "derniereActivite": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["nom", "prenom", "classe", "groupe", "avatar", "points", "badges", "derniereActivite"]
+    },
+    "ParentAccount": {
+      "title": "ParentAccount",
+      "description": "Parent link strictly bound to one validated child.",
+      "type": "object",
+      "properties": {
+        "nom": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "codeEcole": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "eleveId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "codeEleve": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "authUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["nom", "codeEcole", "eleveId", "codeEleve", "createdAt"]
+    },
+    "Lesson": {
+      "title": "Lesson",
+      "description": "Robotics and Scratch lesson managed by professors.",
+      "type": "object",
+      "properties": {
+        "codeEcole": { "type": "string", "maxLength": 40 },
+        "classe": { "type": "string", "enum": ["CP", "CE1", "CE2", "CM1", "CM2", "6ème"] },
+        "niveau": { "type": "string", "enum": ["CP", "CE1", "CE2", "CM1", "CM2", "6ème"] },
+        "groupe": { "type": "string", "enum": ["A", "B", "Tous"] },
+        "titre": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "contenu": { "type": "string", "maxLength": 50000 },
+        "resume": { "type": "string", "maxLength": 50000 },
+        "resumeBrouillon": { "type": "string", "maxLength": 50000 },
+        "resumePDF_URL": { "type": "string", "maxLength": 850000 },
+        "resumeFileName": { "type": "string", "maxLength": 180 },
+        "resumeFileType": { "type": "string", "enum": ["pdf", "image", "url", ""] },
+        "recherche_URL": { "type": "string", "maxLength": 1000 },
+        "masquee": { "type": "boolean" },
+        "statut": { "type": "string", "enum": ["brouillon", "publie"] },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["codeEcole", "classe", "niveau", "groupe", "titre", "statut"]
+    },
+    "Exercise": {
+      "title": "Exercise",
+      "description": "Interactive exercise or evaluation attached to a lesson.",
+      "type": "object",
+      "properties": {
+        "lessonId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "codeEcole": { "type": "string", "maxLength": 40 },
+        "classe": { "type": "string", "enum": ["CP", "CE1", "CE2", "CM1", "CM2", "6ème"] },
+        "groupe": { "type": "string", "enum": ["A", "B", "Tous"] },
+        "titre": { "type": "string", "maxLength": 180 },
+        "contenu": { "type": "string", "maxLength": 20000 },
+        "type": { "type": "string", "enum": ["exercice", "evaluation"] },
+        "questions": { "type": "array" },
+        "fichier_URL": { "type": "string", "maxLength": 850000 },
+        "fichier_nom": { "type": "string", "maxLength": 180 },
+        "fichier_type": { "type": "string", "enum": ["pdf", "image", "url", ""] },
+        "statut": { "type": "string", "enum": ["brouillon", "publie"] },
+        "totalSur20": { "type": "number" },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["lessonId", "type", "questions", "statut", "totalSur20"]
+    },
+    "Result": {
+      "title": "Result",
+      "description": "Student grade record on /20 scale.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "lessonId": { "type": "string", "maxLength": 128 },
+        "titre": { "type": "string", "maxLength": 180 },
+        "codeEcole": { "type": "string", "maxLength": 40 },
+        "classe": { "type": "string", "enum": ["CP", "CE1", "CE2", "CM1", "CM2", "6ème"] },
+        "groupe": { "type": "string", "enum": ["Groupe A", "Groupe B"] },
+        "type": { "type": "string", "enum": ["exercice", "evaluation"] },
+        "score": { "type": "number" },
+        "date": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "badgeGagne": { "type": "string", "maxLength": 80 },
+        "answers": { "type": "object" }
+      },
+      "required": ["studentId", "score", "date"]
+    },
+    "Atelier": {
+      "title": "Atelier",
+      "description": "Student creative robotics or Scratch workshop showcase item.",
+      "type": "object",
+      "properties": {
+        "photo_URL": { "type": "string", "maxLength": 650000 },
+        "fichier_URL": { "type": "string", "maxLength": 850000 },
+        "fichier_nom": { "type": "string", "maxLength": 180 },
+        "fichier_taille_ko": { "type": "number" },
+        "titre": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "nom": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "prenom": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "classe": { "type": "string", "enum": ["CP", "CE1", "CE2", "CM1", "CM2", "6ème"] },
+        "groupe": { "type": "string", "enum": ["Groupe A", "Groupe B"] },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "statut": { "type": "string", "enum": ["en_attente", "publie"] },
+        "likes": { "type": "number" },
+        "likedBy": { "type": "array" },
+        "projetSemaine": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["titre", "description", "nom", "prenom", "classe", "groupe", "studentId", "statut", "likes", "projetSemaine"]
+    },
+    "ScratchExercise": {
+      "title": "ScratchExercise",
+      "description": "Scratch programming assignment created by a professor.",
+      "type": "object",
+      "properties": {
+        "titre": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "consigne": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "classe": { "type": "string", "enum": ["CP", "CE1", "CE2", "CM1", "CM2", "6ème"] },
+        "groupe": { "type": "string", "enum": ["A", "B", "Tous"] },
+        "codeEcole": { "type": "string", "maxLength": 40 },
+        "lienExempleScratch": { "type": "string", "maxLength": 1000 },
+        "niveau": { "type": "string", "enum": ["Facile", "Moyen", "Difficile"] },
+        "nomProf": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["titre", "consigne", "classe", "groupe", "codeEcole", "niveau"]
+    },
+    "ScratchProject": {
+      "title": "ScratchProject",
+      "description": "Student .sb3 TurboWarp submission and teacher review.",
+      "type": "object",
+      "properties": {
+        "eleveId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "elevePrenom": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "eleveNom": { "type": "string", "maxLength": 80 },
+        "classe": { "type": "string", "enum": ["CP", "CE1", "CE2", "CM1", "CM2", "6ème"] },
+        "groupe": { "type": "string", "enum": ["Groupe A", "Groupe B"] },
+        "codeEcole": { "type": "string", "maxLength": 40 },
+        "titre": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "fichier_nom": { "type": "string", "maxLength": 180 },
+        "fichier_data": { "type": "string", "maxLength": 900000 },
+        "fichier_taille_ko": { "type": "number" },
+        "lienProjet": { "type": "string", "maxLength": 1000 },
+        "dateCreation": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "exerciceId": { "type": "string", "maxLength": 128 },
+        "note": { "type": "string", "maxLength": 40 },
+        "statutEvaluation": { "type": "string", "enum": ["", "bravo", "a_refaire"] },
+        "commentaireProf": { "type": "string", "maxLength": 2000 }
+      },
+      "required": ["eleveId", "elevePrenom", "classe", "codeEcole", "titre", "dateCreation"]
+    },
+    "RoleEntry": {
+      "title": "RoleEntry",
+      "description": "Trusted admin/professor role assignment managed exclusively by admins.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 3, "maxLength": 180 },
+        "role": { "type": "string", "enum": ["admin", "prof"] },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "grantedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["email", "role", "grantedAt"]
+    },
+    "UserSessionRole": {
+      "title": "UserSessionRole",
+      "description": "Server/Admin-assigned identity mapping between Firebase Auth UID and role/studentId.",
+      "type": "object",
+      "properties": {
+        "role": { "type": "string", "enum": ["admin", "prof", "student", "parent"] },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "eleveId": { "type": "string", "maxLength": 128 },
+        "codeEcole": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["role"]
+    }
+  },
+  "firestore": {
+    "/schools/{schoolId}": {
+      "schema": { "$ref": "#/entities/School" },
+      "description": "School settings and school code."
+    },
+    "/requests/{requestId}": {
+      "schema": { "$ref": "#/entities/StudentRequest" },
+      "description": "Pending student registration requests."
+    },
+    "/students/{studentId}": {
+      "schema": { "$ref": "#/entities/Student" },
+      "description": "Validated student profiles."
+    },
+    "/parents/{parentId}": {
+      "schema": { "$ref": "#/entities/ParentAccount" },
+      "description": "Parent accounts linked to a single child."
+    },
+    "/lessons/{lessonId}": {
+      "schema": { "$ref": "#/entities/Lesson" },
+      "description": "Course lessons and summaries."
+    },
+    "/exercises/{exerciseId}": {
+      "schema": { "$ref": "#/entities/Exercise" },
+      "description": "Interactive exercises and evaluations."
+    },
+    "/results/{resultId}": {
+      "schema": { "$ref": "#/entities/Result" },
+      "description": "Student quiz and manual evaluation results."
+    },
+    "/ateliers/{atelierId}": {
+      "schema": { "$ref": "#/entities/Atelier" },
+      "description": "Student workshop projects."
+    },
+    "/exercices_scratch/{exerciseId}": {
+      "schema": { "$ref": "#/entities/ScratchExercise" },
+      "description": "Scratch exercises published by teachers."
+    },
+    "/projets_scratch/{projectId}": {
+      "schema": { "$ref": "#/entities/ScratchProject" },
+      "description": "Student .sb3 Scratch submissions and teacher reviews."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/RoleEntry" },
+      "description": "Authorized administrator accounts."
+    },
+    "/professors/{uid}": {
+      "schema": { "$ref": "#/entities/RoleEntry" },
+      "description": "Authorized professor accounts."
+    },
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserSessionRole" },
+      "description": "Trusted UID-to-role bindings managed only by admins."
+    }
+  }
+}

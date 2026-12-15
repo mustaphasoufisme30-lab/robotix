@@ -32,6 +32,7 @@ import {
   mapGeminiQuestionsToExerciseQuestions,
 } from '../utils/robotixLogic';
 import { callGoogleGemini, type GeminiPart } from '../utils/geminiClient';
+import { sanitizeSafeUrl } from '../utils/security';
 import { useLanguage } from '../context/LanguageContext';
 import {
   getTranslatedLessonResume,
@@ -574,7 +575,7 @@ export function LessonResumeTab({
               </div>
             )}
 
-            {lesson.resumePDF_URL && (
+            {sanitizeSafeUrl(lesson.resumePDF_URL, { allowSafeDataUrl: true }) && (
               <div className="rounded-[16px] border border-slate-200 p-4 sm:p-5 bg-white space-y-4 overflow-x-hidden">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5 text-sm font-bold text-slate-900 min-w-0">
@@ -586,10 +587,10 @@ export function LessonResumeTab({
                     <span className="break-words">{lesson.resumeFileName || 'Document'}</span>
                   </div>
                   <a
-                    href={lesson.resumePDF_URL}
+                    href={sanitizeSafeUrl(lesson.resumePDF_URL, { allowSafeDataUrl: true })}
                     download={lesson.resumeFileName || 'resume_robotix'}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                     className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
                   >
                     <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -600,14 +601,14 @@ export function LessonResumeTab({
                 {lesson.resumeFileType === 'image' ||
                 lesson.resumePDF_URL.startsWith('data:image/') ? (
                   <img
-                    src={lesson.resumePDF_URL}
+                    src={sanitizeSafeUrl(lesson.resumePDF_URL, { allowSafeDataUrl: true })}
                     alt={translatedLessonTitle}
                     referrerPolicy="no-referrer"
                     className="w-full max-h-[520px] object-contain rounded-xl border border-slate-100 bg-slate-50"
                   />
                 ) : lesson.resumePDF_URL.startsWith('data:application/pdf') ? (
                   <iframe
-                    src={lesson.resumePDF_URL}
+                    src={sanitizeSafeUrl(lesson.resumePDF_URL, { allowSafeDataUrl: true })}
                     title={`PDF ${lesson.titre}`}
                     className="w-full h-[460px] rounded-xl border border-slate-200"
                   />

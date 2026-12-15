@@ -3,8 +3,9 @@ import {
   auth,
   clearParentSession,
   clearStudentSession,
+  consumeGoogleRedirectResult,
+  getFirebaseAuthErrorContext,
   getPendingRequestId,
-  getRedirectResult,
   getSavedParentId,
   getSavedStudentId,
   onAuthStateChanged,
@@ -12,6 +13,7 @@ import {
   savePendingRequestId,
   saveStudentId,
   signOutProf,
+  verifyAuthorizedProfUser,
   type User,
 } from './firebase';
 import { useRobotixData } from './hooks/useRobotixData';
@@ -57,15 +59,8 @@ export default function App() {
   );
   const [wasRefused, setWasRefused] = useState(false);
 
-  const isAutostartPreview = useMemo(() => {
-    if (typeof window === 'undefined') return false;
-    return new URLSearchParams(window.location.search).get('autostart') === '1';
-  }, []);
-
-  const [profUser, setProfUser] = useState<User | null>(() => auth.currentUser);
-  const [isProfMode, setIsProfMode] = useState<boolean>(
-    () => Boolean(auth.currentUser) || isAutostartPreview
-  );
+  const [profUser, setProfUser] = useState<User | null>(null);
+  const [isProfMode, setIsProfMode] = useState<boolean>(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [profAuthError, setProfAuthError] = useState<string | null>(null);
   const [showParentModal, setShowParentModal] = useState(false);
@@ -85,26 +80,75 @@ export default function App() {
   useEffect(() => {
     let active = true;
 
-    getRedirectResult(auth).catch((error) => {
+    void consumeGoogleRedirectResult().then(async (redirectResult) => {
       if (!active) return;
-      setProfAuthError(formatFirebaseAuthError(error));
-      setShowAuthModal(true);
-    });
 
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
-      if (!active) return;
-      setProfUser(user);
-      if (user) {
-        const shouldOpenProfTab = showAuthModalRef.current || !getSavedStudentId();
+      if (redirectResult.error) {
+        setProfAuthError(
+          formatFirebaseAuthError(redirectResult.error, getFirebaseAuthErrorContext(true))
+        );
+        setShowAuthModal(true);
+        return;
+      }
+
+      if (redirectResult.user) {
+        const roleCheck = await verifyAuthorizedProfUser(redirectResult.user);
+        if (!active) return;
+
+        if (!roleCheck.authorized) {
+          setProfUser(null);
+          setIsProfMode(false);
+          setProfAuthError(
+            roleCheck.reason ||
+              "Accès refusé : ce compte Google n'est pas autorisé comme Professeur sur ROBOTIX."
+          );
+          setShowAuthModal(true);
+          await signOutProf().catch(() => {});
+          return;
+        }
+
+        setProfUser(redirectResult.user);
         setIsProfMode(true);
         setShowAuthModal(false);
         setShowParentModal(false);
         setProfAuthError(null);
-        if (shouldOpenProfTab) {
-          setActiveTab('prof');
-        }
-      } else if (!isAutostartPreview) {
+        setActiveTab('prof');
+      }
+    });
+
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (!active) return;
+      if (!user) {
+        setProfUser(null);
         setIsProfMode(false);
+        return;
+      }
+
+      const roleCheck = await verifyAuthorizedProfUser(user);
+      if (!active) return;
+
+      if (!roleCheck.authorized) {
+        setProfUser(null);
+        setIsProfMode(false);
+        setProfAuthError(
+          roleCheck.reason ||
+            "Accès refusé : ce compte Google n'est pas autorisé comme Professeur sur ROBOTIX."
+        );
+        if (showAuthModalRef.current) {
+          setShowAuthModal(true);
+        }
+        await signOutProf().catch(() => {});
+        return;
+      }
+
+      setProfUser(user);
+      const shouldOpenProfTab = showAuthModalRef.current || !getSavedStudentId();
+      setIsProfMode(true);
+      setShowAuthModal(false);
+      setShowParentModal(false);
+      setProfAuthError(null);
+      if (shouldOpenProfTab) {
+        setActiveTab('prof');
       }
     });
 
@@ -112,7 +156,7 @@ export default function App() {
       active = false;
       unsubscribe();
     };
-  }, [isAutostartPreview]);
+  }, []);
 
   const activeStudent = data.students.find((s) => s.id === studentId) ?? null;
   const activeParent = data.parents.find((p) => p.id === parentId) ?? null;
@@ -162,16 +206,16 @@ export default function App() {
     }
   }, [studentId, data.students, data.loading]);
 
-  // Si l'élève connecté existe déjà sans codeEleve, lui générer automatiquement un code dans Firestore
+  // Génération sécurisée de codeEleve uniquement lorsqu'un Professeur authentifié est actif
   useEffect(() => {
-    if (!activeStudent || activeStudent.codeEleve) return;
+    if (!isProfMode || !activeStudent || activeStudent.codeEleve) return;
     if (generatedCodeGuardRef.current.has(activeStudent.id)) return;
     generatedCodeGuardRef.current.add(activeStudent.id);
     const codes = data.students.map((s) => s.codeEleve ?? '').filter(Boolean);
     data.ensureStudentCode(activeStudent, codes).catch(() => {
       generatedCodeGuardRef.current.delete(activeStudent.id);
     });
-  }, [activeStudent, data.students, data.ensureStudentCode]);
+  }, [isProfMode, activeStudent, data.students, data.ensureStudentCode]);
 
   const handleOpenModeProf = () => {
     if (isProfMode) {
@@ -194,7 +238,7 @@ export default function App() {
     try {
       await signOutProf();
     } catch (error) {
-      setProfAuthError(formatFirebaseAuthError(error));
+      setProfAuthError(formatFirebaseAuthError(error, getFirebaseAuthErrorContext(false)));
     } finally {
       setScratchPreviewClasse(null);
       setIsProfMode(false);
@@ -323,13 +367,6 @@ export default function App() {
               setPendingRequestId(null);
               setWasRefused(false);
               setActiveTab('accueil');
-              const matched = data.students.find((s) => s.id === existingId);
-              if (matched && !matched.codeEleve && !generatedCodeGuardRef.current.has(matched.id)) {
-                generatedCodeGuardRef.current.add(matched.id);
-                data.ensureStudentCode(matched, existingStudentCodes).catch(() => {
-                  generatedCodeGuardRef.current.delete(matched.id);
-                });
-              }
             }}
             onResetPending={() => {
               clearStudentSession();

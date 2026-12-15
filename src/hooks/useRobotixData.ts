@@ -42,6 +42,7 @@ import {
   generateStudentCode,
   normalizeTargetGroup,
 } from '../utils/robotixLogic';
+import { clampString, sanitizeSafeUrl } from '../utils/security';
 
 export interface RobotixDataState {
   schools: School[];
@@ -550,12 +551,10 @@ export function useRobotixData() {
       const id = existingId || 'ecole_principale';
       setMutationError(null);
       try {
-        if (!auth.currentUser) {
-          requireProfUserForWrite('enregistrement école');
-        }
+        requireProfUserForWrite('enregistrement école');
         const payload: Record<string, unknown> = {
-          nomEcole: nomEcole.trim(),
-          codeEcole: codeEcole.trim().toUpperCase(),
+          nomEcole: clampString(nomEcole, 140),
+          codeEcole: clampString(codeEcole, 40).toUpperCase(),
         };
         await setDoc(doc(db, 'schools', id), payload, { merge: true });
       } catch (error) {
@@ -636,6 +635,7 @@ export function useRobotixData() {
       if (student.codeEleve && student.codeEleve.trim()) {
         return student.codeEleve.trim().toUpperCase();
       }
+      requireProfUserForWrite('génération code élève');
       const nextCode = generateStudentCode(student.prenom, student.classe, existingCodes);
       try {
         await updateDoc(doc(db, 'students', student.id), {
@@ -1064,15 +1064,24 @@ export function useRobotixData() {
     }) => {
       setMutationError(null);
       try {
+        const safePhoto = sanitizeSafeUrl(payload.photo_URL, {
+          allowSafeDataUrl: true,
+          allowRelativePath: false,
+        });
+        const safeFile = sanitizeSafeUrl(payload.fichier_URL ?? '', {
+          allowSafeDataUrl: true,
+          allowBinaryDownloadDataUrl: true,
+          allowRelativePath: false,
+        });
         await addDoc(collection(db, 'ateliers'), {
-          photo_URL: payload.photo_URL,
-          fichier_URL: payload.fichier_URL ?? '',
-          fichier_nom: payload.fichier_nom ?? '',
+          photo_URL: safePhoto,
+          fichier_URL: safeFile,
+          fichier_nom: clampString(payload.fichier_nom ?? '', 180),
           fichier_taille_ko: payload.fichier_taille_ko ?? 0,
-          titre: payload.titre.trim(),
-          description: payload.description.trim(),
-          nom: payload.student.nom,
-          prenom: payload.student.prenom,
+          titre: clampString(payload.titre, 140),
+          description: clampString(payload.description, 2000),
+          nom: clampString(payload.student.nom, 80),
+          prenom: clampString(payload.student.prenom, 80),
           classe: payload.student.classe,
           groupe: payload.student.groupe,
           studentId: payload.student.id,
@@ -1238,17 +1247,21 @@ export function useRobotixData() {
       try {
         await addDoc(collection(db, 'projets_scratch'), {
           eleveId: payload.student.id,
-          elevePrenom: payload.student.prenom,
-          eleveNom: payload.student.nom,
+          elevePrenom: clampString(payload.student.prenom, 80),
+          eleveNom: clampString(payload.student.nom, 80),
           classe: payload.student.classe,
           groupe: payload.student.groupe,
-          codeEcole: (payload.student.codeEcole || payload.codeEcole || '').trim().toUpperCase(),
-          titre: payload.titre.trim(),
-          fichier_nom: payload.fichier_nom.trim(),
-          fichier_data: payload.fichier_data,
+          codeEcole: clampString(payload.student.codeEcole || payload.codeEcole || '', 40).toUpperCase(),
+          titre: clampString(payload.titre, 180),
+          fichier_nom: clampString(payload.fichier_nom, 180),
+          fichier_data: sanitizeSafeUrl(payload.fichier_data, {
+            allowBinaryDownloadDataUrl: true,
+            allowSafeDataUrl: true,
+            allowRelativePath: false,
+          }),
           fichier_taille_ko: payload.fichier_taille_ko,
           dateCreation: new Date().toISOString(),
-          exerciceId: payload.exerciceId ?? '',
+          exerciceId: clampString(payload.exerciceId ?? '', 128),
           note: '',
           statutEvaluation: '',
           commentaireProf: '',

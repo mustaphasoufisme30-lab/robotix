@@ -23,6 +23,7 @@ import {
   getRobotixLevel,
 } from '../utils/robotixLogic';
 import { useLanguage } from '../context/LanguageContext';
+import { sanitizeSafeUrl } from '../utils/security';
 import {
   formatTargetGroupForLang,
   getTranslatedLessonTitle,
@@ -329,9 +330,9 @@ export function HomeView({
             {featuredAtelier ? (
               <div className="card-interactive rounded-2xl">
                 <div className="rounded-2xl overflow-hidden bg-slate-100 aspect-[16/10] mb-4 border border-slate-200">
-                  {featuredAtelier.photo_URL ? (
+                  {sanitizeSafeUrl(featuredAtelier.photo_URL, { allowSafeDataUrl: true }) ? (
                     <img
-                      src={featuredAtelier.photo_URL}
+                      src={sanitizeSafeUrl(featuredAtelier.photo_URL, { allowSafeDataUrl: true })}
                       alt={featuredAtelier.titre}
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-cover"

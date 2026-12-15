@@ -1,24 +1,48 @@
-import { initializeApp } from 'firebase/app';
+import { getApp, getApps, initializeApp } from 'firebase/app';
+import { initializeAppCheck, ReCaptchaV3Provider } from 'firebase/app-check';
 import {
+  browserLocalPersistence,
   getAuth,
   getRedirectResult,
   GoogleAuthProvider,
   onAuthStateChanged,
+  setPersistence,
   signInWithPopup,
   signInWithRedirect,
   signOut,
   type User,
 } from 'firebase/auth';
-import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
+import { getFirestore, doc, getDoc, getDocFromServer } from 'firebase/firestore';
 import {
   assertProfAuthForWrite,
-  isPopupBlockedAuthError,
+  isMobileOrInAppBrowser,
+  shouldFallbackToRedirectAuth,
+  validateFirebaseConfig,
 } from './utils/robotixLogic';
+import { resolveAuthorizedProfOrAdmin, type RoleResolutionResult } from './utils/security';
 
-// Configuration Firebase ROBOTIX (Firestore Database + Firebase Authentication Google - sans Firebase Storage)
+const metaEnv = (import.meta as { env?: Record<string, string | boolean | undefined> }).env;
+
+function resolveAuthDomain(): string {
+  const defaultAuthDomain = 'robotix-68abe.firebaseapp.com';
+  if (typeof window === 'undefined') return defaultAuthDomain;
+
+  const useProxyAuthDomain =
+    String(metaEnv?.VITE_FIREBASE_USE_PROXY_AUTH_DOMAIN ?? '').trim().toLowerCase() === 'true';
+  if (!useProxyAuthDomain) return defaultAuthDomain;
+
+  const host = window.location.hostname.toLowerCase();
+  const isHttps = window.location.protocol === 'https:';
+  const isLocal = host === 'localhost' || host === '127.0.0.1';
+  if (!isHttps || isLocal) return defaultAuthDomain;
+
+  return host;
+}
+
+// Configuration Firebase ROBOTIX (Firestore Database + Firebase Authentication Google)
 export const firebaseConfig = {
   apiKey: "AIzaSyB1V9Fi2XFaMdS7JnLjF8ieR1PUydHJcGQ",
-  authDomain: "robotix-68abe.firebaseapp.com",
+  authDomain: resolveAuthDomain(),
   projectId: "robotix-68abe",
   storageBucket: "robotix-68abe.firebasestorage.app",
   messagingSenderId: "33256517444",
@@ -26,47 +50,240 @@ export const firebaseConfig = {
   measurementId: "G-9J9SQ8CDT2"
 };
 
-const app = initializeApp(firebaseConfig);
+export const firebaseConfigValidation = validateFirebaseConfig(firebaseConfig);
+if (!firebaseConfigValidation.ok && metaEnv?.DEV) {
+  console.error('Firebase config validation warning:', firebaseConfigValidation.reason);
+}
+
+const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 export const db = getFirestore(app);
 export const auth = getAuth(app);
+auth.languageCode = 'fr';
+
+if (typeof window !== 'undefined') {
+  void setPersistence(auth, browserLocalPersistence).catch(() => {
+    // Certains navigateurs en navigation privée stricte refusent IndexedDB/localStorage : Firebase bascule en session/mémoire.
+  });
+}
+
+// Initialisation Firebase App Check (reCAPTCHA v3) si la clé publique de site est configurée
+const appCheckSiteKey = String(metaEnv?.VITE_FIREBASE_APPCHECK_SITE_KEY ?? '').trim();
+if (typeof window !== 'undefined' && appCheckSiteKey) {
+  try {
+    initializeAppCheck(app, {
+      provider: new ReCaptchaV3Provider(appCheckSiteKey),
+      isTokenAutoRefreshEnabled: true,
+    });
+  } catch (err) {
+    console.warn('App Check initialization skipped:', err instanceof Error ? err.message : String(err));
+  }
+}
 
 export { getRedirectResult, onAuthStateChanged };
 export type { User };
 
-export async function signInProfWithGoogle(): Promise<User | null> {
+const REDIRECT_ATTEMPT_KEY = 'robotix_google_redirect_attempted';
+let activeGoogleSignInPromise: Promise<User | null> | null = null;
+let redirectResultPromise: Promise<{ user: User | null; error: unknown | null; fromRedirect: boolean }> | null = null;
+
+function createGoogleProvider(): GoogleAuthProvider {
   const provider = new GoogleAuthProvider();
+  provider.addScope('email');
+  provider.addScope('profile');
   provider.setCustomParameters({ prompt: 'select_account' });
+  return provider;
+}
 
+function isRunningInIframe(): boolean {
+  if (typeof window === 'undefined') return false;
   try {
-    const credential = await signInWithPopup(auth, provider);
-    return credential.user;
-  } catch (error) {
-    const inIframe =
-      typeof window !== 'undefined' &&
-      (() => {
-        try {
-          return window.self !== window.top;
-        } catch {
-          return true;
-        }
-      })();
-    const errCode =
-      error && typeof error === 'object' && 'code' in error
-        ? String((error as { code?: unknown }).code ?? '')
-        : '';
-    const isExplicitUserCancel =
-      errCode === 'auth/popup-closed-by-user' ||
-      errCode === 'auth/cancelled-popup-request';
-
-    if (isPopupBlockedAuthError(error) || (inIframe && !isExplicitUserCancel)) {
-      await signInWithRedirect(auth, provider);
-      return null;
-    }
-    throw error;
+    return window.self !== window.top;
+  } catch {
+    return true;
   }
 }
 
+function readRedirectAttemptFlag(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.sessionStorage.getItem(REDIRECT_ATTEMPT_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeRedirectAttemptFlag(active: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (active) {
+      window.sessionStorage.setItem(REDIRECT_ATTEMPT_KEY, '1');
+    } else {
+      window.sessionStorage.removeItem(REDIRECT_ATTEMPT_KEY);
+    }
+  } catch {
+    // Ignore storage errors in strict privacy mode
+  }
+}
+
+export function getFirebaseAuthErrorContext(isRedirectContext = false) {
+  return {
+    currentHostname: typeof window !== 'undefined' ? window.location.hostname : '',
+    authDomain: firebaseConfig.authDomain,
+    projectId: firebaseConfig.projectId,
+    isRedirectContext,
+  };
+}
+
+export function consumeGoogleRedirectResult(): Promise<{
+  user: User | null;
+  error: unknown | null;
+  fromRedirect: boolean;
+}> {
+  if (redirectResultPromise) {
+    return redirectResultPromise;
+  }
+
+  const hadPendingRedirect = readRedirectAttemptFlag();
+  redirectResultPromise = getRedirectResult(auth)
+    .then((result) => {
+      writeRedirectAttemptFlag(false);
+      return {
+        user: result?.user ?? null,
+        error: null,
+        fromRedirect: hadPendingRedirect || Boolean(result?.user),
+      };
+    })
+    .catch((error) => {
+      writeRedirectAttemptFlag(false);
+      return {
+        user: null,
+        error,
+        fromRedirect: true,
+      };
+    });
+
+  return redirectResultPromise;
+}
+
+export async function verifyAuthorizedProfUser(user: User | null): Promise<RoleResolutionResult> {
+  if (!user) {
+    return { authorized: false, role: null, email: '', reason: 'Non connecté.' };
+  }
+
+  let tokenClaims: Record<string, unknown> = {};
+  try {
+    const tokenResult = await user.getIdTokenResult();
+    tokenClaims = tokenResult.claims ?? {};
+  } catch {
+    tokenClaims = {};
+  }
+
+  let adminDocExists = false;
+  let profDocExists = false;
+  try {
+    const [adminSnap, profSnap] = await Promise.all([
+      getDoc(doc(db, 'admins', user.uid)),
+      getDoc(doc(db, 'professors', user.uid)),
+    ]);
+    adminDocExists = adminSnap.exists();
+    profDocExists = profSnap.exists();
+  } catch {
+    // Si la lecture Firestore des rôles échoue (hors-ligne ou règles), on s'appuie sur les Custom Claims / bootstrap admin
+  }
+
+  return resolveAuthorizedProfOrAdmin({
+    user: {
+      uid: user.uid,
+      email: user.email,
+      emailVerified: user.emailVerified,
+    },
+    tokenClaims,
+    adminDocExists,
+    profDocExists,
+  });
+}
+
+export async function getProfIdToken(forceRefresh = false): Promise<string | null> {
+  const user = auth.currentUser;
+  if (!user) return null;
+  try {
+    return await user.getIdToken(forceRefresh);
+  } catch {
+    return null;
+  }
+}
+
+export async function signInProfWithGoogleRedirect(): Promise<void> {
+  if (!firebaseConfigValidation.ok) {
+    throw new Error(firebaseConfigValidation.reason);
+  }
+  if (activeGoogleSignInPromise) {
+    return;
+  }
+  const provider = createGoogleProvider();
+  writeRedirectAttemptFlag(true);
+  const promise = signInWithRedirect(auth, provider).then(() => null);
+  activeGoogleSignInPromise = promise;
+  try {
+    await promise;
+  } catch (err) {
+    writeRedirectAttemptFlag(false);
+    throw err;
+  } finally {
+    if (activeGoogleSignInPromise === promise) {
+      activeGoogleSignInPromise = null;
+    }
+  }
+}
+
+export function signInProfWithGoogle(): Promise<User | null> {
+  if (!firebaseConfigValidation.ok) {
+    return Promise.reject(new Error(firebaseConfigValidation.reason));
+  }
+
+  if (activeGoogleSignInPromise) {
+    return activeGoogleSignInPromise;
+  }
+
+  const provider = createGoogleProvider();
+  const inIframe = isRunningInIframe();
+  const isMobile =
+    typeof navigator !== 'undefined' && isMobileOrInAppBrowser(navigator.userAgent);
+
+  // IMPORTANT (Chrome Android / Safari) : appeler signInWithPopup immédiatement sur le tick du clic utilisateur
+  // avant tout `await` async pour ne pas perdre le jeton d'activation utilisateur (user gesture).
+  const runSignIn = async (): Promise<User | null> => {
+    try {
+      const credential = await signInWithPopup(auth, provider);
+      writeRedirectAttemptFlag(false);
+      return credential.user;
+    } catch (error) {
+      const shouldRedirect = shouldFallbackToRedirectAuth(error, {
+        inIframe,
+        isMobile,
+        redirectAlreadyAttempted: readRedirectAttemptFlag(),
+      });
+
+      if (shouldRedirect) {
+        writeRedirectAttemptFlag(true);
+        await signInWithRedirect(auth, provider);
+        return null;
+      }
+      throw error;
+    }
+  };
+
+  const promise = runSignIn().finally(() => {
+    if (activeGoogleSignInPromise === promise) {
+      activeGoogleSignInPromise = null;
+    }
+  });
+  activeGoogleSignInPromise = promise;
+  return promise;
+}
+
 export async function signOutProf(): Promise<void> {
+  writeRedirectAttemptFlag(false);
   await signOut(auth);
 }
 
@@ -99,7 +316,9 @@ export function handleFirestoreError(
     operationType,
     path,
   };
-  console.error('Firestore Error:', JSON.stringify(errInfo));
+  if (metaEnv?.DEV) {
+    console.error('Firestore Error:', JSON.stringify(errInfo));
+  }
   return errInfo;
 }
 
@@ -110,7 +329,6 @@ export async function testFirestoreConnection(): Promise<{ ok: boolean; message?
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
     if (msg.includes('the client is offline')) {
-      console.error('Veuillez vérifier votre configuration Firebase.');
       return { ok: false, message: 'Connexion Firestore hors ligne. Vérifie la configuration Firebase.' };
     }
     if (msg.toLowerCase().includes('permission') || msg.toLowerCase().includes('insufficient')) {
@@ -123,15 +341,21 @@ export async function testFirestoreConnection(): Promise<{ ok: boolean; message?
   }
 }
 
-// Mémorisation légère de la session élève et parent via cookie (sans localStorage)
+// Mémorisation légère de la session élève et parent via cookie sécurisé
 const STUDENT_COOKIE = 'robotix_student_id';
 const REQUEST_COOKIE = 'robotix_request_id';
 const PARENT_COOKIE = 'robotix_parent_id';
 
+function cookieSecuritySuffix(): string {
+  if (typeof window === 'undefined') return 'SameSite=Lax';
+  const isHttps = window.location.protocol === 'https:';
+  return isHttps ? 'SameSite=Lax; Secure' : 'SameSite=Lax';
+}
+
 function setCookie(name: string, value: string, days = 180): void {
   if (typeof document === 'undefined') return;
   const maxAge = days * 24 * 60 * 60;
-  document.cookie = `${encodeURIComponent(name)}=${encodeURIComponent(value)}; path=/; max-age=${maxAge}; SameSite=Lax`;
+  document.cookie = `${encodeURIComponent(name)}=${encodeURIComponent(value)}; path=/; max-age=${maxAge}; ${cookieSecuritySuffix()}`;
 }
 
 function getCookie(name: string): string | null {
@@ -149,7 +373,7 @@ function getCookie(name: string): string | null {
 
 function clearCookie(name: string): void {
   if (typeof document === 'undefined') return;
-  document.cookie = `${encodeURIComponent(name)}=; path=/; max-age=0; SameSite=Lax`;
+  document.cookie = `${encodeURIComponent(name)}=; path=/; max-age=0; ${cookieSecuritySuffix()}`;
 }
 
 export function getSavedStudentId(): string | null {

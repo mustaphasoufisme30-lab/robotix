@@ -1,0 +1,528 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 0. Global Default Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HARDENED HELPERS ---
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'mustaphasoufisme@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() || (
+        isVerifiedUser() && (
+          request.auth.token.role == 'admin' ||
+          request.auth.token.admin == true ||
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        )
+      );
+    }
+
+    function isProf() {
+      return isAdmin() || (
+        isVerifiedUser() && (
+          request.auth.token.role == 'prof' ||
+          request.auth.token.prof == true ||
+          exists(/databases/$(database)/documents/professors/$(request.auth.uid))
+        )
+      );
+    }
+
+    function hasUserRoleDoc() {
+      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userRoleDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isStudent() {
+      return isSignedIn() && (
+        request.auth.token.role == 'student' ||
+        (hasUserRoleDoc() && userRoleDoc().role == 'student')
+      );
+    }
+
+    function isParent() {
+      return isSignedIn() && (
+        request.auth.token.role == 'parent' ||
+        (hasUserRoleDoc() && userRoleDoc().role == 'parent')
+      );
+    }
+
+    function isOwnerStudent(studentId) {
+      return isStudent() && (
+        request.auth.token.studentId == studentId ||
+        (hasUserRoleDoc() && userRoleDoc().studentId == studentId)
+      );
+    }
+
+    function isLinkedParentOfStudent(studentId) {
+      return isParent() && (
+        request.auth.token.eleveId == studentId ||
+        (hasUserRoleDoc() && userRoleDoc().eleveId == studentId)
+      );
+    }
+
+    function isValidClasse(val) {
+      return val is string && val in ['CP', 'CE1', 'CE2', 'CM1', 'CM2', '6ème'];
+    }
+
+    function isValidGroupe(val) {
+      return val is string && val in ['Groupe A', 'Groupe B'];
+    }
+
+    function isValidTargetGroupe(val) {
+      return val is string && val in ['A', 'B', 'Tous'];
+    }
+
+    function isValidAvatar(val) {
+      return val is string && val in ['fille', 'garcon'];
+    }
+
+    function isValidStatut(val) {
+      return val is string && val in ['brouillon', 'publie'];
+    }
+
+    function isSafeUrlString(val, maxLen) {
+      return val is string &&
+        val.size() <= maxLen &&
+        (
+          val == '' ||
+          val.matches('^https://.*') ||
+          val.matches('^data:image/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$') ||
+          val.matches('^data:application/pdf;base64,[A-Za-z0-9+/=]+$')
+        );
+    }
+
+    function isSafeHttpsOnlyOrEmpty(val, maxLen) {
+      return val is string &&
+        val.size() <= maxLen &&
+        (val == '' || val.matches('^https://.*'));
+    }
+
+    // --- VALIDATION BLUEPRINTS ---
+
+    function isValidSchool(data) {
+      return data.keys().hasAll(['nomEcole', 'codeEcole']) &&
+        data.keys().hasOnly(['nomEcole', 'codeEcole']) &&
+        data.nomEcole is string && data.nomEcole.size() >= 2 && data.nomEcole.size() <= 140 &&
+        data.codeEcole is string && data.codeEcole.size() >= 3 && data.codeEcole.size() <= 40 &&
+        data.codeEcole.matches('^[A-Z0-9_\\-]+$');
+    }
+
+    function isValidStudentRequest(data) {
+      return data.keys().hasAll(['nom', 'prenom', 'classe', 'groupe', 'avatar', 'codeEcole', 'createdAt']) &&
+        data.keys().hasOnly(['nom', 'prenom', 'nomArabe', 'prenomArabe', 'classe', 'groupe', 'avatar', 'codeEcole', 'codeEleve', 'createdAt']) &&
+        data.nom is string && data.nom.size() >= 1 && data.nom.size() <= 80 &&
+        data.prenom is string && data.prenom.size() >= 1 && data.prenom.size() <= 80 &&
+        (!('nomArabe' in data) || (data.nomArabe is string && data.nomArabe.size() <= 80)) &&
+        (!('prenomArabe' in data) || (data.prenomArabe is string && data.prenomArabe.size() <= 80)) &&
+        isValidClasse(data.classe) &&
+        isValidGroupe(data.groupe) &&
+        isValidAvatar(data.avatar) &&
+        data.codeEcole is string && data.codeEcole.size() >= 3 && data.codeEcole.size() <= 40 &&
+        (!('codeEleve' in data) || (data.codeEleve is string && data.codeEleve.size() <= 40)) &&
+        data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 40;
+    }
+
+    function isValidStudent(data) {
+      return data.keys().hasAll(['nom', 'prenom', 'classe', 'groupe', 'avatar', 'points', 'badges', 'derniereActivite']) &&
+        data.keys().hasOnly([
+          'nom', 'prenom', 'nomArabe', 'prenomArabe', 'classe', 'groupe',
+          'codeEcole', 'codeEleve', 'authUid', 'parentId', 'parentNom',
+          'avatar', 'points', 'badges', 'badgeDates', 'derniereActivite'
+        ]) &&
+        data.nom is string && data.nom.size() >= 1 && data.nom.size() <= 80 &&
+        data.prenom is string && data.prenom.size() >= 1 && data.prenom.size() <= 80 &&
+        (!('nomArabe' in data) || (data.nomArabe is string && data.nomArabe.size() <= 80)) &&
+        (!('prenomArabe' in data) || (data.prenomArabe is string && data.prenomArabe.size() <= 80)) &&
+        isValidClasse(data.classe) &&
+        isValidGroupe(data.groupe) &&
+        (!('codeEcole' in data) || (data.codeEcole is string && data.codeEcole.size() <= 40)) &&
+        (!('codeEleve' in data) || (data.codeEleve is string && data.codeEleve.size() <= 40)) &&
+        (!('authUid' in data) || (data.authUid is string && data.authUid.size() <= 128)) &&
+        (!('parentId' in data) || (data.parentId is string && data.parentId.size() <= 128)) &&
+        (!('parentNom' in data) || (data.parentNom is string && data.parentNom.size() <= 100)) &&
+        isValidAvatar(data.avatar) &&
+        data.points is number && data.points >= 0 && data.points <= 100000 &&
+        data.badges is list && data.badges.size() <= 30 &&
+        (data.badges.size() == 0 || data.badges[0] is string) &&
+        (!('badgeDates' in data) || data.badgeDates is map) &&
+        data.derniereActivite is string && data.derniereActivite.size() <= 40;
+    }
+
+    function isValidParent(data) {
+      return data.keys().hasAll(['nom', 'codeEcole', 'eleveId', 'codeEleve', 'createdAt']) &&
+        data.keys().hasOnly(['nom', 'codeEcole', 'eleveId', 'codeEleve', 'authUid', 'createdAt']) &&
+        data.nom is string && data.nom.size() >= 1 && data.nom.size() <= 100 &&
+        data.codeEcole is string && data.codeEcole.size() >= 3 && data.codeEcole.size() <= 40 &&
+        isValidId(data.eleveId) &&
+        data.codeEleve is string && data.codeEleve.size() >= 3 && data.codeEleve.size() <= 40 &&
+        (!('authUid' in data) || (data.authUid is string && data.authUid.size() <= 128)) &&
+        data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 40;
+    }
+
+    function isValidLesson(data) {
+      return data.keys().hasAll(['codeEcole', 'classe', 'niveau', 'groupe', 'titre', 'statut']) &&
+        data.keys().hasOnly([
+          'codeEcole', 'classe', 'niveau', 'groupe', 'titre', 'contenu', 'resume',
+          'resumeBrouillon', 'resumePDF_URL', 'resumeFileName', 'resumeFileType',
+          'recherche_URL', 'masquee', 'statut', 'createdAt'
+        ]) &&
+        data.codeEcole is string && data.codeEcole.size() <= 40 &&
+        isValidClasse(data.classe) &&
+        isValidClasse(data.niveau) &&
+        isValidTargetGroupe(data.groupe) &&
+        data.titre is string && data.titre.size() >= 1 && data.titre.size() <= 180 &&
+        (!('contenu' in data) || (data.contenu is string && data.contenu.size() <= 50000)) &&
+        (!('resume' in data) || (data.resume is string && data.resume.size() <= 50000)) &&
+        (!('resumeBrouillon' in data) || (data.resumeBrouillon is string && data.resumeBrouillon.size() <= 50000)) &&
+        (!('resumePDF_URL' in data) || isSafeUrlString(data.resumePDF_URL, 850000)) &&
+        (!('resumeFileName' in data) || (data.resumeFileName is string && data.resumeFileName.size() <= 180)) &&
+        (!('resumeFileType' in data) || (data.resumeFileType is string && data.resumeFileType in ['pdf', 'image', 'url', ''])) &&
+        (!('recherche_URL' in data) || isSafeHttpsOnlyOrEmpty(data.recherche_URL, 1000)) &&
+        (!('masquee' in data) || data.masquee is bool) &&
+        isValidStatut(data.statut) &&
+        (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 40));
+    }
+
+    function isValidExercise(data) {
+      return data.keys().hasAll(['lessonId', 'type', 'questions', 'statut', 'totalSur20']) &&
+        data.keys().hasOnly([
+          'lessonId', 'codeEcole', 'classe', 'groupe', 'titre', 'contenu', 'type',
+          'questions', 'fichier_URL', 'fichier_nom', 'fichier_type', 'statut',
+          'totalSur20', 'updatedAt'
+        ]) &&
+        isValidId(data.lessonId) &&
+        (!('codeEcole' in data) || (data.codeEcole is string && data.codeEcole.size() <= 40)) &&
+        (!('classe' in data) || isValidClasse(data.classe)) &&
+        (!('groupe' in data) || isValidTargetGroupe(data.groupe)) &&
+        (!('titre' in data) || (data.titre is string && data.titre.size() <= 180)) &&
+        (!('contenu' in data) || (data.contenu is string && data.contenu.size() <= 20000)) &&
+        (data.type in ['exercice', 'evaluation']) &&
+        data.questions is list && data.questions.size() <= 50 &&
+        (data.questions.size() == 0 || data.questions[0] is map) &&
+        (!('fichier_URL' in data) || isSafeUrlString(data.fichier_URL, 850000)) &&
+        (!('fichier_nom' in data) || (data.fichier_nom is string && data.fichier_nom.size() <= 180)) &&
+        (!('fichier_type' in data) || (data.fichier_type is string && data.fichier_type in ['pdf', 'image', 'url', ''])) &&
+        isValidStatut(data.statut) &&
+        data.totalSur20 is number && data.totalSur20 == 20 &&
+        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 40));
+    }
+
+    function isValidResult(data) {
+      return data.keys().hasAll(['studentId', 'score', 'date']) &&
+        data.keys().hasOnly([
+          'studentId', 'lessonId', 'titre', 'codeEcole', 'classe', 'groupe',
+          'type', 'score', 'date', 'badgeGagne', 'answers'
+        ]) &&
+        isValidId(data.studentId) &&
+        (!('lessonId' in data) || (data.lessonId is string && data.lessonId.size() <= 128)) &&
+        (!('titre' in data) || (data.titre is string && data.titre.size() <= 180)) &&
+        (!('codeEcole' in data) || (data.codeEcole is string && data.codeEcole.size() <= 40)) &&
+        (!('classe' in data) || isValidClasse(data.classe)) &&
+        (!('groupe' in data) || isValidGroupe(data.groupe)) &&
+        (!('type' in data) || (data.type in ['exercice', 'evaluation'])) &&
+        data.score is number && data.score >= 0 && data.score <= 20 &&
+        data.date is string && data.date.size() >= 1 && data.date.size() <= 40 &&
+        (!('badgeGagne' in data) || (data.badgeGagne is string && data.badgeGagne.size() <= 80)) &&
+        (!('answers' in data) || data.answers is map);
+    }
+
+    function isValidAtelier(data) {
+      return data.keys().hasAll(['titre', 'description', 'nom', 'prenom', 'classe', 'groupe', 'studentId', 'statut', 'likes', 'projetSemaine']) &&
+        data.keys().hasOnly([
+          'photo_URL', 'fichier_URL', 'fichier_nom', 'fichier_taille_ko',
+          'titre', 'description', 'nom', 'prenom', 'classe', 'groupe',
+          'studentId', 'statut', 'likes', 'likedBy', 'projetSemaine', 'createdAt'
+        ]) &&
+        (!('photo_URL' in data) || isSafeUrlString(data.photo_URL, 650000)) &&
+        (!('fichier_URL' in data) || (data.fichier_URL is string && data.fichier_URL.size() <= 850000 && !data.fichier_URL.matches('^(?i)(javascript|vbscript):.*') && !data.fichier_URL.matches('^(?i)data:text/html.*') && !data.fichier_URL.matches('^(?i)data:image/svg\\+xml.*'))) &&
+        (!('fichier_nom' in data) || (data.fichier_nom is string && data.fichier_nom.size() <= 180)) &&
+        (!('fichier_taille_ko' in data) || (data.fichier_taille_ko is number && data.fichier_taille_ko >= 0 && data.fichier_taille_ko <= 1024)) &&
+        data.titre is string && data.titre.size() >= 1 && data.titre.size() <= 140 &&
+        data.description is string && data.description.size() >= 1 && data.description.size() <= 2000 &&
+        data.nom is string && data.nom.size() >= 1 && data.nom.size() <= 80 &&
+        data.prenom is string && data.prenom.size() >= 1 && data.prenom.size() <= 80 &&
+        isValidClasse(data.classe) &&
+        isValidGroupe(data.groupe) &&
+        isValidId(data.studentId) &&
+        (data.statut in ['en_attente', 'publie']) &&
+        data.likes is number && data.likes >= 0 && data.likes <= 10000 &&
+        (!('likedBy' in data) || (data.likedBy is list && data.likedBy.size() <= 500 && (data.likedBy.size() == 0 || data.likedBy[0] is string))) &&
+        data.projetSemaine is bool &&
+        (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 40));
+    }
+
+    function isValidScratchExercise(data) {
+      return data.keys().hasAll(['titre', 'consigne', 'classe', 'groupe', 'codeEcole', 'niveau']) &&
+        data.keys().hasOnly(['titre', 'consigne', 'classe', 'groupe', 'codeEcole', 'lienExempleScratch', 'niveau', 'nomProf', 'createdAt']) &&
+        data.titre is string && data.titre.size() >= 1 && data.titre.size() <= 160 &&
+        data.consigne is string && data.consigne.size() >= 1 && data.consigne.size() <= 4000 &&
+        isValidClasse(data.classe) &&
+        isValidTargetGroupe(data.groupe) &&
+        data.codeEcole is string && data.codeEcole.size() <= 40 &&
+        (!('lienExempleScratch' in data) || isSafeHttpsOnlyOrEmpty(data.lienExempleScratch, 1000)) &&
+        (data.niveau in ['Facile', 'Moyen', 'Difficile']) &&
+        (!('nomProf' in data) || (data.nomProf is string && data.nomProf.size() <= 100)) &&
+        (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 40));
+    }
+
+    function isValidScratchProject(data) {
+      return data.keys().hasAll(['eleveId', 'elevePrenom', 'classe', 'codeEcole', 'titre', 'dateCreation']) &&
+        data.keys().hasOnly([
+          'eleveId', 'elevePrenom', 'eleveNom', 'classe', 'groupe', 'codeEcole',
+          'titre', 'fichier_nom', 'fichier_data', 'fichier_taille_ko', 'lienProjet',
+          'dateCreation', 'exerciceId', 'note', 'statutEvaluation', 'commentaireProf'
+        ]) &&
+        isValidId(data.eleveId) &&
+        data.elevePrenom is string && data.elevePrenom.size() >= 1 && data.elevePrenom.size() <= 80 &&
+        (!('eleveNom' in data) || (data.eleveNom is string && data.eleveNom.size() <= 80)) &&
+        isValidClasse(data.classe) &&
+        (!('groupe' in data) || isValidGroupe(data.groupe)) &&
+        data.codeEcole is string && data.codeEcole.size() <= 40 &&
+        data.titre is string && data.titre.size() >= 1 && data.titre.size() <= 180 &&
+        (!('fichier_nom' in data) || (data.fichier_nom is string && data.fichier_nom.size() <= 180)) &&
+        (!('fichier_data' in data) || (data.fichier_data is string && data.fichier_data.size() <= 900000 && (data.fichier_data == '' || data.fichier_data.matches('^data:.*')))) &&
+        (!('fichier_taille_ko' in data) || (data.fichier_taille_ko is number && data.fichier_taille_ko >= 0 && data.fichier_taille_ko <= 1024)) &&
+        (!('lienProjet' in data) || isSafeHttpsOnlyOrEmpty(data.lienProjet, 1000)) &&
+        data.dateCreation is string && data.dateCreation.size() >= 1 && data.dateCreation.size() <= 40 &&
+        (!('exerciceId' in data) || (data.exerciceId is string && data.exerciceId.size() <= 128)) &&
+        (!('note' in data) || (data.note is string && data.note.size() <= 40)) &&
+        (!('statutEvaluation' in data) || (data.statutEvaluation is string && data.statutEvaluation in ['', 'bravo', 'a_refaire'])) &&
+        (!('commentaireProf' in data) || (data.commentaireProf is string && data.commentaireProf.size() <= 2000));
+    }
+
+    function isValidRoleEntry(data, expectedRole) {
+      return data.keys().hasAll(['email', 'role', 'grantedAt']) &&
+        data.keys().hasOnly(['email', 'role', 'displayName', 'grantedAt']) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 180 &&
+        data.role == expectedRole &&
+        (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 120)) &&
+        data.grantedAt is string && data.grantedAt.size() <= 40;
+    }
+
+    function isValidUserRoleDoc(data) {
+      return data.keys().hasAll(['role']) &&
+        data.keys().hasOnly(['role', 'studentId', 'eleveId', 'codeEcole', 'updatedAt']) &&
+        (data.role in ['admin', 'prof', 'student', 'parent']) &&
+        (!('studentId' in data) || (data.studentId is string && data.studentId.size() <= 128)) &&
+        (!('eleveId' in data) || (data.eleveId is string && data.eleveId.size() <= 128)) &&
+        (!('codeEcole' in data) || (data.codeEcole is string && data.codeEcole.size() <= 40)) &&
+        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 40));
+    }
+
+    // --- COLLECTION RULES ---
+
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isAdmin() || (isSignedIn() && request.auth.uid == uid));
+      allow list: if isAdmin();
+      allow create, update: if isValidId(uid) && isValidRoleEntry(incoming(), 'admin') && isAdmin();
+      allow delete: if isValidId(uid) && isAdmin();
+    }
+
+    match /professors/{uid} {
+      allow get: if isValidId(uid) && (isAdmin() || (isSignedIn() && request.auth.uid == uid));
+      allow list: if isAdmin();
+      allow create, update: if isValidId(uid) && isValidRoleEntry(incoming(), 'prof') && isAdmin();
+      allow delete: if isValidId(uid) && isAdmin();
+    }
+
+    match /users/{uid} {
+      allow get: if isValidId(uid) && (isAdmin() || (isSignedIn() && request.auth.uid == uid));
+      allow list: if isAdmin();
+      // Only Admin can create, elevate, or revoke user roles
+      allow create, update: if isValidId(uid) && isValidUserRoleDoc(incoming()) && isAdmin();
+      allow delete: if isValidId(uid) && isAdmin();
+    }
+
+    match /schools/{schoolId} {
+      allow get: if isValidId(schoolId) && isSignedIn();
+      allow list: if isSignedIn() && resource.data.codeEcole is string;
+      allow create, update: if isValidId(schoolId) && isValidSchool(incoming()) && isProf();
+      allow delete: if isValidId(schoolId) && isAdmin();
+    }
+
+    match /requests/{requestId} {
+      allow get: if isValidId(requestId) && isProf();
+      allow list: if isProf();
+      // Registration request creation: strictly validated, never grants student/prof privileges
+      allow create: if isValidId(requestId) && isValidStudentRequest(incoming());
+      allow update: if isValidId(requestId) && isValidStudentRequest(incoming()) && isProf();
+      allow delete: if isValidId(requestId) && isProf();
+    }
+
+    match /students/{studentId} {
+      allow get: if isValidId(studentId) && (
+        isProf() ||
+        isOwnerStudent(studentId) ||
+        isLinkedParentOfStudent(studentId)
+      );
+      allow list: if isProf();
+      allow create: if isValidId(studentId) && isValidStudent(incoming()) && isProf();
+      allow update: if isValidId(studentId) && isValidStudent(incoming()) && (
+        isProf() ||
+        // Owner student can only update their avatar or last activity timestamp, NEVER points, badges, role, class, or school
+        (
+          isOwnerStudent(studentId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['avatar', 'derniereActivite']) &&
+          incoming().points == existing().points &&
+          incoming().badges == existing().badges &&
+          incoming().classe == existing().classe &&
+          incoming().groupe == existing().groupe &&
+          incoming().codeEcole == existing().codeEcole
+        )
+      );
+      allow delete: if isValidId(studentId) && isProf();
+    }
+
+    match /parents/{parentId} {
+      allow get: if isValidId(parentId) && (
+        isProf() ||
+        (isParent() && (existing().authUid == request.auth.uid || isLinkedParentOfStudent(existing().eleveId)))
+      );
+      allow list: if isProf();
+      allow create, update: if isValidId(parentId) && isValidParent(incoming()) && isProf();
+      allow delete: if isValidId(parentId) && isProf();
+    }
+
+    match /lessons/{lessonId} {
+      allow get: if isValidId(lessonId) && (
+        isProf() ||
+        ((isStudent() || isParent()) && existing().statut == 'publie' && existing().masquee != true)
+      );
+      allow list: if isProf() || (
+        (isStudent() || isParent()) &&
+        resource.data.statut == 'publie' &&
+        resource.data.masquee != true
+      );
+      allow create, update: if isValidId(lessonId) && isValidLesson(incoming()) && isProf();
+      allow delete: if isValidId(lessonId) && isProf();
+    }
+
+    match /exercises/{exerciseId} {
+      allow get: if isValidId(exerciseId) && (
+        isProf() ||
+        ((isStudent() || isParent()) && existing().statut == 'publie')
+      );
+      allow list: if isProf() || (
+        (isStudent() || isParent()) &&
+        resource.data.statut == 'publie'
+      );
+      allow create, update: if isValidId(exerciseId) && isValidExercise(incoming()) && isProf();
+      allow delete: if isValidId(exerciseId) && isProf();
+    }
+
+    match /results/{resultId} {
+      allow get: if isValidId(resultId) && (
+        isProf() ||
+        isOwnerStudent(existing().studentId) ||
+        isLinkedParentOfStudent(existing().studentId)
+      );
+      allow list: if isProf() ||
+        (isStudent() && isOwnerStudent(resource.data.studentId)) ||
+        (isParent() && isLinkedParentOfStudent(resource.data.studentId));
+      // Students can only submit their own quiz result once; they cannot modify or delete grades
+      allow create: if isValidId(resultId) && isValidResult(incoming()) && (
+        isProf() ||
+        (
+          isOwnerStudent(incoming().studentId) &&
+          exists(/databases/$(database)/documents/students/$(incoming().studentId))
+        )
+      );
+      allow update: if isValidId(resultId) && isValidResult(incoming()) && isProf();
+      allow delete: if isValidId(resultId) && isProf();
+    }
+
+    match /ateliers/{atelierId} {
+      allow get: if isValidId(atelierId) && (
+        isProf() ||
+        ((isStudent() || isParent()) && (existing().statut == 'publie' || isOwnerStudent(existing().studentId)))
+      );
+      allow list: if isProf() ||
+        ((isStudent() || isParent()) && (resource.data.statut == 'publie' || isOwnerStudent(resource.data.studentId)));
+      allow create: if isValidId(atelierId) && isValidAtelier(incoming()) && (
+        isProf() ||
+        (
+          isOwnerStudent(incoming().studentId) &&
+          incoming().statut == 'en_attente' &&
+          incoming().likes == 0 &&
+          (!('likedBy' in incoming()) || incoming().likedBy.size() == 0) &&
+          incoming().projetSemaine == false
+        )
+      );
+      allow update: if isValidId(atelierId) && isValidAtelier(incoming()) && (
+        isProf() ||
+        // Students can only toggle likes on published ateliers; cannot alter statut, projetSemaine, or studentId
+        (
+          isStudent() &&
+          existing().statut == 'publie' &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['likes', 'likedBy']) &&
+          incoming().studentId == existing().studentId &&
+          incoming().statut == existing().statut &&
+          incoming().projetSemaine == existing().projetSemaine
+        )
+      );
+      allow delete: if isValidId(atelierId) && isProf();
+    }
+
+    match /exercices_scratch/{exerciseId} {
+      allow get: if isValidId(exerciseId) && (isProf() || isStudent() || isParent());
+      allow list: if isProf() || (isStudent() && resource.data.classe is string) || (isParent() && resource.data.classe is string);
+      allow create, update: if isValidId(exerciseId) && isValidScratchExercise(incoming()) && isProf();
+      allow delete: if isValidId(exerciseId) && isProf();
+    }
+
+    match /projets_scratch/{projectId} {
+      allow get: if isValidId(projectId) && (
+        isProf() ||
+        isOwnerStudent(existing().eleveId) ||
+        isLinkedParentOfStudent(existing().eleveId)
+      );
+      allow list: if isProf() ||
+        (isStudent() && isOwnerStudent(resource.data.eleveId)) ||
+        (isParent() && isLinkedParentOfStudent(resource.data.eleveId));
+      allow create: if isValidId(projectId) && isValidScratchProject(incoming()) && (
+        isProf() ||
+        (
+          isOwnerStudent(incoming().eleveId) &&
+          (!('note' in incoming()) || incoming().note == '') &&
+          (!('statutEvaluation' in incoming()) || incoming().statutEvaluation == '') &&
+          (!('commentaireProf' in incoming()) || incoming().commentaireProf == '')
+        )
+      );
+      allow update: if isValidId(projectId) && isValidScratchProject(incoming()) && (
+        isProf() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['note', 'statutEvaluation', 'commentaireProf']) &&
+        incoming().eleveId == existing().eleveId
+      );
+      allow delete: if isValidId(projectId) && isProf();
+    }
+  }
+}

@@ -1,0 +1,114 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // Default deny everything
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'mustaphasoufisme@gmail.com' ||
+        request.auth.token.role == 'admin' ||
+        request.auth.token.admin == true
+      );
+    }
+
+    function isProf() {
+      return isAdmin() || (
+        isVerifiedUser() && (
+          request.auth.token.role == 'prof' ||
+          request.auth.token.prof == true
+        )
+      );
+    }
+
+    function isStudentOwner(studentId) {
+      return isSignedIn() &&
+        request.auth.token.role == 'student' &&
+        request.auth.token.studentId == studentId;
+    }
+
+    function isParentOf(studentId) {
+      return isSignedIn() &&
+        request.auth.token.role == 'parent' &&
+        request.auth.token.eleveId == studentId;
+    }
+
+    function isValidPedagogicDoc() {
+      return request.resource != null &&
+        request.resource.size > 0 &&
+        request.resource.size <= 10 * 1024 * 1024 &&
+        (
+          request.resource.contentType == 'application/pdf' ||
+          request.resource.contentType.matches('image/(png|jpeg|webp)')
+        );
+    }
+
+    function isValidStudentScratchFile() {
+      return request.resource != null &&
+        request.resource.size > 0 &&
+        request.resource.size <= 5 * 1024 * 1024 &&
+        (
+          request.resource.contentType == 'application/octet-stream' ||
+          request.resource.contentType == 'application/zip' ||
+          request.resource.contentType == 'application/x-zip-compressed' ||
+          request.resource.contentType == 'application/x.scratch.sb3'
+        );
+    }
+
+    function isValidStudentAtelierFile() {
+      return request.resource != null &&
+        request.resource.size > 0 &&
+        request.resource.size <= 5 * 1024 * 1024 &&
+        (
+          request.resource.contentType.matches('image/(png|jpeg|webp)') ||
+          request.resource.contentType == 'application/pdf' ||
+          request.resource.contentType == 'application/octet-stream' ||
+          request.resource.contentType == 'application/zip'
+        );
+    }
+
+    // Course PDFs & Pedagogical Materials: readable by signed-in users, writable/deletable ONLY by Prof/Admin
+    match /courses/{allCoursePaths=**} {
+      allow read: if isSignedIn();
+      allow write: if isProf() && (request.resource == null || isValidPedagogicDoc());
+    }
+
+    match /exercises/{allExercisePaths=**} {
+      allow read: if isSignedIn();
+      allow write: if isProf() && (request.resource == null || isValidPedagogicDoc());
+    }
+
+    match /images/{allImagePaths=**} {
+      allow read: if isSignedIn();
+      allow write: if isProf() && (
+        request.resource == null ||
+        (request.resource.size <= 5 * 1024 * 1024 && request.resource.contentType.matches('image/(png|jpeg|webp)'))
+      );
+    }
+
+    // Student Scratch (.sb3) submissions: strictly isolated per studentId; cannot overwrite/delete existing files unless Prof
+    match /students/{studentId}/scratch/{fileName} {
+      allow read: if isProf() || isStudentOwner(studentId) || isParentOf(studentId);
+      allow create: if (isProf() || isStudentOwner(studentId)) && isValidStudentScratchFile();
+      allow update, delete: if isProf();
+    }
+
+    // Student Atelier uploads: owner student can create, Prof/Admin can manage/delete
+    match /students/{studentId}/ateliers/{fileName} {
+      allow read: if isProf() || isStudentOwner(studentId) || isParentOf(studentId);
+      allow create: if (isProf() || isStudentOwner(studentId)) && isValidStudentAtelierFile();
+      allow update, delete: if isProf();
+    }
+  }
+}

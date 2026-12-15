@@ -5,6 +5,7 @@ import { evaluateQuiz, formatShortDate, isAnswerCorrect } from '../utils/robotix
 import { downloadEvaluationPdf, downloadExercisePdf } from '../utils/mediaAndPdf';
 import { useLanguage } from '../context/LanguageContext';
 import { getTranslatedLessonTitle, getTranslatedQuestion } from '../utils/i18n';
+import { sanitizeSafeUrl } from '../utils/security';
 
 interface QuizPlayerProps {
   lesson: Lesson;
@@ -86,24 +87,27 @@ export function QuizPlayer({
     );
   }
 
+  const safeAttachedFileUrl = sanitizeSafeUrl(exercise?.fichier_URL, {
+    allowSafeDataUrl: true,
+  });
   const attachedFileCard =
-    hasAttachedFile && exercise?.fichier_URL ? (
+    hasAttachedFile && safeAttachedFileUrl ? (
       <section className="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 text-sm font-bold text-slate-900">
-            {exercise.fichier_type === 'image' ||
-            exercise.fichier_URL.startsWith('data:image/') ? (
+            {exercise?.fichier_type === 'image' ||
+            safeAttachedFileUrl.startsWith('data:image/') ? (
               <ImageIcon className="w-5 h-5 text-blue-600" aria-hidden="true" />
             ) : (
               <FileText className="w-5 h-5 text-rose-600" aria-hidden="true" />
             )}
-            <span>{exercise.fichier_nom || translatedLessonTitle}</span>
+            <span>{exercise?.fichier_nom || translatedLessonTitle}</span>
           </div>
           <a
-            href={exercise.fichier_URL}
-            download={exercise.fichier_nom || 'exercice_robotix'}
+            href={safeAttachedFileUrl}
+            download={exercise?.fichier_nom || 'exercice_robotix'}
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-sm"
           >
             <Download className="w-3.5 h-3.5" aria-hidden="true" />
@@ -111,17 +115,17 @@ export function QuizPlayer({
           </a>
         </div>
 
-        {exercise.fichier_type === 'image' ||
-        exercise.fichier_URL.startsWith('data:image/') ? (
+        {exercise?.fichier_type === 'image' ||
+        safeAttachedFileUrl.startsWith('data:image/') ? (
           <img
-            src={exercise.fichier_URL}
+            src={safeAttachedFileUrl}
             alt={translatedLessonTitle}
             referrerPolicy="no-referrer"
             className="w-full max-h-[540px] object-contain rounded-2xl border border-slate-100 bg-slate-50"
           />
-        ) : exercise.fichier_URL.startsWith('data:application/pdf') ? (
+        ) : safeAttachedFileUrl.startsWith('data:application/pdf') ? (
           <iframe
-            src={exercise.fichier_URL}
+            src={safeAttachedFileUrl}
             title={`PDF ${translatedLessonTitle}`}
             className="w-full h-[500px] rounded-2xl border border-slate-200"
           />

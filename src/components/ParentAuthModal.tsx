@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { collection, getDocs } from 'firebase/firestore';
 import { KeyRound, LogIn, UserCheck, X } from 'lucide-react';
 import { db } from '../firebase';
@@ -11,6 +11,7 @@ import type {
   Student,
 } from '../types';
 import { verifyParentChildLink } from '../utils/robotixLogic';
+import { clampString, validateHumanSubmission } from '../utils/security';
 
 interface ParentAuthModalProps {
   schools: School[];
@@ -39,6 +40,9 @@ export function ParentAuthModal({
   const [codeEleve, setCodeEleve] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [honeypot, setHoneypot] = useState('');
+  const openedAtRef = useRef<number>(Date.now());
+  const failedAttemptsRef = useRef<number>(0);
 
   const findMatchingChild = async (): Promise<{
     ok: boolean;
@@ -98,6 +102,21 @@ export function ParentAuthModal({
     e.preventDefault();
     setError(null);
 
+    const humanCheck = validateHumanSubmission({
+      honeypotValue: honeypot,
+      formLoadedAtMs: openedAtRef.current,
+      minDelayMs: 600,
+    });
+    if (!humanCheck.ok) {
+      setError(humanCheck.error);
+      return;
+    }
+
+    if (failedAttemptsRef.current >= 6) {
+      setError('Trop de tentatives incorrectes. Patiente quelques instants avant de réessayer.');
+      return;
+    }
+
     if (mode === 'register' && !parentNom.trim()) {
       setError('Entre ton nom complet pour lier ton compte Parent à ton enfant.');
       return;
@@ -107,9 +126,11 @@ export function ParentAuthModal({
     try {
       const check = await findMatchingChild();
       if (!check.ok || !check.student || !check.codeEcole) {
+        failedAttemptsRef.current += 1;
         setError('Code incorrect, demande le code à ton Prof');
         return;
       }
+      failedAttemptsRef.current = 0;
 
       if (mode === 'login') {
         const existingParent = parents.find(
@@ -130,7 +151,7 @@ export function ParentAuthModal({
       }
 
       const newParentId = await onLinkParent({
-        parentNom: parentNom.trim(),
+        parentNom: clampString(parentNom, 100),
         codeEcole: check.codeEcole,
         student: check.student,
       });
@@ -227,6 +248,18 @@ export function ParentAuthModal({
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          <div aria-hidden="true" className="sr-only">
+            <label htmlFor="parent-robotix-website">Site web</label>
+            <input
+              id="parent-robotix-website"
+              type="text"
+              name="website"
+              tabIndex={-1}
+              autoComplete="off"
+              value={honeypot}
+              onChange={(e) => setHoneypot(e.target.value)}
+            />
+          </div>
           {mode === 'register' && (
             <div>
               <label

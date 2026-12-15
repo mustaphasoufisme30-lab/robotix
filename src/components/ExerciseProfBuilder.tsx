@@ -35,6 +35,7 @@ import {
   normalizeQuestionPointsTo20,
 } from '../utils/robotixLogic';
 import { callGoogleGemini } from '../utils/geminiClient';
+import { sanitizeSafeUrl } from '../utils/security';
 import {
   compressImageToBase64,
   downloadExercisePdf,
@@ -624,12 +625,13 @@ export function ExerciseProfBuilder({
                 Ajoute directement une fiche d&apos;exercice (image compressée automatiquement ou PDF ≤ 650 Ko, ou lien URL). Stockage 100 % gratuit dans Firestore.
               </p>
             </div>
-            {hasAttachedFile && existingExercise?.fichier_URL && (
+            {hasAttachedFile &&
+              sanitizeSafeUrl(existingExercise?.fichier_URL, { allowSafeDataUrl: true }) && (
               <a
-                href={existingExercise.fichier_URL}
-                download={existingExercise.fichier_nom || 'exercice_robotix'}
+                href={sanitizeSafeUrl(existingExercise?.fichier_URL, { allowSafeDataUrl: true })}
+                download={existingExercise?.fichier_nom || 'exercice_robotix'}
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
                 className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-800 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
               >
                 <Download className="w-3.5 h-3.5 text-blue-600" aria-hidden="true" />

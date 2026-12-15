@@ -1003,6 +1003,63 @@ export function filterScratchProjectsForProf(
   });
 }
 
+export interface FirebaseConfigShape {
+  apiKey?: string;
+  authDomain?: string;
+  projectId?: string;
+  appId?: string;
+}
+
+export function validateFirebaseConfig(
+  config: FirebaseConfigShape
+): { ok: true } | { ok: false; reason: string } {
+  const apiKey = String(config.apiKey ?? '').trim();
+  const authDomain = String(config.authDomain ?? '').trim();
+  const projectId = String(config.projectId ?? '').trim();
+  const appId = String(config.appId ?? '').trim();
+
+  if (!apiKey || !authDomain || !projectId || !appId) {
+    return {
+      ok: false,
+      reason:
+        'Configuration Firebase incomplète (apiKey, authDomain, projectId ou appId manquant).',
+    };
+  }
+  if (!apiKey.startsWith('AIza') || apiKey.length < 25) {
+    return {
+      ok: false,
+      reason: 'Clé API Firebase invalide (vérifie apiKey dans la configuration du projet).',
+    };
+  }
+  if (/^https?:\/\//i.test(authDomain) || authDomain.includes('/')) {
+    return {
+      ok: false,
+      reason:
+        `authDomain Firebase invalide (« ${authDomain} ») : il doit contenir uniquement le nom de domaine sans https:// ni barre oblique.`,
+    };
+  }
+  const expectedFirebaseDomains = [
+    `${projectId}.firebaseapp.com`,
+    `${projectId}.web.app`,
+  ];
+  const isFirebaseHostingDomain =
+    authDomain.endsWith('.firebaseapp.com') || authDomain.endsWith('.web.app');
+  if (isFirebaseHostingDomain && !expectedFirebaseDomains.includes(authDomain)) {
+    return {
+      ok: false,
+      reason:
+        `Incohérence Firebase : authDomain (${authDomain}) ne correspond pas au projectId (${projectId}).`,
+    };
+  }
+  return { ok: true };
+}
+
+export function isMobileOrInAppBrowser(userAgent?: string | null): boolean {
+  const ua = String(userAgent ?? '').toLowerCase();
+  if (!ua) return false;
+  return /android|iphone|ipad|ipod|mobile|wv\b|fban|fbav|instagram|whatsapp|line\//i.test(ua);
+}
+
 export function isPopupBlockedAuthError(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
   const errObj = error as { code?: unknown; message?: unknown };
@@ -1031,8 +1088,48 @@ export function isPopupBlockedAuthError(error: unknown): boolean {
   );
 }
 
+export function shouldFallbackToRedirectAuth(
+  error: unknown,
+  options: {
+    inIframe?: boolean;
+    isMobile?: boolean;
+    redirectAlreadyAttempted?: boolean;
+  } = {}
+): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const errObj = error as { code?: unknown };
+  const code = typeof errObj.code === 'string' ? errObj.code.toLowerCase() : '';
+
+  if (
+    code === 'auth/popup-closed-by-user' ||
+    code === 'auth/cancelled-popup-request' ||
+    code === 'auth/unauthorized-domain' ||
+    code === 'auth/operation-not-allowed'
+  ) {
+    return false;
+  }
+
+  if (options.redirectAlreadyAttempted) {
+    return false;
+  }
+
+  if (isPopupBlockedAuthError(error)) {
+    return true;
+  }
+
+  if (options.inIframe) {
+    return true;
+  }
+
+  if (options.isMobile && code === 'auth/internal-error') {
+    return true;
+  }
+
+  return false;
+}
+
 export function assertProfAuthForWrite(
-  currentUser: { uid: string; email?: string | null } | null | undefined,
+  currentUser: { uid: string; email?: string | null; emailVerified?: boolean } | null | undefined,
   operation?: string
 ): { uid: string; email: string } {
   if (!currentUser || !currentUser.uid) {
@@ -1041,13 +1138,29 @@ export function assertProfAuthForWrite(
       `Authentification Professeur requise${label} : connectez-vous avec Google avant d'enregistrer dans Firestore.`
     );
   }
+  if (currentUser.emailVerified === false) {
+    const label = operation ? ` (${operation})` : '';
+    throw new Error(
+      `Authentification Professeur requise${label} : adresse e-mail Google non vérifiée.`
+    );
+  }
   return {
     uid: currentUser.uid,
     email: currentUser.email ?? '',
   };
 }
 
-export function formatFirebaseAuthError(error: unknown): string {
+export interface FirebaseAuthErrorContext {
+  currentHostname?: string;
+  authDomain?: string;
+  projectId?: string;
+  isRedirectContext?: boolean;
+}
+
+export function formatFirebaseAuthError(
+  error: unknown,
+  context: FirebaseAuthErrorContext = {}
+): string {
   const errObj = (error && typeof error === 'object' ? error : {}) as {
     code?: unknown;
     message?: unknown;
@@ -1060,19 +1173,49 @@ export function formatFirebaseAuthError(error: unknown): string {
         ? error.message
         : String(error ?? '');
 
+  const host = String(context.currentHostname ?? '').trim();
+  const domainHint = host ? ` (${host})` : '';
+  const projectHint = String(context.projectId ?? '').trim();
+  const authDomainHint = String(context.authDomain ?? '').trim();
+
   switch (code) {
     case 'auth/popup-closed-by-user':
       return 'La fenêtre de connexion Google a été fermée avant la fin.';
     case 'auth/cancelled-popup-request':
-      return 'Une autre fenêtre de connexion Google est déjà ouverte.';
+      return 'Une tentative de connexion Google est déjà en cours. Patiente un instant ou réessaie.';
     case 'auth/popup-blocked':
-      return 'La fenêtre pop-up Google a été bloquée par le navigateur. Redirection en cours…';
+      return 'La fenêtre pop-up Google a été bloquée par le navigateur. Autorise les pop-ups ou utilise la connexion par redirection.';
     case 'auth/unauthorized-domain':
-      return "Ce domaine n'est pas encore autorisé dans Firebase Authentication (Authorized domains).";
+      return `Ce domaine${domainHint} n'est pas encore autorisé dans Firebase Authentication (Console Firebase → Authentication → Settings → Authorized domains).`;
     case 'auth/operation-not-allowed':
-      return "La connexion Google n'est pas activée dans Firebase Authentication pour ce projet.";
+      return "Le fournisseur Google n'est pas activé dans Firebase Authentication (Sign-in method → Google).";
     case 'auth/network-request-failed':
-      return 'Erreur réseau lors de la connexion avec Google. Vérifie ta connexion Internet.';
+      return 'Erreur réseau lors de la connexion avec Google. Vérifie ta connexion Internet ou désactive un bloqueur de scripts.';
+    case 'auth/web-storage-unsupported':
+      return 'Les cookies ou le stockage local du navigateur sont désactivés (mode privé strict). Active les cookies pour te connecter avec Google.';
+    case 'auth/too-many-requests':
+      return 'Trop de tentatives de connexion détectées. Patiente quelques minutes avant de réessayer.';
+    case 'auth/app-not-authorized':
+    case 'auth/invalid-api-key':
+      return `Configuration OAuth/API Firebase refusée pour ce projet${projectHint ? ` (${projectHint})` : ''}. Vérifie la clé API et les restrictions HTTP dans Google Cloud.`;
+    case 'auth/account-exists-with-different-credential':
+      return 'Ce compte existe déjà avec une autre méthode de connexion. Utilise le compte Google associé.';
+    case 'auth/redirect-cancelled-by-user':
+      return 'La redirection de connexion Google a été annulée avant la fin.';
+    case 'auth/missing-or-invalid-nonce':
+      return 'La session OAuth a expiré ou été bloquée pendant la redirection. Relance la connexion Google.';
+    case 'auth/internal-error': {
+      const domainAdvice = host
+        ? `Ajoute « ${host} » aux Domaines autorisés dans Firebase Authentication`
+        : 'Vérifie les Domaines autorisés dans Firebase Authentication';
+      const oauthAdvice = authDomainHint
+        ? `et vérifie que l'URI https://${authDomainHint}/__/auth/handler est autorisée dans Google Cloud OAuth`
+        : 'et vérifie le fournisseur Google / OAuth';
+      const cspOrCookies = context.isRedirectContext
+        ? 'Sur Chrome Android, autorise les cookies tiers ou utilise le bouton de connexion standard (pop-up).'
+        : 'Vérifie également que les cookies/pop-ups ne sont pas bloqués et que la politique CSP Vercel autorise apis.google.com et firebaseapp.com.';
+      return `Connexion Google bloquée par le navigateur ou la configuration OAuth (code : auth/internal-error). Diagnostic : ${domainAdvice}, ${oauthAdvice}. ${cspOrCookies}`;
+    }
     default:
       return rawMessage
         ? `Erreur de connexion Google : ${rawMessage}`

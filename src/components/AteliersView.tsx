@@ -15,6 +15,11 @@ import {
 import type { Atelier, NiveauClasse, Student } from '../types';
 import { CLASSES, formatShortDate } from '../utils/robotixLogic';
 import { compressImageToBase64, readProjectFileAsDataUrl } from '../utils/mediaAndPdf';
+import {
+  ATELIER_FILE_ACCEPT_ATTR,
+  clampString,
+  sanitizeSafeUrl,
+} from '../utils/security';
 
 interface AteliersViewProps {
   ateliers: Atelier[];
@@ -126,7 +131,12 @@ export function AteliersView({
       setFormError('Identifie-toi en tant qu’élève pour envoyer un projet.');
       return;
     }
-    const finalPhoto = photoDataUrl || photoUrlInput.trim();
+    const trimmedPhotoUrl = photoUrlInput.trim();
+    if (trimmedPhotoUrl && !sanitizeSafeUrl(trimmedPhotoUrl, { allowRelativePath: false })) {
+      setFormError('Le lien photo doit être une adresse HTTPS valide (https://...).');
+      return;
+    }
+    const finalPhoto = photoDataUrl || (trimmedPhotoUrl ? sanitizeSafeUrl(trimmedPhotoUrl, { allowRelativePath: false }) : '');
     if (!finalPhoto && !fileDataUrl) {
       setFormError(
         'Ajoute une photo ou un fichier de projet (Scratch .sb3, PDF, Word…) pour continuer.'
@@ -143,10 +153,10 @@ export function AteliersView({
       await onCreateAtelier({
         photo_URL: finalPhoto,
         fichier_URL: fileDataUrl || undefined,
-        fichier_nom: fileName || undefined,
+        fichier_nom: fileName ? clampString(fileName, 180) : undefined,
         fichier_taille_ko: fileSizeKb ?? undefined,
-        titre: titre.trim(),
-        description: description.trim(),
+        titre: clampString(titre, 140),
+        description: clampString(description, 2000),
         student: effectiveAuthor,
       });
       setTitre('');
@@ -279,9 +289,9 @@ export function AteliersView({
               >
                 <div>
                   <div className="relative aspect-[16/10] bg-slate-100 overflow-hidden">
-                    {item.photo_URL ? (
+                    {sanitizeSafeUrl(item.photo_URL, { allowSafeDataUrl: true }) ? (
                       <img
-                        src={item.photo_URL}
+                        src={sanitizeSafeUrl(item.photo_URL, { allowSafeDataUrl: true })}
                         alt={item.titre}
                         referrerPolicy="no-referrer"
                         className="w-full h-full object-cover"
@@ -314,10 +324,17 @@ export function AteliersView({
                       {item.description}
                     </p>
 
-                    {item.fichier_URL && (
+                    {sanitizeSafeUrl(item.fichier_URL, {
+                      allowSafeDataUrl: true,
+                      allowBinaryDownloadDataUrl: true,
+                    }) && (
                       <a
-                        href={item.fichier_URL}
+                        href={sanitizeSafeUrl(item.fichier_URL, {
+                          allowSafeDataUrl: true,
+                          allowBinaryDownloadDataUrl: true,
+                        })}
                         download={item.fichier_nom || 'projet_robotix'}
+                        rel="noopener noreferrer"
                         className="mt-4 inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 text-xs font-bold transition-colors max-w-full"
                       >
                         <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -461,10 +478,16 @@ export function AteliersView({
                   />
                 </div>
 
-                {(photoDataUrl || photoUrlInput.trim()) && (
+                {sanitizeSafeUrl(photoDataUrl || photoUrlInput.trim(), {
+                  allowSafeDataUrl: true,
+                  allowRelativePath: false,
+                }) && (
                   <div className="rounded-2xl overflow-hidden border border-slate-200 aspect-[16/9] bg-slate-100 relative">
                     <img
-                      src={photoDataUrl || photoUrlInput.trim()}
+                      src={sanitizeSafeUrl(photoDataUrl || photoUrlInput.trim(), {
+                        allowSafeDataUrl: true,
+                        allowRelativePath: false,
+                      })}
                       alt="Aperçu du projet"
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-cover"
@@ -494,6 +517,7 @@ export function AteliersView({
                   <input
                     id="atelier-project-file"
                     type="file"
+                    accept={ATELIER_FILE_ACCEPT_ATTR}
                     onChange={handleProjectFileUpload}
                     className="sr-only"
                   />

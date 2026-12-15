@@ -1,7 +1,13 @@
 import { jsPDF } from 'jspdf';
 import type { ExerciseQuestion, NiveauClasse, Student } from '../types';
-import { isAnswerCorrect, validateProjectFileSize, validateSb3File } from './robotixLogic';
+import { isAnswerCorrect, validateSb3File } from './robotixLogic';
 import { TRANSLATIONS, type AppLang } from './i18n';
+import {
+  sanitizeSafeUrl,
+  validateImageUploadMeta,
+  validatePdfUploadMeta,
+  validateProjectUploadFile,
+} from './security';
 
 /**
  * Compresse une image côté navigateur en base64 JPEG (adapté à la limite 1 Mo de Firestore, sans Firebase Storage).
@@ -12,6 +18,11 @@ export function compressImageToBase64(
   quality = 0.72
 ): Promise<{ dataUrl: string; mimeType: string; sizeKb: number }> {
   return new Promise((resolve, reject) => {
+    const imgCheck = validateImageUploadMeta(file.name, file.size, file.type);
+    if (!imgCheck.ok) {
+      reject(new Error(imgCheck.error));
+      return;
+    }
     const reader = new FileReader();
     reader.onerror = () => reject(new Error("Impossible de lire l'image sélectionnée."));
     reader.onload = () => {
@@ -64,6 +75,11 @@ export function compressImageToBase64(
  */
 export function readSmallPdfAsDataUrl(file: File): Promise<{ dataUrl: string; sizeKb: number }> {
   return new Promise((resolve, reject) => {
+    const pdfCheck = validatePdfUploadMeta(file.name, file.size, file.type);
+    if (!pdfCheck.ok) {
+      reject(new Error(pdfCheck.error));
+      return;
+    }
     const sizeKb = Math.round(file.size / 1024);
     if (file.size > 650 * 1024) {
       reject(
@@ -93,9 +109,14 @@ export function readProjectFileAsDataUrl(
   hasBase64Photo: boolean
 ): Promise<{ dataUrl: string; fileName: string; sizeKb: number }> {
   return new Promise((resolve, reject) => {
-    const check = validateProjectFileSize(file.size, hasBase64Photo);
+    const check = validateProjectUploadFile(
+      file.name,
+      file.size,
+      file.type,
+      hasBase64Photo
+    );
     if (!check.ok) {
-      reject(new Error(check.error || 'Fichier trop volumineux pour Firestore.'));
+      reject(new Error(check.error));
       return;
     }
     const reader = new FileReader();
@@ -103,7 +124,7 @@ export function readProjectFileAsDataUrl(
     reader.onload = () => {
       resolve({
         dataUrl: String(reader.result),
-        fileName: file.name,
+        fileName: check.fileName,
         sizeKb: check.sizeKb,
       });
     };
@@ -170,9 +191,17 @@ export function triggerSb3Download(fichierDataUrl: string, fichierNom: string): 
     // fallback direct href below
   }
 
+  const safeFallbackUrl = sanitizeSafeUrl(fichierDataUrl, {
+    allowSafeDataUrl: true,
+    allowBinaryDownloadDataUrl: true,
+    allowBlobUrl: true,
+  });
+  if (!safeFallbackUrl) return;
+
   const a = document.createElement('a');
-  a.href = fichierDataUrl;
+  a.href = safeFallbackUrl;
   a.download = safeFileName;
+  a.rel = 'noopener noreferrer';
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);

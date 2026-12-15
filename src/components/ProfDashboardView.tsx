@@ -55,6 +55,7 @@ import {
 import { ProfScratchSection } from './ProfScratchSection';
 import { useLanguage } from '../context/LanguageContext';
 import { formatLevelForLang, formatTargetGroupForLang } from '../utils/i18n';
+import { sanitizeSafeUrl } from '../utils/security';
 
 async function copyToClipboard(text: string): Promise<boolean> {
   try {
@@ -1078,9 +1079,9 @@ export function ProfDashboardView({
                   >
                     <div>
                       <div className="aspect-[16/10] bg-slate-100 overflow-hidden">
-                        {item.photo_URL ? (
+                        {sanitizeSafeUrl(item.photo_URL, { allowSafeDataUrl: true }) ? (
                           <img
-                            src={item.photo_URL}
+                            src={sanitizeSafeUrl(item.photo_URL, { allowSafeDataUrl: true })}
                             alt={item.titre}
                             referrerPolicy="no-referrer"
                             className="w-full h-full object-cover"
@@ -1102,10 +1103,17 @@ export function ProfDashboardView({
                           {item.titre}
                         </h3>
                         <p className="text-sm text-slate-600 mt-1">{item.description}</p>
-                        {item.fichier_URL && (
+                        {sanitizeSafeUrl(item.fichier_URL, {
+                          allowSafeDataUrl: true,
+                          allowBinaryDownloadDataUrl: true,
+                        }) && (
                           <a
-                            href={item.fichier_URL}
+                            href={sanitizeSafeUrl(item.fichier_URL, {
+                              allowSafeDataUrl: true,
+                              allowBinaryDownloadDataUrl: true,
+                            })}
                             download={item.fichier_nom || 'projet_robotix'}
+                            rel="noopener noreferrer"
                             className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 text-xs font-bold"
                           >
                             <Download className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1155,9 +1163,9 @@ export function ProfDashboardView({
                     className="rounded-2xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-4"
                   >
                     <div className="flex items-center gap-4 min-w-0">
-                      {item.photo_URL ? (
+                      {sanitizeSafeUrl(item.photo_URL, { allowSafeDataUrl: true }) ? (
                         <img
-                          src={item.photo_URL}
+                          src={sanitizeSafeUrl(item.photo_URL, { allowSafeDataUrl: true })}
                           alt={item.titre}
                           referrerPolicy="no-referrer"
                           className="w-16 h-16 rounded-xl object-cover border border-slate-200 shrink-0 bg-slate-100"
@@ -1175,10 +1183,17 @@ export function ProfDashboardView({
                         <p className="text-xs text-slate-500">
                           {item.prenom} {item.nom} · {item.classe} · {item.groupe} · ❤️ {item.likes}
                         </p>
-                        {item.fichier_URL && (
+                        {sanitizeSafeUrl(item.fichier_URL, {
+                          allowSafeDataUrl: true,
+                          allowBinaryDownloadDataUrl: true,
+                        }) && (
                           <a
-                            href={item.fichier_URL}
+                            href={sanitizeSafeUrl(item.fichier_URL, {
+                              allowSafeDataUrl: true,
+                              allowBinaryDownloadDataUrl: true,
+                            })}
                             download={item.fichier_nom || 'projet_robotix'}
+                            rel="noopener noreferrer"
                             className="mt-1 inline-flex items-center gap-1 text-xs font-bold text-blue-600 hover:underline"
                           >
                             <Download className="w-3 h-3" aria-hidden="true" />

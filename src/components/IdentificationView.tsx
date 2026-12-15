@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { collection, getDocs } from 'firebase/firestore';
 import {
   ArrowLeft,
@@ -35,6 +35,7 @@ import {
 } from '../utils/robotixLogic';
 import { useLanguage } from '../context/LanguageContext';
 import { formatTargetGroupForLang } from '../utils/i18n';
+import { clampString, validateHumanSubmission } from '../utils/security';
 import { LanguageSwitcher } from './LanguageSwitcher';
 
 interface IdentificationViewProps {
@@ -95,12 +96,30 @@ export function IdentificationView({
   const [loginPrenom, setLoginPrenom] = useState('');
   const [connexionError, setConnexionError] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
+  const [honeypot, setHoneypot] = useState('');
+  const formLoadedAtRef = useRef<number>(Date.now());
+  const failedAttemptsRef = useRef<number>(0);
 
   const primarySchool = schools[0] ?? null;
 
   const handleConnexion = async (e: React.FormEvent) => {
     e.preventDefault();
     setConnexionError(null);
+
+    const humanCheck = validateHumanSubmission({
+      honeypotValue: honeypot,
+      formLoadedAtMs: formLoadedAtRef.current,
+      minDelayMs: 600,
+    });
+    if (!humanCheck.ok) {
+      setConnexionError(humanCheck.error);
+      return;
+    }
+
+    if (failedAttemptsRef.current >= 8) {
+      setConnexionError('Trop de tentatives rapides. Patiente un instant avant de réessayer.');
+      return;
+    }
 
     if (!loginNom.trim() || !loginPrenom.trim()) {
       setConnexionError('Entre ton Nom et ton Prénom pour te connecter.');
@@ -134,11 +153,14 @@ export function IdentificationView({
       });
       const freshMatch = findStudentByNomPrenom(loginNom, loginPrenom, freshStudents);
       if (freshMatch) {
+        failedAttemptsRef.current = 0;
         onReconnectValidatedStudent(freshMatch.id);
         return;
       }
+      failedAttemptsRef.current += 1;
       setConnexionError("Faire ta demande d'accès d'abord pour ton prof Mahfoud");
     } catch {
+      failedAttemptsRef.current += 1;
       setConnexionError("Faire ta demande d'accès d'abord pour ton prof Mahfoud");
     } finally {
       setConnecting(false);
@@ -149,8 +171,18 @@ export function IdentificationView({
     e.preventDefault();
     setErrorMsg(null);
 
-    const cleanNomFr = sanitizeFrenchNameInput(nomFr).trim();
-    const cleanPrenomFr = sanitizeFrenchNameInput(prenomFr).trim();
+    const humanCheck = validateHumanSubmission({
+      honeypotValue: honeypot,
+      formLoadedAtMs: formLoadedAtRef.current,
+      minDelayMs: 800,
+    });
+    if (!humanCheck.ok) {
+      setErrorMsg(humanCheck.error);
+      return;
+    }
+
+    const cleanNomFr = clampString(sanitizeFrenchNameInput(nomFr), 80);
+    const cleanPrenomFr = clampString(sanitizeFrenchNameInput(prenomFr), 80);
 
     if (!cleanNomFr || !cleanPrenomFr) {
       setErrorMsg(t.idFrenchNameRequiredError);
@@ -159,6 +191,7 @@ export function IdentificationView({
 
     const matchedSchool = verifySchoolCode(codeEcole, schools);
     if (!matchedSchool) {
+      failedAttemptsRef.current += 1;
       setErrorMsg('Code incorrect, demande à ton Prof');
       return;
     }
@@ -176,8 +209,8 @@ export function IdentificationView({
         codeEcole: matchedSchool.codeEcole,
         nom: cleanNomFr,
         prenom: cleanPrenomFr,
-        nomArabe: nomArabe.trim(),
-        prenomArabe: prenomArabe.trim(),
+        nomArabe: clampString(nomArabe, 80),
+        prenomArabe: clampString(prenomArabe, 80),
         classe,
         groupe,
         avatar,
@@ -456,6 +489,18 @@ export function IdentificationView({
                     )}
 
                     <form onSubmit={handleSubmit} noValidate className="space-y-5">
+                      <div aria-hidden="true" className="sr-only">
+                        <label htmlFor="id-robotix-website">Site web</label>
+                        <input
+                          id="id-robotix-website"
+                          type="text"
+                          name="website"
+                          tabIndex={-1}
+                          autoComplete="off"
+                          value={honeypot}
+                          onChange={(e) => setHoneypot(e.target.value)}
+                        />
+                      </div>
                   {/* Code École */}
                   <div>
                     <label
@@ -690,6 +735,18 @@ export function IdentificationView({
                       )}
 
                       <form onSubmit={handleConnexion} className="space-y-4">
+                        <div aria-hidden="true" className="sr-only">
+                          <label htmlFor="connexion-robotix-website">Site web</label>
+                          <input
+                            id="connexion-robotix-website"
+                            type="text"
+                            name="website"
+                            tabIndex={-1}
+                            autoComplete="off"
+                            value={honeypot}
+                            onChange={(e) => setHoneypot(e.target.value)}
+                          />
+                        </div>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                           <div>
                             <label

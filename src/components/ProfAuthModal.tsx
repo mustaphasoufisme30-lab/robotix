@@ -1,6 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ShieldCheck, X } from 'lucide-react';
-import { signInProfWithGoogle } from '../firebase';
+import {
+  getFirebaseAuthErrorContext,
+  signInProfWithGoogle,
+  signInProfWithGoogleRedirect,
+  signOutProf,
+  verifyAuthorizedProfUser,
+} from '../firebase';
 import { formatFirebaseAuthError } from '../utils/robotixLogic';
 import { useLanguage } from '../context/LanguageContext';
 
@@ -37,25 +43,58 @@ export function ProfAuthModal({ initialError = null, onSuccess, onClose }: ProfA
   const { t } = useLanguage();
   const [signingIn, setSigningIn] = useState(false);
   const [error, setError] = useState<string | null>(initialError);
+  const inFlightRef = useRef(false);
 
   useEffect(() => {
     setError(initialError);
   }, [initialError]);
 
-  const handleGoogleSignIn = async () => {
+  const handleGoogleSignIn = () => {
+    if (inFlightRef.current || signingIn) return;
+    inFlightRef.current = true;
     setError(null);
     setSigningIn(true);
-    try {
-      const user = await signInProfWithGoogle();
-      if (user) {
-        onSuccess?.();
-      }
-    } catch (err) {
-      setError(formatFirebaseAuthError(err));
-    } finally {
-      setSigningIn(false);
-    }
+
+    // Exécution synchrone au clic pour conserver le jeton d'activation utilisateur sur Chrome Android
+    void signInProfWithGoogle()
+      .then(async (user) => {
+        if (user) {
+          const roleCheck = await verifyAuthorizedProfUser(user);
+          if (!roleCheck.authorized) {
+            await signOutProf().catch(() => {});
+            setError(
+              roleCheck.reason ||
+                "Accès refusé : ce compte Google n'est pas autorisé comme Professeur sur ROBOTIX."
+            );
+            return;
+          }
+          onSuccess?.();
+        }
+      })
+      .catch((err) => {
+        setError(formatFirebaseAuthError(err, getFirebaseAuthErrorContext(false)));
+      })
+      .finally(() => {
+        inFlightRef.current = false;
+        setSigningIn(false);
+      });
   };
+
+  const handleGoogleRedirectFallback = () => {
+    if (inFlightRef.current || signingIn) return;
+    inFlightRef.current = true;
+    setError(null);
+    setSigningIn(true);
+
+    void signInProfWithGoogleRedirect().catch((err) => {
+      inFlightRef.current = false;
+      setSigningIn(false);
+      setError(formatFirebaseAuthError(err, getFirebaseAuthErrorContext(true)));
+    });
+  };
+
+  const showRedirectFallbackButton =
+    Boolean(error) && !String(error).toLowerCase().includes('accès refusé');
 
   return (
     <div
@@ -111,6 +150,18 @@ export function ProfAuthModal({ initialError = null, onSuccess, onClose }: ProfA
             <GoogleLogoIcon />
             <span>{signingIn ? t.profGoogleSigningIn : t.profGoogleSignInBtn}</span>
           </button>
+
+          {showRedirectFallbackButton && (
+            <button
+              type="button"
+              data-testid="prof-google-redirect-btn"
+              onClick={handleGoogleRedirectFallback}
+              disabled={signingIn}
+              className="w-full py-2.5 px-4 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 disabled:opacity-60 text-blue-800 text-xs font-extrabold transition-colors"
+            >
+              Essayer la connexion par redirection Google
+            </button>
+          )}
 
           <button
             type="button"

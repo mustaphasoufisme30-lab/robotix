@@ -31,6 +31,7 @@ import {
   isExerciseVisibleForStudent,
   isLessonHiddenFromStudents,
   isLessonVisibleForStudent,
+  isMobileOrInAppBrowser,
   isPopupBlockedAuthError,
   mapGeminiQuestionsToExerciseQuestions,
   mergeStudentBadges,
@@ -42,6 +43,8 @@ import {
   PROF_RECHERCHE_TIP,
   resolveRechercheLink,
   sanitizeFrenchNameInput,
+  shouldFallbackToRedirectAuth,
+  validateFirebaseConfig,
   validateProjectFileSize,
   validateRechercheUrl,
   validateSb3File,
@@ -655,8 +658,26 @@ test('formatFirebaseAuthError and formatFirestoreMutationError return clear Fren
     /fermée avant la fin/
   );
   assert.match(
-    formatFirebaseAuthError({ code: 'auth/unauthorized-domain' }),
-    /Authorized domains/
+    formatFirebaseAuthError(
+      { code: 'auth/unauthorized-domain' },
+      { currentHostname: 'mahfoud3.vercel.app' }
+    ),
+    /mahfoud3\.vercel\.app.*Authorized domains/
+  );
+  assert.match(
+    formatFirebaseAuthError(
+      { code: 'auth/internal-error' },
+      {
+        currentHostname: 'mahfoud3.vercel.app',
+        authDomain: 'robotix-68abe.firebaseapp.com',
+        projectId: 'robotix-68abe',
+      }
+    ),
+    /auth\/internal-error.*mahfoud3\.vercel\.app.*https:\/\/robotix-68abe\.firebaseapp\.com\/__\/auth\/handler/
+  );
+  assert.match(
+    formatFirebaseAuthError({ code: 'auth/web-storage-unsupported' }),
+    /cookies/i
   );
   assert.match(
     formatFirestoreMutationError({ code: 'permission-denied' }, 'mise à jour leçon'),
@@ -668,6 +689,48 @@ test('formatFirebaseAuthError and formatFirestoreMutationError return clear Fren
       'test'
     ),
     /connectez-vous avec Google/
+  );
+});
+
+test('validateFirebaseConfig, isMobileOrInAppBrowser, and shouldFallbackToRedirectAuth prevent loops and validate project consistency', () => {
+  assert.equal(
+    validateFirebaseConfig({
+      apiKey: 'AIzaSyB1V9Fi2XFaMdS7JnLjF8ieR1PUydHJcGQ',
+      authDomain: 'robotix-68abe.firebaseapp.com',
+      projectId: 'robotix-68abe',
+      appId: '1:33256517444:web:ca2865be12bece0c77b111',
+    }).ok,
+    true
+  );
+
+  const mismatched = validateFirebaseConfig({
+    apiKey: 'AIzaSyB1V9Fi2XFaMdS7JnLjF8ieR1PUydHJcGQ',
+    authDomain: 'autre-projet.firebaseapp.com',
+    projectId: 'robotix-68abe',
+    appId: '1:33256517444:web:ca2865be12bece0c77b111',
+  });
+  assert.equal(mismatched.ok, false);
+
+  assert.equal(
+    isMobileOrInAppBrowser('Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36'),
+    true
+  );
+  assert.equal(
+    isMobileOrInAppBrowser('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36'),
+    false
+  );
+
+  assert.equal(
+    shouldFallbackToRedirectAuth({ code: 'auth/internal-error' }, { isMobile: true, redirectAlreadyAttempted: false }),
+    true
+  );
+  assert.equal(
+    shouldFallbackToRedirectAuth({ code: 'auth/internal-error' }, { isMobile: true, redirectAlreadyAttempted: true }),
+    false
+  );
+  assert.equal(
+    shouldFallbackToRedirectAuth({ code: 'auth/popup-closed-by-user' }, { inIframe: true, isMobile: true }),
+    false
   );
 });
 

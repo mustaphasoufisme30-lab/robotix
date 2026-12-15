@@ -4,6 +4,7 @@ import type { Lesson } from '../types';
 import { formatAnneePrimaire, resolveRechercheLink } from '../utils/robotixLogic';
 import { useLanguage } from '../context/LanguageContext';
 import { formatLevelForLang, getTranslatedLessonTitle } from '../utils/i18n';
+import { sanitizeSafeUrl } from '../utils/security';
 
 interface LessonRechercheTabProps {
   lesson: Lesson;
@@ -78,7 +79,31 @@ export function LessonRechercheTab({
   }
 
   const resolved = resolveRechercheLink(rawUrl);
+  const safeOriginalUrl = sanitizeSafeUrl(resolved.originalUrl, { allowRelativePath: false });
+  const safeEmbedUrl = sanitizeSafeUrl(resolved.embedUrl, { allowRelativePath: false });
   const isVideoEmbed = resolved.kind === 'drive' || resolved.kind === 'youtube';
+
+  if (!safeOriginalUrl || !safeEmbedUrl) {
+    return (
+      <section className="bg-white rounded-3xl border border-rose-200 p-6 sm:p-8 text-center space-y-4">
+        <div className="text-4xl" aria-hidden="true">🛡️</div>
+        <h2 className="font-display text-xl font-extrabold text-slate-900">
+          Lien bloqué pour sécurité
+        </h2>
+        <p className="text-sm text-slate-600 max-w-md mx-auto">
+          Seuls les liens sécurisés commençant par https:// sont autorisés dans ROBOTIX.
+        </p>
+        <button
+          type="button"
+          onClick={onBackToLessons}
+          className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-bold inline-flex items-center gap-2 transition-colors"
+        >
+          <ArrowLeft className="w-4 h-4 rtl:rotate-180" aria-hidden="true" />
+          <span>{t.lessonsBackToLessons}</span>
+        </button>
+      </section>
+    );
+  }
 
   return (
     <section
@@ -144,11 +169,12 @@ export function LessonRechercheTab({
               </div>
             )}
             <iframe
-              src={resolved.embedUrl}
+              src={safeEmbedUrl}
               title={translatedTitle}
               className="relative z-10 w-full h-full border-0"
               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
               allowFullScreen
+              referrerPolicy="no-referrer"
               onLoad={() => setIframeLoaded(true)}
               onError={() => setIframeBlocked(true)}
             />
@@ -158,7 +184,7 @@ export function LessonRechercheTab({
             <div className="rounded-2xl bg-amber-50 border border-amber-200 p-5 text-center space-y-3">
               <p className="text-sm font-bold text-slate-900">{t.rechercheBlockedMsg}</p>
               <a
-                href={resolved.originalUrl}
+                href={safeOriginalUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-extrabold shadow-sm transition-colors"
@@ -188,9 +214,10 @@ export function LessonRechercheTab({
                   </div>
                 )}
                 <iframe
-                  src={resolved.embedUrl}
+                  src={safeEmbedUrl}
                   title={`Recherche : ${lesson.titre}`}
                   className="relative z-10 w-full h-full border-0 bg-white"
+                  sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
                   allow="autoplay; fullscreen; picture-in-picture"
                   allowFullScreen
                   referrerPolicy="no-referrer"
@@ -214,7 +241,7 @@ export function LessonRechercheTab({
                   </button>
                 </div>
                 <a
-                  href={resolved.originalUrl}
+                  href={safeOriginalUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 whitespace-nowrap shadow-sm transition-colors"
@@ -233,7 +260,7 @@ export function LessonRechercheTab({
                 Ce site ne peut pas s&apos;afficher ici. Clique pour ouvrir la recherche :
               </p>
               <a
-                href={resolved.originalUrl}
+                href={safeOriginalUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white text-base font-extrabold shadow-sm transition-colors"
