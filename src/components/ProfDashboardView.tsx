@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   X,
@@ -53,6 +53,7 @@ import {
   buildParentShareMessage,
   computeDashboardStats,
   computeStudentStatsAndBadges,
+  deduplicatePendingRequests,
   filterResultsForProf,
   filterValidatedStudentsForProf,
   formatFrenchNumber,
@@ -112,8 +113,8 @@ interface ProfDashboardViewProps {
     codeEcole: string,
     existingId?: string
   ) => Promise<void>;
-  onAcceptRequest: (req: StudentRequest) => Promise<void>;
-  onRefuseRequest: (reqId: string) => Promise<void>;
+  onAcceptRequest: (req: StudentRequest, duplicateIds?: string[]) => Promise<void>;
+  onRefuseRequest: (reqId: string, duplicateIds?: string[]) => Promise<void>;
   onDeleteStudent: (studentId: string) => Promise<void>;
   onAddResult: (params: {
     student: Student;
@@ -201,8 +202,12 @@ export function ProfDashboardView({
   onExitProfMode,
 }: ProfDashboardViewProps) {
   const { lang, t } = useLanguage();
+  const uniqueRequests = useMemo(
+    () => deduplicatePendingRequests(requests),
+    [requests]
+  );
   const [section, setSection] = useState<ProfSection>(
-    schools.length === 0 ? 'settings' : requests.length > 0 ? 'requests' : 'dashboard'
+    schools.length === 0 ? 'settings' : uniqueRequests.length > 0 ? 'requests' : 'dashboard'
   );
   const [studentSearch, setStudentSearch] = useState('');
   const [filterClasse, setFilterClasse] = useState<'Toutes' | NiveauClasse>('Toutes');
@@ -410,7 +415,7 @@ export function ProfDashboardView({
         <div className="bg-white rounded-2xl border border-slate-200 p-5">
           <p className="text-xs font-semibold text-slate-500">Validations en attente</p>
           <p className="font-display text-3xl font-extrabold text-amber-600 tabular-nums mt-1">
-            {requests.length + pendingAteliers.length}
+            {uniqueRequests.length + pendingAteliers.length}
           </p>
         </div>
       </div>
@@ -475,7 +480,7 @@ export function ProfDashboardView({
           }`}
         >
           <Clock className="w-4 h-4" aria-hidden="true" />
-          <span>Demandes en attente ({requests.length})</span>
+          <span>Demandes en attente ({uniqueRequests.length})</span>
         </button>
         <button
           type="button"
@@ -1037,7 +1042,7 @@ export function ProfDashboardView({
             </p>
           </div>
 
-          {requests.length === 0 ? (
+          {uniqueRequests.length === 0 ? (
             <div className="rounded-2xl bg-slate-50 border border-slate-200 p-8 text-center">
               <div className="text-4xl mb-2">✅</div>
               <p className="font-bold text-slate-800">Aucune demande en attente</p>
@@ -1047,7 +1052,7 @@ export function ProfDashboardView({
             </div>
           ) : (
             <div className="space-y-3">
-              {requests.map((req) => (
+              {uniqueRequests.map((req) => (
                 <div
                   key={req.id}
                   className="rounded-2xl border border-slate-200 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4 bg-slate-50/50"
@@ -1079,7 +1084,7 @@ export function ProfDashboardView({
                       onClick={async () => {
                         setActionBusyId(req.id);
                         try {
-                          await onAcceptRequest(req);
+                          await onAcceptRequest(req, req.duplicateIds);
                         } finally {
                           setActionBusyId(null);
                         }
@@ -1095,7 +1100,7 @@ export function ProfDashboardView({
                       onClick={async () => {
                         setActionBusyId(req.id);
                         try {
-                          await onRefuseRequest(req.id);
+                          await onRefuseRequest(req.id, req.duplicateIds);
                         } finally {
                           setActionBusyId(null);
                         }

@@ -11,6 +11,7 @@ import type {
   ScratchExercise,
   ScratchProject,
   Student,
+  StudentRequest,
   TargetGroupe,
 } from '../types';
 
@@ -1809,3 +1810,95 @@ export function filterValidatedStudentsForProf(
     return nameA.localeCompare(nameB, 'fr', { sensitivity: 'base' });
   });
 }
+
+export const DEMANDE_ROBOTIX_STORAGE_KEY = 'demande_robotix';
+
+export function normalizeRequestName(value: string): string {
+  return String(value ?? '').trim().toLowerCase();
+}
+
+export function normalizeSchoolCodeInput(value: string): string {
+  return String(value ?? '').trim().toUpperCase();
+}
+
+export function buildPendingRequestDedupKey(req: {
+  nom: string;
+  prenom: string;
+  classe: string;
+}): string {
+  return `${normalizeRequestName(req.nom)}|${normalizeRequestName(req.prenom)}|${String(
+    req.classe ?? ''
+  ).trim()}`;
+}
+
+export function findMatchingPendingRequest(
+  requests: StudentRequest[],
+  candidate: { nom: string; prenom: string; classe: string }
+): StudentRequest | null {
+  const targetKey = buildPendingRequestDedupKey(candidate);
+  if (targetKey.startsWith('|')) return null;
+
+  return (
+    requests.find((req) => {
+      if (req.statut && req.statut !== 'en_attente') return false;
+      return buildPendingRequestDedupKey(req) === targetKey;
+    }) ?? null
+  );
+}
+
+export function deduplicatePendingRequests(
+  requests: StudentRequest[]
+): Array<StudentRequest & { duplicateIds: string[]; duplicateCount: number }> {
+  const groups = new Map<
+    string,
+    { representative: StudentRequest; duplicateIds: string[] }
+  >();
+
+  for (const req of requests) {
+    if (req.statut && req.statut !== 'en_attente') continue;
+    const key = buildPendingRequestDedupKey(req);
+    const existing = groups.get(key);
+    if (!existing) {
+      groups.set(key, {
+        representative: req,
+        duplicateIds: [req.id],
+      });
+    } else {
+      existing.duplicateIds.push(req.id);
+    }
+  }
+
+  return Array.from(groups.values()).map(({ representative, duplicateIds }) => ({
+    ...representative,
+    duplicateIds,
+    duplicateCount: duplicateIds.length,
+  }));
+}
+
+export function readDemandeRobotixStatus(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage.getItem(DEMANDE_ROBOTIX_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function markDemandeRobotixPending(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(DEMANDE_ROBOTIX_STORAGE_KEY, 'en_attente');
+  } catch {
+    // Ignore storage errors in restricted private browsing
+  }
+}
+
+export function clearDemandeRobotixPending(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(DEMANDE_ROBOTIX_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors in restricted private browsing
+  }
+}
+

@@ -21,9 +21,12 @@ import {
 import { useRobotixData } from './hooks/useRobotixData';
 import type { ActiveTab, Lesson, NiveauClasse } from './types';
 import {
+  clearDemandeRobotixPending,
+  deduplicatePendingRequests,
   filterLessonsForStudent,
   filterScratchExercisesForStudent,
   formatFirebaseAuthError,
+  markDemandeRobotixPending,
 } from './utils/robotixLogic';
 import { PortalHomeView } from './components/PortalHomeView';
 import { IdentificationView } from './components/IdentificationView';
@@ -198,6 +201,7 @@ export default function App() {
     const acceptedStudent = data.students.find((s) => s.id === pendingRequestId);
     if (acceptedStudent) {
       saveStudentId(acceptedStudent.id);
+      clearDemandeRobotixPending();
       setStudentId(acceptedStudent.id);
       setPendingRequestId(null);
       setWasRefused(false);
@@ -208,6 +212,7 @@ export default function App() {
     const stillPending = data.requests.some((r) => r.id === pendingRequestId);
     if (!stillPending) {
       clearStudentSession();
+      clearDemandeRobotixPending();
       setPendingRequestId(null);
       setWasRefused(true);
     }
@@ -276,6 +281,7 @@ export default function App() {
 
   const handleStudentLogout = () => {
     clearStudentSession();
+    clearDemandeRobotixPending();
     void signOutAnonymousIfStudent();
     setStudentId(null);
     setPendingRequestId(null);
@@ -294,7 +300,11 @@ export default function App() {
   };
 
   const isAuthenticated = Boolean(activeStudent) || isProfMode;
-  const pendingRequestsCount = data.requests.length;
+  const deduplicatedRequests = useMemo(
+    () => deduplicatePendingRequests(data.requests),
+    [data.requests]
+  );
+  const pendingRequestsCount = deduplicatedRequests.length;
   const pendingAteliersCount = data.ateliers.filter((a) => a.statut === 'en_attente').length;
   const totalPendingNotifications = pendingRequestsCount + pendingAteliersCount;
   const studentAvailableEvalsCount =
@@ -378,12 +388,15 @@ export default function App() {
             onBackToPortal={() => setGuestEntryMode('portal')}
             onSubmitRequest={async (payload) => {
               setWasRefused(false);
-              const reqId = await data.createStudentRequest(payload);
-              savePendingRequestId(reqId);
-              setPendingRequestId(reqId);
+              const result = await data.createStudentRequest(payload);
+              savePendingRequestId(result.requestId);
+              markDemandeRobotixPending();
+              setPendingRequestId(result.requestId);
+              return result;
             }}
             onReconnectValidatedStudent={(existingId) => {
               clearParentSession();
+              clearDemandeRobotixPending();
               setParentId(null);
               saveStudentId(existingId);
               setStudentId(existingId);
@@ -393,6 +406,7 @@ export default function App() {
             }}
             onResetPending={() => {
               clearStudentSession();
+              clearDemandeRobotixPending();
               setPendingRequestId(null);
               setWasRefused(false);
             }}
@@ -866,8 +880,12 @@ export default function App() {
             onSaveGlobalAiDailyLimit={data.saveGlobalAiDailyLimit}
             onSaveStudentAiCustomLimit={data.saveStudentAiCustomLimit}
             onSaveSchool={data.saveSchool}
-            onAcceptRequest={(req) => data.acceptStudentRequest(req, existingStudentCodes)}
-            onRefuseRequest={data.refuseStudentRequest}
+            onAcceptRequest={(req, duplicateIds) =>
+              data.acceptStudentRequest(req, existingStudentCodes, duplicateIds)
+            }
+            onRefuseRequest={(reqId, duplicateIds) =>
+              data.refuseStudentRequest(reqId, duplicateIds)
+            }
             onDeleteStudent={data.deleteStudent}
             onAddResult={data.addManualResult}
             onUpdateResultScore={data.updateResultScore}

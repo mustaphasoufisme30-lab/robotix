@@ -4,9 +4,14 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDocs,
+  limit,
   onSnapshot,
+  query,
+  serverTimestamp,
   setDoc,
   updateDoc,
+  where,
 } from 'firebase/firestore';
 import {
   auth,
@@ -46,8 +51,11 @@ import {
 } from '../utils/aiQuotaLogic';
 import {
   computeStudentStatsAndBadges,
+  findMatchingPendingRequest,
   formatFirestoreMutationError,
   generateStudentCode,
+  normalizeRequestName,
+  normalizeSchoolCodeInput,
   normalizeTargetGroup,
 } from '../utils/robotixLogic';
 import { clampString, sanitizeSafeUrl } from '../utils/security';
@@ -95,12 +103,14 @@ export function useRobotixData() {
   const [firestoreWarning, setFirestoreWarning] = useState<string | null>(null);
   const [mutationError, setMutationError] = useState<string | null>(null);
 
+  const requestsRef = useRef<StudentRequest[]>([]);
   const studentsRef = useRef<Student[]>([]);
   const resultsRef = useRef<Result[]>([]);
   const ateliersRef = useRef<Atelier[]>([]);
   const scratchProjectsRef = useRef<ScratchProject[]>([]);
   const syncedSignatureRef = useRef<Map<string, string>>(new Map());
 
+  requestsRef.current = requests;
   studentsRef.current = students;
   resultsRef.current = results;
   ateliersRef.current = ateliers;
@@ -120,6 +130,14 @@ export function useRobotixData() {
 
     const handleSnapError = (colName: string) => (err: unknown) => {
       const info = handleFirestoreError(err, OperationType.LIST, colName);
+      if (colName === 'requests') {
+        if (active) {
+          setLoadedFlags((prev) => ({ ...prev, requests: true }));
+        }
+        if (!auth.currentUser || auth.currentUser.isAnonymous) {
+          return;
+        }
+      }
       if (active && info.error.toLowerCase().includes('permission')) {
         setFirestoreWarning(
           'Accès Firestore refusé par les règles de sécurité du projet robotix-68abe. Active les règles de lecture/écriture Firestore dans ta console Firebase.'
@@ -167,10 +185,16 @@ export function useRobotixData() {
               typeof data.codeEleve === 'string' && data.codeEleve.trim()
                 ? data.codeEleve.trim().toUpperCase()
                 : undefined,
+            statut:
+              data.statut === 'accepte' || data.statut === 'refuse'
+                ? data.statut
+                : 'en_attente',
+            dateDemande: data.dateDemande,
             createdAt: String(data.createdAt ?? new Date().toISOString()),
           };
         });
         list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        requestsRef.current = list;
         setRequests(list);
         setLoadedFlags((prev) => ({ ...prev, requests: true }));
       },
@@ -636,25 +660,65 @@ export function useRobotixData() {
   );
 
   const createStudentRequest = useCallback(
-    async (payload: Omit<StudentRequest, 'id' | 'createdAt' | 'codeEleve'>): Promise<string> => {
+    async (
+      payload: Omit<StudentRequest, 'id' | 'createdAt' | 'codeEleve'>
+    ): Promise<{ requestId: string; alreadyPending: boolean }> => {
       setMutationError(null);
       try {
-        const cleanNom = payload.nom.trim().toUpperCase();
-        const cleanPrenom = payload.prenom.trim().toUpperCase();
+        const nomNormalise = normalizeRequestName(payload.nom);
+        const prenomNormalise = normalizeRequestName(payload.prenom);
+        const codeEcoleNormalise = normalizeSchoolCodeInput(payload.codeEcole);
         const cleanNomArabe = payload.nomArabe?.trim() || '';
         const cleanPrenomArabe = payload.prenomArabe?.trim() || '';
-        const autoCode = generateStudentCode(cleanPrenom, payload.classe);
+
+        const existingQuery = query(
+          collection(db, 'requests'),
+          where('nom', '==', nomNormalise),
+          where('prenom', '==', prenomNormalise),
+          where('classe', '==', payload.classe),
+          where('statut', '==', 'en_attente'),
+          limit(5)
+        );
+
+        let existingRequestId: string | null = null;
+        try {
+          const existingSnap = await getDocs(existingQuery);
+          if (!existingSnap.empty) {
+            existingRequestId = existingSnap.docs[0].id;
+          }
+        } catch {
+          // Si les règles limitent la requête côté invité, on vérifie le cache temps réel ci-dessous
+        }
+
+        if (!existingRequestId) {
+          const memoryMatch = findMatchingPendingRequest(requestsRef.current, {
+            nom: nomNormalise,
+            prenom: prenomNormalise,
+            classe: payload.classe,
+          });
+          if (memoryMatch) {
+            existingRequestId = memoryMatch.id;
+          }
+        }
+
+        if (existingRequestId) {
+          return { requestId: existingRequestId, alreadyPending: true };
+        }
+
+        const autoCode = generateStudentCode(prenomNormalise.toUpperCase(), payload.classe);
         const ref = await addDoc(collection(db, 'requests'), {
           ...payload,
-          nom: cleanNom,
-          prenom: cleanPrenom,
+          nom: nomNormalise,
+          prenom: prenomNormalise,
           nomArabe: cleanNomArabe,
           prenomArabe: cleanPrenomArabe,
-          codeEcole: payload.codeEcole.trim().toUpperCase(),
+          codeEcole: codeEcoleNormalise,
           codeEleve: autoCode,
+          statut: 'en_attente',
+          dateDemande: serverTimestamp(),
           createdAt: new Date().toISOString(),
         });
-        return ref.id;
+        return { requestId: ref.id, alreadyPending: false };
       } catch (error) {
         handleFirestoreError(error, OperationType.CREATE, 'requests');
         setMutationError(formatFirestoreMutationError(error, "envoi de demande d'inscription"));
@@ -665,7 +729,11 @@ export function useRobotixData() {
   );
 
   const acceptStudentRequest = useCallback(
-    async (request: StudentRequest, existingCodes: string[] = []) => {
+    async (
+      request: StudentRequest,
+      existingCodes: string[] = [],
+      duplicateIds: string[] = []
+    ) => {
       setMutationError(null);
       try {
         requireProfUserForWrite('validation élève');
@@ -689,7 +757,8 @@ export function useRobotixData() {
           avatar: request.avatar,
           derniereActivite: new Date().toISOString(),
         });
-        await deleteDoc(doc(db, 'requests', request.id));
+        const idsToDelete = Array.from(new Set([request.id, ...duplicateIds])).filter(Boolean);
+        await Promise.allSettled(idsToDelete.map((id) => deleteDoc(doc(db, 'requests', id))));
       } catch (error) {
         handleFirestoreError(error, OperationType.WRITE, `students/${request.id}`);
         setMutationError(formatFirestoreMutationError(error, 'validation élève'));
@@ -776,17 +845,21 @@ export function useRobotixData() {
     []
   );
 
-  const refuseStudentRequest = useCallback(async (requestId: string) => {
-    setMutationError(null);
-    try {
-      requireProfUserForWrite('refus demande élève');
-      await deleteDoc(doc(db, 'requests', requestId));
-    } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, `requests/${requestId}`);
-      setMutationError(formatFirestoreMutationError(error, 'refus demande élève'));
-      throw error;
-    }
-  }, []);
+  const refuseStudentRequest = useCallback(
+    async (requestId: string, duplicateIds: string[] = []) => {
+      setMutationError(null);
+      try {
+        requireProfUserForWrite('refus demande élève');
+        const idsToDelete = Array.from(new Set([requestId, ...duplicateIds])).filter(Boolean);
+        await Promise.all(idsToDelete.map((id) => deleteDoc(doc(db, 'requests', id))));
+      } catch (error) {
+        handleFirestoreError(error, OperationType.DELETE, `requests/${requestId}`);
+        setMutationError(formatFirestoreMutationError(error, 'refus demande élève'));
+        throw error;
+      }
+    },
+    []
+  );
 
   const deleteStudent = useCallback(async (studentId: string) => {
     setMutationError(null);

@@ -9,6 +9,7 @@ import {
   buildParentWhatsAppProfUrl,
   computeDashboardStats,
   computeStudentStatsAndBadges,
+  deduplicatePendingRequests,
   deriveProjectTitleFromSb3Filename,
   evaluateQuiz,
   filterLessonsForStudent,
@@ -17,6 +18,7 @@ import {
   filterScratchProjectsForProf,
   filterValidatedStudentsForProf,
   filterVisibleLessonsForStudent,
+  findMatchingPendingRequest,
   findStudentByNomPrenom,
   formatAnneePrimaire,
   formatFirebaseAuthError,
@@ -39,6 +41,8 @@ import {
   normaliserCodeEcole,
   normaliserGroupe,
   normalizeQuestionPointsTo20,
+  normalizeRequestName,
+  normalizeSchoolCodeInput,
   parseGoogleGeminiHttpResponse,
   PROF_RECHERCHE_TIP,
   resolveRechercheLink,
@@ -58,6 +62,7 @@ import type {
   ExerciseQuestion,
   Lesson,
   Result,
+  StudentRequest,
   School,
   ScratchExercise,
   ScratchProject,
@@ -1518,3 +1523,118 @@ test('computeStudentStatsAndBadges recalculates totals, medals, and rank thresho
   const quizZero = evaluateQuiz(q, { q1: 'B' });
   assert.equal(quizZero.earnedXp, 0);
 });
+
+test('normalizeRequestName, normalizeSchoolCodeInput, and findMatchingPendingRequest prevent duplicate pending student requests', () => {
+  assert.equal(normalizeRequestName('  BENALI  '), 'benali');
+  assert.equal(normalizeSchoolCodeInput('  robotix-fez-2026 '), 'ROBOTIX-FEZ-2026');
+
+  const existing: StudentRequest[] = [
+    {
+      id: 'req-1',
+      nom: 'benali',
+      prenom: 'aya',
+      classe: 'CE2',
+      groupe: 'Groupe A',
+      avatar: 'fille',
+      codeEcole: 'ROBOTIX-FEZ-2026',
+      statut: 'en_attente',
+      createdAt: '2026-12-16T09:00:00.000Z',
+    },
+    {
+      id: 'req-accepted',
+      nom: 'idrissi',
+      prenom: 'sami',
+      classe: 'CM1',
+      groupe: 'Groupe B',
+      avatar: 'garcon',
+      codeEcole: 'ROBOTIX-FEZ-2026',
+      statut: 'accepte',
+      createdAt: '2026-12-16T08:00:00.000Z',
+    },
+  ];
+
+  // Même élève en majuscules / espaces -> trouvé
+  const duplicate = findMatchingPendingRequest(existing, {
+    nom: ' BENALI ',
+    prenom: 'AYA',
+    classe: 'CE2',
+  });
+  assert.equal(duplicate?.id, 'req-1');
+
+  // Classe différente -> non bloqué
+  assert.equal(
+    findMatchingPendingRequest(existing, {
+      nom: 'benali',
+      prenom: 'aya',
+      classe: 'CM1',
+    }),
+    null
+  );
+
+  // Ancienne demande acceptée -> non considérée comme en attente
+  assert.equal(
+    findMatchingPendingRequest(existing, {
+      nom: 'idrissi',
+      prenom: 'sami',
+      classe: 'CM1',
+    }),
+    null
+  );
+});
+
+test('deduplicatePendingRequests groups duplicate requests by nom + prenom + classe for Prof view', () => {
+  const requests: StudentRequest[] = [
+    {
+      id: 'r1',
+      nom: 'benali',
+      prenom: 'aya',
+      classe: 'CE2',
+      groupe: 'Groupe A',
+      avatar: 'fille',
+      codeEcole: 'ROBOTIX-FEZ-2026',
+      statut: 'en_attente',
+      createdAt: '2026-12-16T10:02:00.000Z',
+    },
+    {
+      id: 'r2',
+      nom: ' BENALI ',
+      prenom: 'AYA',
+      classe: 'CE2',
+      groupe: 'Groupe A',
+      avatar: 'fille',
+      codeEcole: 'ROBOTIX-FEZ-2026',
+      createdAt: '2026-12-16T10:01:00.000Z',
+    },
+    {
+      id: 'r3',
+      nom: 'benali',
+      prenom: 'aya',
+      classe: 'CM1',
+      groupe: 'Groupe B',
+      avatar: 'fille',
+      codeEcole: 'ROBOTIX-FEZ-2026',
+      statut: 'en_attente',
+      createdAt: '2026-12-16T10:00:00.000Z',
+    },
+    {
+      id: 'r4',
+      nom: 'alami',
+      prenom: 'youssef',
+      classe: 'CE2',
+      groupe: 'Groupe A',
+      avatar: 'garcon',
+      codeEcole: 'ROBOTIX-FEZ-2026',
+      statut: 'en_attente',
+      createdAt: '2026-12-16T09:59:00.000Z',
+    },
+  ];
+
+  const grouped = deduplicatePendingRequests(requests);
+  assert.equal(grouped.length, 3);
+  assert.equal(grouped[0].id, 'r1');
+  assert.deepEqual(grouped[0].duplicateIds, ['r1', 'r2']);
+  assert.equal(grouped[0].duplicateCount, 2);
+  assert.equal(grouped[1].id, 'r3');
+  assert.equal(grouped[2].id, 'r4');
+});
+

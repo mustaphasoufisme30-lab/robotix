@@ -138,7 +138,10 @@ service cloud.firestore {
 
     function isValidStudentRequest(data) {
       return data.keys().hasAll(['nom', 'prenom', 'classe', 'groupe', 'avatar', 'codeEcole', 'createdAt']) &&
-        data.keys().hasOnly(['nom', 'prenom', 'nomArabe', 'prenomArabe', 'classe', 'groupe', 'avatar', 'codeEcole', 'codeEleve', 'createdAt']) &&
+        data.keys().hasOnly([
+          'nom', 'prenom', 'nomArabe', 'prenomArabe', 'classe', 'groupe',
+          'avatar', 'codeEcole', 'codeEleve', 'statut', 'dateDemande', 'createdAt'
+        ]) &&
         data.nom is string && data.nom.size() >= 1 && data.nom.size() <= 80 &&
         data.prenom is string && data.prenom.size() >= 1 && data.prenom.size() <= 80 &&
         (!('nomArabe' in data) || (data.nomArabe is string && data.nomArabe.size() <= 80)) &&
@@ -148,6 +151,8 @@ service cloud.firestore {
         isValidAvatar(data.avatar) &&
         data.codeEcole is string && data.codeEcole.size() >= 3 && data.codeEcole.size() <= 40 &&
         (!('codeEleve' in data) || (data.codeEleve is string && data.codeEleve.size() <= 40)) &&
+        (!('statut' in data) || data.statut == 'en_attente') &&
+        (!('dateDemande' in data) || data.dateDemande is timestamp || data.dateDemande is string) &&
         data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 40;
     }
 
@@ -400,7 +405,11 @@ service cloud.firestore {
 
     match /requests/{requestId} {
       allow get: if isValidId(requestId) && isProf();
-      allow list: if isProf();
+      allow list: if isProf() || (
+        request.query.limit != null &&
+        request.query.limit <= 5 &&
+        resource.data.statut == 'en_attente'
+      );
       // Registration request creation: strictly validated, never grants student/prof privileges
       allow create: if isValidId(requestId) && isValidStudentRequest(incoming());
       allow update: if isValidId(requestId) && isValidStudentRequest(incoming()) && isProf();

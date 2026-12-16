@@ -35,7 +35,14 @@ export interface StudentRequest {
   avatar: AvatarKey;
   codeEcole: string;
   codeEleve?: string;
+  statut?: 'en_attente' | 'accepte' | 'refuse';
+  dateDemande?: unknown;
   createdAt: string;
+}
+
+export interface DeduplicatedStudentRequest extends StudentRequest {
+  duplicateIds: string[];
+  duplicateCount: number;
 }
 
 export interface Student {

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { collection, getDocs } from 'firebase/firestore';
 import {
   ArrowLeft,
@@ -28,8 +28,11 @@ import {
   AVATARS,
   CLASSES,
   GROUPES,
+  clearDemandeRobotixPending,
   findStudentByNomPrenom,
   getAvatarEmoji,
+  markDemandeRobotixPending,
+  readDemandeRobotixStatus,
   sanitizeFrenchNameInput,
   verifySchoolCode,
 } from '../utils/robotixLogic';
@@ -55,7 +58,7 @@ interface IdentificationViewProps {
     classe: NiveauClasse;
     groupe: GroupeClasse;
     avatar: AvatarKey;
-  }) => Promise<void>;
+  }) => Promise<{ requestId: string; alreadyPending: boolean }>;
   onReconnectValidatedStudent: (studentId: string) => void;
   onResetPending: () => void;
   onOpenProfModal: () => void;
@@ -89,6 +92,10 @@ export function IdentificationView({
   const [avatar, setAvatar] = useState<AvatarKey>('fille');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [localPending, setLocalPending] = useState<boolean>(
+    () => readDemandeRobotixStatus() === 'en_attente'
+  );
+  const [duplicateNotice, setDuplicateNotice] = useState<string | null>(null);
   const [imgError, setImgError] = useState(false);
 
   const [authTab, setAuthTab] = useState<'inscrire' | 'connexion'>('inscrire');
@@ -99,8 +106,18 @@ export function IdentificationView({
   const [honeypot, setHoneypot] = useState('');
   const formLoadedAtRef = useRef<number>(Date.now());
   const failedAttemptsRef = useRef<number>(0);
+  const submittingRef = useRef<boolean>(false);
 
   const primarySchool = schools[0] ?? null;
+  const isWaitingValidation = Boolean(pendingRequest) || (localPending && !wasRefused);
+
+  useEffect(() => {
+    if (wasRefused) {
+      clearDemandeRobotixPending();
+      setLocalPending(false);
+      setDuplicateNotice(null);
+    }
+  }, [wasRefused]);
 
   const handleConnexion = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -169,7 +186,9 @@ export function IdentificationView({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current || submitting) return;
     setErrorMsg(null);
+    setDuplicateNotice(null);
 
     const humanCheck = validateHumanSubmission({
       honeypotValue: honeypot,
@@ -199,13 +218,16 @@ export function IdentificationView({
     // Si l'élève est déjà validé dans Firestore (même nom + prénom, même inversés), on le reconnecte directement !
     const existingStudent = findStudentByNomPrenom(cleanNomFr, cleanPrenomFr, students);
     if (existingStudent) {
+      clearDemandeRobotixPending();
+      setLocalPending(false);
       onReconnectValidatedStudent(existingStudent.id);
       return;
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
     try {
-      await onSubmitRequest({
+      const result = await onSubmitRequest({
         codeEcole: matchedSchool.codeEcole,
         nom: cleanNomFr,
         prenom: cleanPrenomFr,
@@ -215,11 +237,17 @@ export function IdentificationView({
         groupe,
         avatar,
       });
+      markDemandeRobotixPending();
+      setLocalPending(true);
+      if (result.alreadyPending) {
+        setDuplicateNotice(t.idAlreadySentMessage);
+      }
     } catch {
       setErrorMsg(
         "Impossible d'envoyer ta demande à Firestore pour le moment. Réessaie ou demande à ton Prof."
       );
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -365,27 +393,39 @@ export function IdentificationView({
           {/* Colonne droite : Formulaire d'identification ou état d'attente */}
           <div
             className={`animate-card-enter animate-card-delay-1 lg:col-span-7 bg-white rounded-3xl border border-slate-200 shadow-sm p-6 sm:p-8 flex flex-col ${
-              pendingRequest ? 'justify-center' : 'justify-start'
+              isWaitingValidation ? 'justify-center' : 'justify-start'
             }`}
           >
-            {pendingRequest ? (
+            {isWaitingValidation ? (
               <div className="text-center py-8 px-4 max-w-md mx-auto">
                 <div className="w-20 h-20 rounded-2xl bg-blue-50 border border-blue-200 flex items-center justify-center text-5xl mx-auto mb-5">
-                  {getAvatarEmoji(pendingRequest.avatar)}
+                  {pendingRequest ? getAvatarEmoji(pendingRequest.avatar) : '⏳'}
                 </div>
+
+                {duplicateNotice && (
+                  <div
+                    role="status"
+                    className="mb-4 rounded-2xl bg-amber-50 border border-amber-200 px-4 py-3 text-sm font-bold text-amber-900"
+                  >
+                    {duplicateNotice}
+                  </div>
+                )}
+
                 <div className="inline-flex items-center gap-2 text-emerald-700 font-semibold text-sm mb-3">
                   <CheckCircle2 className="w-5 h-5" aria-hidden="true" />
-                  <span>{t.idPendingSent}</span>
+                  <span>{pendingRequest ? t.idPendingSent : t.idPendingLocalTitle}</span>
                 </div>
                 <h2 className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900 mb-3">
-                  {t.idPendingTitle}
+                  {pendingRequest ? t.idPendingTitle : t.idPendingLocalTitle}
                 </h2>
-                <p className="text-slate-600 text-sm leading-relaxed mb-6">
-                  <strong className="text-slate-900">
-                    {pendingRequest.prenom} {pendingRequest.nom}
-                  </strong>{' '}
-                  ({pendingRequest.classe} · {pendingRequest.groupe})
-                </p>
+                {pendingRequest && (
+                  <p className="text-slate-600 text-sm leading-relaxed mb-6">
+                    <strong className="text-slate-900 uppercase">
+                      {pendingRequest.prenom} {pendingRequest.nom}
+                    </strong>{' '}
+                    ({pendingRequest.classe} · {pendingRequest.groupe})
+                  </p>
+                )}
 
                 <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 mb-6 flex items-center justify-center gap-3 text-sm text-slate-600">
                   <Clock className="w-4 h-4 text-blue-600 shrink-0" aria-hidden="true" />
@@ -394,7 +434,12 @@ export function IdentificationView({
 
                 <button
                   type="button"
-                  onClick={onResetPending}
+                  onClick={() => {
+                    clearDemandeRobotixPending();
+                    setLocalPending(false);
+                    setDuplicateNotice(null);
+                    onResetPending();
+                  }}
                   className="inline-flex items-center gap-2 text-xs font-semibold text-slate-500 hover:text-slate-800 transition-colors"
                 >
                   <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />

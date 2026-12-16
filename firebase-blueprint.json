@@ -39,6 +39,8 @@
         "avatar": { "type": "string", "enum": ["fille", "garcon"] },
         "codeEcole": { "type": "string", "minLength": 3, "maxLength": 40 },
         "codeEleve": { "type": "string", "maxLength": 40 },
+        "statut": { "type": "string", "enum": ["en_attente", "accepte", "refuse"] },
+        "dateDemande": { "type": "string" },
         "createdAt": { "type": "string", "maxLength": 40 }
       },
       "required": ["nom", "prenom", "classe", "groupe", "avatar", "codeEcole", "createdAt"]

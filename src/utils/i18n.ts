@@ -101,6 +101,8 @@ export interface UiTranslations {
   idPendingTitle: string;
   idPendingWait: string;
   idPendingReset: string;
+  idAlreadySentMessage: string;
+  idPendingLocalTitle: string;
 
   // Home
   homeDefaultSchool: string;
@@ -419,6 +421,8 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     idPendingTitle: 'تم إرسال الطلب! اطلب من أستاذك الموافقة 🎉',
     idPendingWait: 'في انتظار موافقة الأستاذ مباشرة…',
     idPendingReset: 'تعديل معلوماتي أو تغيير التلميذ',
+    idAlreadySentMessage: 'تم إرسال الطلب مسبقاً! انتظر حتى يوافق أستاذك.',
+    idPendingLocalTitle: 'في انتظار المصادقة',
 
     homeDefaultSchool: '🇲🇦 مدرسة ROBOTIX الابتدائية',
     homeWelcomeGuest: 'مرحباً بك في مختبر ROBOTIX ! 🤖',
@@ -722,7 +726,7 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     idGirl: 'Fille',
     idBoy: 'Garçon',
     idSubmitBtn: "Envoyer ma demande d'accès",
-    idSubmittingBtn: 'Envoi en cours…',
+    idSubmittingBtn: 'Envoi en cours...',
     idQuickLoginTitle: 'Connexion',
     idQuickLoginSubtitle: 'Tu es déjà inscrit et validé ? Entre ton Nom et ton Prénom pour accéder directement à ton espace élève.',
     idQuickLoginLastName: '📛 Nom',
@@ -732,6 +736,8 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     idPendingTitle: 'Demande envoyée ! Demande à ton Prof de valider 🎉',
     idPendingWait: 'En attente de validation en temps réel par le Professeur…',
     idPendingReset: "Modifier mes informations ou changer d'élève",
+    idAlreadySentMessage: 'Demande déjà envoyée ! Attends que ton Prof valide.',
+    idPendingLocalTitle: 'En attente de validation',
 
     homeDefaultSchool: '🇲🇦 École Primaire ROBOTIX',
     homeWelcomeGuest: 'Bienvenue dans ton laboratoire ROBOTIX ! 🤖',
@@ -1051,6 +1057,8 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     idPendingTitle: 'Request sent! Ask your Teacher to approve 🎉',
     idPendingWait: 'Waiting for real-time approval from your Teacher…',
     idPendingReset: 'Edit my info or switch student',
+    idAlreadySentMessage: 'Request already sent! Please wait for your Teacher to approve.',
+    idPendingLocalTitle: 'Waiting for approval',
 
     homeDefaultSchool: '🇲🇦 ROBOTIX Primary School',
     homeWelcomeGuest: 'Welcome to your ROBOTIX Lab! 🤖',
