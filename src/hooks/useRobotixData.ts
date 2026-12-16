@@ -492,7 +492,9 @@ export function useRobotixData() {
         });
       },
       (err) => {
-        handleFirestoreError(err, OperationType.GET, 'ai_settings/assistant_quota');
+        if (auth.currentUser && !auth.currentUser.isAnonymous) {
+          handleFirestoreError(err, OperationType.GET, 'ai_settings/assistant_quota');
+        }
       }
     );
 
@@ -521,7 +523,9 @@ export function useRobotixData() {
         setStudentAiQuotas(list);
       },
       (err) => {
-        handleFirestoreError(err, OperationType.LIST, 'ai_quotas');
+        if (auth.currentUser && !auth.currentUser.isAnonymous) {
+          handleFirestoreError(err, OperationType.LIST, 'ai_quotas');
+        }
       }
     );
 

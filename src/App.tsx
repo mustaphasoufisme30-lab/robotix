@@ -4,7 +4,6 @@ import {
   clearParentSession,
   clearStudentSession,
   consumeGoogleRedirectResult,
-  ensureAssistantFirebaseAuth,
   getFirebaseAuthErrorContext,
   getPendingRequestId,
   getSavedParentId,
@@ -13,7 +12,6 @@ import {
   saveParentId,
   savePendingRequestId,
   saveStudentId,
-  signOutAnonymousIfStudent,
   signOutProf,
   verifyAuthorizedProfUser,
   type User,
@@ -272,17 +270,9 @@ export default function App() {
     setActiveTab('lecons');
   };
 
-  // Assure silencieusement un UID Firebase Auth pour chaque élève connecté
-  useEffect(() => {
-    if (activeStudent && !isProfMode) {
-      void ensureAssistantFirebaseAuth();
-    }
-  }, [activeStudent?.id, isProfMode]);
-
   const handleStudentLogout = () => {
     clearStudentSession();
     clearDemandeRobotixPending();
-    void signOutAnonymousIfStudent();
     setStudentId(null);
     setPendingRequestId(null);
     setWasRefused(false);

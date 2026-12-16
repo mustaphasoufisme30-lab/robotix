@@ -12,7 +12,6 @@ import {
 } from 'lucide-react';
 import type {
   AiQuotaConfig,
-  AiQuotaStatus,
   Lesson,
   NiveauClasse,
   Student,
@@ -27,10 +26,13 @@ import {
   type AssistantChatMessage,
 } from '../utils/assistantLogic';
 import {
-  computeAiQuotaStatus,
+  DEFAULT_DAILY_AI_QUOTA,
+  buildLocalQuotaStorageKey,
+  computeLocalAiQuotaStatus,
+  decrementLocalAiQuota,
+  getCasablancaDateKey,
   getQuotaProgressPercent,
 } from '../utils/aiQuotaLogic';
-import { ensureAssistantFirebaseAuth } from '../firebase';
 
 interface AiAssistantViewProps {
   student?: Student | null;
@@ -73,8 +75,6 @@ function renderInlineContent(text: string, isUser: boolean) {
 export function AiAssistantView({
   student,
   isProfMode = false,
-  aiQuotaConfig,
-  studentAiQuotas = [],
   lessons,
   onBackHome,
 }: AiAssistantViewProps) {
@@ -86,41 +86,54 @@ export function AiAssistantView({
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [serverQuota, setServerQuota] = useState<AiQuotaStatus | null>(null);
-  const [quotaSyncing, setQuotaSyncing] = useState(false);
+  const [dateKey, setDateKey] = useState<string>(() => getCasablancaDateKey());
+  const [remainingQuestions, setRemainingQuestions] = useState<number>(() =>
+    computeLocalAiQuotaStatus(student, new Date(), DEFAULT_DAILY_AI_QUOTA).remaining
+  );
   const scrollRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
 
-  const firestoreQuotaRecord = useMemo(() => {
-    if (!student?.id) return null;
-    return (
-      studentAiQuotas.find((q) => q.studentId === student.id || q.id === student.id) ?? null
-    );
-  }, [studentAiQuotas, student?.id]);
-
-  const fallbackQuotaStatus = useMemo(
-    () => computeAiQuotaStatus(firestoreQuotaRecord, aiQuotaConfig),
-    [firestoreQuotaRecord, aiQuotaConfig]
+  const storageKey = useMemo(
+    () => buildLocalQuotaStorageKey(student),
+    [student?.nom, student?.prenom, dateKey]
   );
 
-  // Priorité à l'état serveur (ou temps réel Firestore si plus récent pour la même journée)
-  const quotaStatus = useMemo<AiQuotaStatus>(() => {
-    if (!serverQuota) return fallbackQuotaStatus;
-    if (serverQuota.dateKey !== fallbackQuotaStatus.dateKey) {
-      return fallbackQuotaStatus;
-    }
-    // Si Admin vient de modifier la limite dans Firestore, refléter la nouvelle limite
-    const effectiveLimit = fallbackQuotaStatus.limit;
-    const effectiveUsed = Math.max(serverQuota.used, student?.id ? fallbackQuotaStatus.used : serverQuota.used);
-    const remaining = Math.max(0, effectiveLimit - effectiveUsed);
-    return {
-      ...serverQuota,
-      limit: effectiveLimit,
-      used: effectiveUsed,
-      remaining,
-      isExhausted: remaining <= 0,
+  const syncLocalQuota = () => {
+    const now = new Date();
+    const currentDateKey = getCasablancaDateKey(now);
+    setDateKey((prev) => (prev === currentDateKey ? prev : currentDateKey));
+    const status = computeLocalAiQuotaStatus(student, now, DEFAULT_DAILY_AI_QUOTA);
+    setRemainingQuestions(status.remaining);
+  };
+
+  useEffect(() => {
+    syncLocalQuota();
+  }, [student?.id, student?.nom, student?.prenom]);
+
+  useEffect(() => {
+    const onStorageOrFocus = () => syncLocalQuota();
+    window.addEventListener('focus', onStorageOrFocus);
+    window.addEventListener('storage', onStorageOrFocus);
+    const intervalId = window.setInterval(syncLocalQuota, 30_000);
+    return () => {
+      window.removeEventListener('focus', onStorageOrFocus);
+      window.removeEventListener('storage', onStorageOrFocus);
+      window.clearInterval(intervalId);
     };
-  }, [serverQuota, fallbackQuotaStatus, student?.id]);
+  }, [student?.id, student?.nom, student?.prenom]);
+
+  const quotaStatus = useMemo(
+    () => ({
+      limit: DEFAULT_DAILY_AI_QUOTA,
+      remaining: remainingQuestions,
+      used: Math.max(0, DEFAULT_DAILY_AI_QUOTA - remainingQuestions),
+      dateKey,
+      lastUsedAt: null,
+      isExhausted: remainingQuestions <= 0,
+      hasCustomLimit: false,
+    }),
+    [remainingQuestions, dateKey]
+  );
 
   const progressPercent = getQuotaProgressPercent(quotaStatus);
   const isQuotaBlocked = !isProfMode && quotaStatus.isExhausted;
@@ -130,39 +143,6 @@ export function AiAssistantView({
       setSelectedLevel(student.classe);
     }
   }, [student?.classe]);
-
-  useEffect(() => {
-    let active = true;
-    const syncQuota = async () => {
-      setQuotaSyncing(true);
-      try {
-        const authSession = await ensureAssistantFirebaseAuth();
-        if (!active || !authSession.idToken) return;
-        const qs = student?.id ? `?studentId=${encodeURIComponent(student.id)}` : '';
-        const res = await fetch(`/api/assistant/chat${qs}`, {
-          method: 'GET',
-          headers: {
-            Authorization: `Bearer ${authSession.idToken}`,
-          },
-        });
-        const data = (await res.json().catch(() => ({}))) as {
-          ok?: boolean;
-          quota?: AiQuotaStatus;
-        };
-        if (active && res.ok && data.quota) {
-          setServerQuota(data.quota);
-        }
-      } catch {
-        // Fallback silencieux vers Firestore snapshot
-      } finally {
-        if (active) setQuotaSyncing(false);
-      }
-    };
-    void syncQuota();
-    return () => {
-      active = false;
-    };
-  }, [student?.id]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -188,7 +168,12 @@ export function AiAssistantView({
 
   const sendQuestion = async (rawText: string) => {
     const text = rawText.trim();
-    if (!text || loading || isQuotaBlocked) return;
+    const freshStatus = computeLocalAiQuotaStatus(student, new Date(), DEFAULT_DAILY_AI_QUOTA);
+    if (!isProfMode && freshStatus.remaining !== remainingQuestions) {
+      setRemainingQuestions(freshStatus.remaining);
+    }
+    const blockedNow = !isProfMode && freshStatus.isExhausted;
+    if (!text || loading || blockedNow) return;
 
     abortRef.current?.abort();
     const controller = new AbortController();
@@ -205,35 +190,13 @@ export function AiAssistantView({
     setLoading(true);
 
     try {
-      const authSession = await ensureAssistantFirebaseAuth();
-      if (controller.signal.aborted) return;
-
-      if (!authSession.idToken) {
-        setMessages(previousMessages);
-        setInput(text);
-        const errCode = authSession.error ?? '';
-        const isAnonDisabled =
-          errCode.includes('admin-restricted-operation') ||
-          errCode.includes('operation-not-allowed') ||
-          errCode.includes('ADMIN_ONLY_OPERATION');
-        setErrorMsg(
-          isAnonDisabled
-            ? "L'authentification anonyme Firebase doit être activée dans la console Firebase (Authentication → Sign-in method → Anonyme). Aucun crédit n'a été consommé."
-            : "Session Firebase non disponible. Recharge la page puis réessaie (aucun crédit consommé)."
-        );
-        return;
-      }
-      const idToken = authSession.idToken;
-
       const response = await fetch('/api/assistant/chat', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${idToken}`,
         },
         signal: controller.signal,
         body: JSON.stringify({
-          studentId: student?.id ?? undefined,
           messages: nextMessages,
           lang,
           studentLevel: selectedLevel,
@@ -244,27 +207,24 @@ export function AiAssistantView({
       const data = (await response.json().catch(() => ({}))) as {
         reply?: string;
         error?: string;
-        errorCode?: string;
-        quota?: AiQuotaStatus;
       };
 
       if (controller.signal.aborted) return;
 
-      if (data.quota) {
-        setServerQuota(data.quota);
-      }
-
       if (!response.ok || !data.reply) {
-        // Ne pas perdre la question de l'élève en cas d'erreur technique ou de refus
+        // Ne pas perdre la question et ne pas décrémenter le quota en cas d'erreur technique
         setMessages(previousMessages);
-        if (data.errorCode !== 'DAILY_QUOTA_EXCEEDED') {
-          setInput(text);
-        }
+        setInput(text);
         setErrorMsg(
           data.error ||
             "Impossible de contacter l'assistant IA pour le moment. Aucun crédit n'a été consommé."
         );
         return;
+      }
+
+      if (!isProfMode) {
+        const nextRemaining = decrementLocalAiQuota(student, new Date(), DEFAULT_DAILY_AI_QUOTA);
+        setRemainingQuestions(nextRemaining);
       }
 
       setMessages((prev) => [
@@ -382,6 +342,7 @@ export function AiAssistantView({
       {/* Compteur journalier et barre de progression au-dessus de la zone de discussion */}
       <section
         data-testid="ai-quota-banner"
+        data-storage-key={storageKey}
         className={`rounded-[20px] border p-4 shadow-[0_4px_18px_rgba(15,23,42,0.04)] transition-colors ${cardToneClass}`}
       >
         <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
@@ -398,9 +359,6 @@ export function AiAssistantView({
             >
               {t.aiQuotaAvailable(quotaStatus.remaining, quotaStatus.limit)}
             </span>
-            {quotaSyncing && (
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-400 shrink-0" aria-hidden="true" />
-            )}
           </div>
 
           <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">
