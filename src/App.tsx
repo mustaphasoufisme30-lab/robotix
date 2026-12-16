@@ -827,6 +827,7 @@ export default function App() {
             isProfMode={isProfMode}
             aiQuotaConfig={data.aiQuotaConfig}
             studentAiQuotas={data.studentAiQuotas}
+            onRecordAiUsage={data.recordStudentAiUsage}
             lessons={
               activeStudent && !isProfMode
                 ? filterLessonsForStudent(

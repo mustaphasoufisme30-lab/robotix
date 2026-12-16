@@ -1544,6 +1544,31 @@ export function useRobotixData() {
     [studentAiQuotas]
   );
 
+  const recordStudentAiUsage = useCallback(
+    async (student: Student, used: number, nowIso: string = new Date().toISOString()) => {
+      if (!student?.id) return;
+      try {
+        const todayKey = getCasablancaDateKey(new Date(nowIso));
+        const cleanUsed = Math.max(0, Math.trunc(Number(used) || 0));
+        await setDoc(
+          doc(db, 'ai_quotas', student.id),
+          {
+            studentId: student.id,
+            studentName: `${student.prenom} ${student.nom}`.trim() || student.id,
+            dateKey: todayKey,
+            used: cleanUsed,
+            lastUsedAt: nowIso,
+            updatedAt: nowIso,
+          },
+          { merge: true }
+        );
+      } catch {
+        // Fallback silencieux : le quota localStorage reste actif sans bloquer l'élève
+      }
+    },
+    []
+  );
+
   const loading = !(loadedFlags.schools && loadedFlags.students && loadedFlags.requests);
 
   return {
@@ -1592,5 +1617,6 @@ export function useRobotixData() {
     deleteScratchProject,
     saveGlobalAiDailyLimit,
     saveStudentAiCustomLimit,
+    recordStudentAiUsage,
   };
 }

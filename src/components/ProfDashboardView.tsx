@@ -46,6 +46,8 @@ import {
   MAX_DAILY_AI_QUOTA,
   MIN_DAILY_AI_QUOTA,
   computeAiQuotaStatus,
+  mergeAiQuotaWithLocal,
+  readLocalAiQuotaEntry,
 } from '../utils/aiQuotaLogic';
 import {
   CLASSES,
@@ -257,6 +259,17 @@ export function ProfDashboardView({
   const [globalQuotaMsg, setGlobalQuotaMsg] = useState<string | null>(null);
   const [customLimitDrafts, setCustomLimitDrafts] = useState<Record<string, string>>({});
   const [savingStudentQuotaId, setSavingStudentQuotaId] = useState<string | null>(null);
+  const [localQuotaTick, setLocalQuotaTick] = useState(0);
+
+  useEffect(() => {
+    const refreshLocalQuotas = () => setLocalQuotaTick((n) => n + 1);
+    window.addEventListener('focus', refreshLocalQuotas);
+    window.addEventListener('storage', refreshLocalQuotas);
+    return () => {
+      window.removeEventListener('focus', refreshLocalQuotas);
+      window.removeEventListener('storage', refreshLocalQuotas);
+    };
+  }, []);
 
   useEffect(() => {
     if (aiQuotaConfig?.defaultDailyLimit) {
@@ -1433,10 +1446,14 @@ export function ProfDashboardView({
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {filteredStudents.map((st) => {
+                      void localQuotaTick;
+                      const now = new Date();
                       const rec =
                         studentAiQuotas.find((q) => q.studentId === st.id || q.id === st.id) ??
                         null;
-                      const qStatus = computeAiQuotaStatus(rec, aiQuotaConfig);
+                      const firestoreStatus = computeAiQuotaStatus(rec, aiQuotaConfig, now);
+                      const localEntry = readLocalAiQuotaEntry(st, now, firestoreStatus.limit);
+                      const qStatus = mergeAiQuotaWithLocal(firestoreStatus, localEntry);
                       const draftVal =
                         customLimitDrafts[st.id] ??
                         (rec?.customLimit !== null && rec?.customLimit !== undefined
@@ -1449,7 +1466,9 @@ export function ProfDashboardView({
                             dateStyle: 'short',
                             timeStyle: 'short',
                           }).format(new Date(qStatus.lastUsedAt))
-                        : 'Jamais';
+                        : qStatus.used > 0
+                          ? "Aujourd'hui"
+                          : 'Jamais';
 
                       return (
                         <tr key={st.id} data-testid={`prof-ai-quota-row-${st.id}`} className="hover:bg-slate-50/70">
@@ -1480,7 +1499,7 @@ export function ProfDashboardView({
                                     : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                               }`}
                             >
-                              {qStatus.remaining}
+                              {qStatus.remaining} / {qStatus.limit}
                             </span>
                           </td>
                           <td className="py-3 px-3 text-xs text-slate-500 whitespace-nowrap">
@@ -1773,22 +1792,32 @@ export function ProfDashboardView({
                 </div>
 
                 {(() => {
+                  void localQuotaTick;
+                  const now = new Date();
                   const modalQuotaRec =
                     studentAiQuotas.find(
                       (q) => q.studentId === liveSelectedStudent.id || q.id === liveSelectedStudent.id
                     ) ?? null;
-                  const modalQuota = computeAiQuotaStatus(modalQuotaRec, aiQuotaConfig);
+                  const firestoreModalQuota = computeAiQuotaStatus(modalQuotaRec, aiQuotaConfig, now);
+                  const localEntry = readLocalAiQuotaEntry(
+                    liveSelectedStudent,
+                    now,
+                    firestoreModalQuota.limit
+                  );
+                  const modalQuota = mergeAiQuotaWithLocal(firestoreModalQuota, localEntry);
                   const lastUsed = modalQuota.lastUsedAt
                     ? new Intl.DateTimeFormat('fr-FR', {
                         timeZone: 'Africa/Casablanca',
                         dateStyle: 'short',
                         timeStyle: 'short',
                       }).format(new Date(modalQuota.lastUsedAt))
-                    : 'Jamais';
+                    : modalQuota.used > 0
+                      ? "Aujourd'hui"
+                      : 'Jamais';
                   return (
                     <div className="rounded-2xl bg-violet-50/70 border border-violet-200 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                       <span className="font-bold text-violet-900">
-                        🤖 Assistant IA aujourd&apos;hui : {modalQuota.used}/{modalQuota.limit} utilisées ({modalQuota.remaining} restante{modalQuota.remaining > 1 ? 's' : ''})
+                        🤖 Assistant IA aujourd&apos;hui : {modalQuota.used}/{modalQuota.limit} utilisées ({modalQuota.remaining}/{modalQuota.limit} restante{modalQuota.remaining > 1 ? 's' : ''})
                       </span>
                       <span className="text-violet-700 font-medium">
                         Dernière utilisation : {lastUsed}

@@ -11,9 +11,12 @@ import {
   decrementLocalAiQuota,
   getCasablancaDateKey,
   getQuotaProgressPercent,
+  mergeAiQuotaWithLocal,
+  readLocalAiQuotaEntry,
   readLocalAiQuotaRemaining,
   refundQuotaCredit,
   reserveQuotaCredit,
+  setLocalAiQuotaRemaining,
   type LocalStorageLike,
 } from './aiQuotaLogic';
 import { TRANSLATIONS } from './i18n';
@@ -123,5 +126,48 @@ describe('ROBOTIX AI Daily Quota Logic (localStorage + Africa/Casablanca)', () =
     assert.equal(clampDailyQuotaLimit(0), DEFAULT_DAILY_AI_QUOTA);
     assert.equal(clampDailyQuotaLimit(999), DEFAULT_DAILY_AI_QUOTA);
     assert.equal(clampDailyQuotaLimit(10), 10);
+  });
+
+  it('5. Student view and Prof dashboard stay synchronized (Nada Bekkali 4/5 case)', () => {
+    const storage = createMemoryStorage();
+    const nada = { nom: 'BEKKALI', prenom: 'NADA' };
+    const now = new Date('2026-12-16T15:00:00Z');
+
+    // Nada asks 1 question on her profile -> 4/5 stored in localStorage, Firestore empty
+    setLocalAiQuotaRemaining(nada, 4, now, 5, storage);
+
+    const firestoreMissing = computeAiQuotaStatus(null, { defaultDailyLimit: 5 }, now);
+    const localEntry = readLocalAiQuotaEntry(nada, now, firestoreMissing.limit, storage);
+    const profMerged = mergeAiQuotaWithLocal(firestoreMissing, localEntry);
+
+    assert.equal(profMerged.used, 1);
+    assert.equal(profMerged.remaining, 4);
+    assert.equal(profMerged.limit, 5);
+    assert.ok(profMerged.lastUsedAt);
+
+    // If Admin raises Nada's limit to 8, used stays 1 and remaining becomes 7 (not 4)
+    const firestoreLimit8 = computeAiQuotaStatus(
+      { dateKey: '2026-12-16', used: 1, customLimit: 8 },
+      { defaultDailyLimit: 5 },
+      now
+    );
+    const mergedLimit8 = mergeAiQuotaWithLocal(firestoreLimit8, localEntry);
+    assert.equal(mergedLimit8.limit, 8);
+    assert.equal(mergedLimit8.used, 1);
+    assert.equal(mergedLimit8.remaining, 7);
+
+    // Cross-device: other browser with empty localStorage still reads Firestore used=2 -> remaining=3
+    const emptyStorage = createMemoryStorage();
+    const firestoreDevice2 = computeAiQuotaStatus(
+      { dateKey: '2026-12-16', used: 2 },
+      { defaultDailyLimit: 5 },
+      now
+    );
+    const mergedCrossDevice = mergeAiQuotaWithLocal(
+      firestoreDevice2,
+      readLocalAiQuotaEntry(nada, now, 5, emptyStorage)
+    );
+    assert.equal(mergedCrossDevice.used, 2);
+    assert.equal(mergedCrossDevice.remaining, 3);
   });
 });

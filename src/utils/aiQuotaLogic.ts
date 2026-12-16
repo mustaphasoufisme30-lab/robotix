@@ -181,6 +181,33 @@ export function buildLocalQuotaStorageKey(
   return `quota_robotix_${nomNormalise}_${prenomNormalise}_${dateDuJour}`;
 }
 
+export function buildLocalQuotaLastUsedKey(
+  student?: LocalQuotaStudentIdentity | null,
+  now: Date = new Date()
+): string {
+  const nomNormalise = normalizeQuotaNamePart(student?.nom, 'invite');
+  const prenomNormalise = normalizeQuotaNamePart(student?.prenom, 'visiteur');
+  const dateDuJour = getCasablancaDateKey(now);
+  return `quota_robotix_last_${nomNormalise}_${prenomNormalise}_${dateDuJour}`;
+}
+
+export function buildLocalQuotaBaseLimitKey(
+  student?: LocalQuotaStudentIdentity | null,
+  now: Date = new Date()
+): string {
+  const nomNormalise = normalizeQuotaNamePart(student?.nom, 'invite');
+  const prenomNormalise = normalizeQuotaNamePart(student?.prenom, 'visiteur');
+  const dateDuJour = getCasablancaDateKey(now);
+  return `quota_robotix_limit_${nomNormalise}_${prenomNormalise}_${dateDuJour}`;
+}
+
+export interface LocalAiQuotaEntry {
+  exists: boolean;
+  remaining: number;
+  baseLimit: number;
+  lastUsedAt: string | null;
+}
+
 function resolveBrowserStorage(storageOverride?: LocalStorageLike | null): LocalStorageLike | null {
   if (storageOverride !== undefined) return storageOverride;
   if (typeof window !== 'undefined' && window.localStorage) {
@@ -189,26 +216,81 @@ function resolveBrowserStorage(storageOverride?: LocalStorageLike | null): Local
   return null;
 }
 
+export function readLocalAiQuotaEntry(
+  student?: LocalQuotaStudentIdentity | null,
+  now: Date = new Date(),
+  limit: number = DEFAULT_DAILY_AI_QUOTA,
+  storageOverride?: LocalStorageLike | null
+): LocalAiQuotaEntry {
+  const safeLimit = clampDailyQuotaLimit(limit, DEFAULT_DAILY_AI_QUOTA);
+  const storage = resolveBrowserStorage(storageOverride);
+  if (!storage) {
+    return { exists: false, remaining: safeLimit, baseLimit: safeLimit, lastUsedAt: null };
+  }
+
+  const key = buildLocalQuotaStorageKey(student, now);
+  const lastKey = buildLocalQuotaLastUsedKey(student, now);
+  const limitKey = buildLocalQuotaBaseLimitKey(student, now);
+  try {
+    const raw = storage.getItem(key);
+    const rawLast = storage.getItem(lastKey);
+    const rawBaseLimit = storage.getItem(limitKey);
+    const lastUsedAt = rawLast && rawLast.trim() ? rawLast.trim() : null;
+    const baseLimit =
+      rawBaseLimit !== null && rawBaseLimit !== ''
+        ? clampDailyQuotaLimit(rawBaseLimit, safeLimit)
+        : safeLimit;
+
+    if (raw === null || raw === '') {
+      return { exists: false, remaining: safeLimit, baseLimit, lastUsedAt };
+    }
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed)) {
+      return { exists: false, remaining: safeLimit, baseLimit, lastUsedAt };
+    }
+    return {
+      exists: true,
+      remaining: Math.max(0, Math.min(baseLimit, Math.trunc(parsed))),
+      baseLimit,
+      lastUsedAt,
+    };
+  } catch {
+    return { exists: false, remaining: safeLimit, baseLimit: safeLimit, lastUsedAt: null };
+  }
+}
+
 export function readLocalAiQuotaRemaining(
   student?: LocalQuotaStudentIdentity | null,
   now: Date = new Date(),
   limit: number = DEFAULT_DAILY_AI_QUOTA,
   storageOverride?: LocalStorageLike | null
 ): number {
-  const safeLimit = clampDailyQuotaLimit(limit, DEFAULT_DAILY_AI_QUOTA);
-  const storage = resolveBrowserStorage(storageOverride);
-  if (!storage) return safeLimit;
+  return readLocalAiQuotaEntry(student, now, limit, storageOverride).remaining;
+}
 
-  const key = buildLocalQuotaStorageKey(student, now);
-  try {
-    const raw = storage.getItem(key);
-    if (raw === null || raw === '') return safeLimit;
-    const parsed = Number(raw);
-    if (!Number.isFinite(parsed)) return safeLimit;
-    return Math.max(0, Math.min(safeLimit, Math.trunc(parsed)));
-  } catch {
-    return safeLimit;
+export function setLocalAiQuotaRemaining(
+  student: LocalQuotaStudentIdentity | null | undefined,
+  remaining: number,
+  now: Date = new Date(),
+  limit: number = DEFAULT_DAILY_AI_QUOTA,
+  storageOverride?: LocalStorageLike | null
+): number {
+  const safeLimit = clampDailyQuotaLimit(limit, DEFAULT_DAILY_AI_QUOTA);
+  const clampedRemaining = Math.max(0, Math.min(safeLimit, Math.trunc(Number(remaining) || 0)));
+  const storage = resolveBrowserStorage(storageOverride);
+  if (storage) {
+    const key = buildLocalQuotaStorageKey(student, now);
+    const lastKey = buildLocalQuotaLastUsedKey(student, now);
+    const limitKey = buildLocalQuotaBaseLimitKey(student, now);
+    try {
+      storage.setItem(key, String(clampedRemaining));
+      storage.setItem(limitKey, String(safeLimit));
+      storage.setItem(lastKey, now.toISOString());
+    } catch {
+      // Ignore storage quota errors gracefully
+    }
   }
+  return clampedRemaining;
 }
 
 export function decrementLocalAiQuota(
@@ -220,16 +302,7 @@ export function decrementLocalAiQuota(
   const safeLimit = clampDailyQuotaLimit(limit, DEFAULT_DAILY_AI_QUOTA);
   const current = readLocalAiQuotaRemaining(student, now, safeLimit, storageOverride);
   const nextRemaining = Math.max(0, current - 1);
-  const storage = resolveBrowserStorage(storageOverride);
-  if (storage) {
-    const key = buildLocalQuotaStorageKey(student, now);
-    try {
-      storage.setItem(key, String(nextRemaining));
-    } catch {
-      // Ignore storage quota errors gracefully
-    }
-  }
-  return nextRemaining;
+  return setLocalAiQuotaRemaining(student, nextRemaining, now, safeLimit, storageOverride);
 }
 
 export function computeLocalAiQuotaStatus(
@@ -239,15 +312,39 @@ export function computeLocalAiQuotaStatus(
   storageOverride?: LocalStorageLike | null
 ): AiQuotaStatus {
   const safeLimit = clampDailyQuotaLimit(limit, DEFAULT_DAILY_AI_QUOTA);
-  const remaining = readLocalAiQuotaRemaining(student, now, safeLimit, storageOverride);
-  const used = Math.max(0, safeLimit - remaining);
+  const entry = readLocalAiQuotaEntry(student, now, safeLimit, storageOverride);
+  const used = entry.exists ? Math.max(0, entry.baseLimit - entry.remaining) : 0;
+  const remaining = Math.max(0, safeLimit - used);
   return {
     used,
     remaining,
     limit: safeLimit,
     dateKey: getCasablancaDateKey(now),
-    lastUsedAt: null,
+    lastUsedAt: entry.lastUsedAt,
     isExhausted: remaining <= 0,
     hasCustomLimit: false,
+  };
+}
+
+/**
+ * Fusionne le statut Firestore (multi-appareils / limites Admin) avec le compteur localStorage
+ * pour garantir exactement le même chiffre côté Élève et côté Tableau de bord Prof.
+ */
+export function mergeAiQuotaWithLocal(
+  firestoreStatus: AiQuotaStatus,
+  localEntry: LocalAiQuotaEntry
+): AiQuotaStatus {
+  if (!localEntry.exists) {
+    return firestoreStatus;
+  }
+  const localUsed = Math.max(0, localEntry.baseLimit - localEntry.remaining);
+  const used = Math.max(firestoreStatus.used, localUsed);
+  const remaining = Math.max(0, firestoreStatus.limit - used);
+  return {
+    ...firestoreStatus,
+    used,
+    remaining,
+    isExhausted: remaining <= 0,
+    lastUsedAt: firestoreStatus.lastUsedAt || localEntry.lastUsedAt || null,
   };
 }

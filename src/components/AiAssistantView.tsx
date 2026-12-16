@@ -26,12 +26,13 @@ import {
   type AssistantChatMessage,
 } from '../utils/assistantLogic';
 import {
-  DEFAULT_DAILY_AI_QUOTA,
   buildLocalQuotaStorageKey,
-  computeLocalAiQuotaStatus,
-  decrementLocalAiQuota,
+  computeAiQuotaStatus,
   getCasablancaDateKey,
   getQuotaProgressPercent,
+  mergeAiQuotaWithLocal,
+  readLocalAiQuotaEntry,
+  setLocalAiQuotaRemaining,
 } from '../utils/aiQuotaLogic';
 
 interface AiAssistantViewProps {
@@ -39,6 +40,7 @@ interface AiAssistantViewProps {
   isProfMode?: boolean;
   aiQuotaConfig?: AiQuotaConfig;
   studentAiQuotas?: StudentAiQuota[];
+  onRecordAiUsage?: (student: Student, used: number, nowIso: string) => Promise<void>;
   lessons: Lesson[];
   onBackHome?: () => void;
 }
@@ -75,6 +77,9 @@ function renderInlineContent(text: string, isUser: boolean) {
 export function AiAssistantView({
   student,
   isProfMode = false,
+  aiQuotaConfig,
+  studentAiQuotas = [],
+  onRecordAiUsage,
   lessons,
   onBackHome,
 }: AiAssistantViewProps) {
@@ -86,10 +91,8 @@ export function AiAssistantView({
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [quotaTick, setQuotaTick] = useState(0);
   const [dateKey, setDateKey] = useState<string>(() => getCasablancaDateKey());
-  const [remainingQuestions, setRemainingQuestions] = useState<number>(() =>
-    computeLocalAiQuotaStatus(student, new Date(), DEFAULT_DAILY_AI_QUOTA).remaining
-  );
   const scrollRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -99,11 +102,9 @@ export function AiAssistantView({
   );
 
   const syncLocalQuota = () => {
-    const now = new Date();
-    const currentDateKey = getCasablancaDateKey(now);
+    const currentDateKey = getCasablancaDateKey();
     setDateKey((prev) => (prev === currentDateKey ? prev : currentDateKey));
-    const status = computeLocalAiQuotaStatus(student, now, DEFAULT_DAILY_AI_QUOTA);
-    setRemainingQuestions(status.remaining);
+    setQuotaTick((n) => n + 1);
   };
 
   useEffect(() => {
@@ -122,18 +123,19 @@ export function AiAssistantView({
     };
   }, [student?.id, student?.nom, student?.prenom]);
 
-  const quotaStatus = useMemo(
-    () => ({
-      limit: DEFAULT_DAILY_AI_QUOTA,
-      remaining: remainingQuestions,
-      used: Math.max(0, DEFAULT_DAILY_AI_QUOTA - remainingQuestions),
-      dateKey,
-      lastUsedAt: null,
-      isExhausted: remainingQuestions <= 0,
-      hasCustomLimit: false,
-    }),
-    [remainingQuestions, dateKey]
-  );
+  const firestoreQuotaRecord = useMemo(() => {
+    if (!student?.id) return null;
+    return (
+      studentAiQuotas.find((q) => q.studentId === student.id || q.id === student.id) ?? null
+    );
+  }, [studentAiQuotas, student?.id]);
+
+  const quotaStatus = useMemo(() => {
+    const now = new Date();
+    const firestoreStatus = computeAiQuotaStatus(firestoreQuotaRecord, aiQuotaConfig, now);
+    const localEntry = readLocalAiQuotaEntry(student, now, firestoreStatus.limit);
+    return mergeAiQuotaWithLocal(firestoreStatus, localEntry);
+  }, [firestoreQuotaRecord, aiQuotaConfig, student?.id, student?.nom, student?.prenom, dateKey, quotaTick]);
 
   const progressPercent = getQuotaProgressPercent(quotaStatus);
   const isQuotaBlocked = !isProfMode && quotaStatus.isExhausted;
@@ -168,10 +170,10 @@ export function AiAssistantView({
 
   const sendQuestion = async (rawText: string) => {
     const text = rawText.trim();
-    const freshStatus = computeLocalAiQuotaStatus(student, new Date(), DEFAULT_DAILY_AI_QUOTA);
-    if (!isProfMode && freshStatus.remaining !== remainingQuestions) {
-      setRemainingQuestions(freshStatus.remaining);
-    }
+    const checkNow = new Date();
+    const freshFirestore = computeAiQuotaStatus(firestoreQuotaRecord, aiQuotaConfig, checkNow);
+    const freshLocal = readLocalAiQuotaEntry(student, checkNow, freshFirestore.limit);
+    const freshStatus = mergeAiQuotaWithLocal(freshFirestore, freshLocal);
     const blockedNow = !isProfMode && freshStatus.isExhausted;
     if (!text || loading || blockedNow) return;
 
@@ -223,8 +225,17 @@ export function AiAssistantView({
       }
 
       if (!isProfMode) {
-        const nextRemaining = decrementLocalAiQuota(student, new Date(), DEFAULT_DAILY_AI_QUOTA);
-        setRemainingQuestions(nextRemaining);
+        const answerNow = new Date();
+        const latestFirestore = computeAiQuotaStatus(firestoreQuotaRecord, aiQuotaConfig, answerNow);
+        const latestLocal = readLocalAiQuotaEntry(student, answerNow, latestFirestore.limit);
+        const latestMerged = mergeAiQuotaWithLocal(latestFirestore, latestLocal);
+        const nextUsed = latestMerged.used + 1;
+        const nextRemaining = Math.max(0, latestMerged.limit - nextUsed);
+        setLocalAiQuotaRemaining(student, nextRemaining, answerNow, latestMerged.limit);
+        setQuotaTick((n) => n + 1);
+        if (student?.id && onRecordAiUsage) {
+          void onRecordAiUsage(student, nextUsed, answerNow.toISOString());
+        }
       }
 
       setMessages((prev) => [
