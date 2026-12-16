@@ -180,3 +180,34 @@ export interface ScratchProject {
   statutEvaluation?: ScratchFeedbackStatus;
   commentaireProf?: string;
 }
+
+export interface AiQuotaConfig {
+  id?: string;
+  defaultDailyLimit: number;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export interface StudentAiQuota {
+  id: string;
+  studentId: string;
+  firebaseUid?: string;
+  studentName?: string;
+  dateKey: string;
+  used: number;
+  customLimit?: number | null;
+  limit?: number;
+  lastUsedAt?: string;
+  updatedAt?: string;
+}
+
+export interface AiQuotaStatus {
+  used: number;
+  remaining: number;
+  limit: number;
+  dateKey: string;
+  lastUsedAt: string | null;
+  isExhausted: boolean;
+  hasCustomLimit?: boolean;
+}
+

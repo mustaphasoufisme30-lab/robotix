@@ -7,6 +7,7 @@ import {
   GoogleAuthProvider,
   onAuthStateChanged,
   setPersistence,
+  signInAnonymously,
   signInWithPopup,
   signInWithRedirect,
   signOut,
@@ -210,6 +211,64 @@ export async function getProfIdToken(forceRefresh = false): Promise<string | nul
     return await user.getIdToken(forceRefresh);
   } catch {
     return null;
+  }
+}
+
+let activeAnonAuthPromise: Promise<{ user: User | null; idToken: string | null; error?: string }> | null = null;
+
+export async function ensureAssistantFirebaseAuth(): Promise<{
+  user: User | null;
+  idToken: string | null;
+  error?: string;
+}> {
+  if (auth.currentUser) {
+    try {
+      const idToken = await auth.currentUser.getIdToken();
+      return { user: auth.currentUser, idToken };
+    } catch {
+      return { user: auth.currentUser, idToken: null };
+    }
+  }
+
+  if (activeAnonAuthPromise) {
+    return activeAnonAuthPromise;
+  }
+
+  activeAnonAuthPromise = signInAnonymously(auth)
+    .then(async (cred) => {
+      const idToken = await cred.user.getIdToken().catch(() => null);
+      return { user: cred.user, idToken };
+    })
+    .catch((err) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      return { user: null, idToken: null, error: msg };
+    })
+    .finally(() => {
+      activeAnonAuthPromise = null;
+    });
+
+  return activeAnonAuthPromise;
+}
+
+export async function getAssistantIdToken(forceRefresh = false): Promise<string | null> {
+  if (auth.currentUser) {
+    try {
+      return await auth.currentUser.getIdToken(forceRefresh);
+    } catch {
+      return null;
+    }
+  }
+  const res = await ensureAssistantFirebaseAuth();
+  return res.idToken;
+}
+
+export async function signOutAnonymousIfStudent(): Promise<void> {
+  if (auth.currentUser?.isAnonymous) {
+    try {
+      await signOut(auth);
+    } catch {
+      // Ignore sign-out cleanup errors
+    }
   }
 }
 

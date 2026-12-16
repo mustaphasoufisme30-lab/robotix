@@ -282,4 +282,41 @@ describe('Firestore Security Rules (ROBOTIX)', async () => {
       })
     );
   });
+
+  it('6. Students cannot modify ai_quotas or ai_settings; only Admin can adjust daily limits', async () => {
+    const studentDb = testEnv
+      .authenticatedContext('stu_uid_1', {
+        role: 'student',
+        studentId: 'student_1',
+      })
+      .firestore();
+
+    await assertFails(
+      setDoc(doc(studentDb, 'ai_quotas', 'student_1'), {
+        studentId: 'student_1',
+        dateKey: '2026-12-16',
+        used: 0,
+      })
+    );
+    await assertFails(
+      setDoc(doc(studentDb, 'ai_settings', 'assistant_quota'), {
+        defaultDailyLimit: 99,
+      })
+    );
+
+    const adminDb = testEnv
+      .authenticatedContext('admin_uid', {
+        email: 'mustaphasoufisme@gmail.com',
+        email_verified: true,
+      })
+      .firestore();
+
+    await assertSucceeds(
+      setDoc(doc(adminDb, 'ai_settings', 'assistant_quota'), {
+        defaultDailyLimit: 8,
+        updatedAt: '2026-12-16T08:00:00.000Z',
+        updatedBy: 'mustaphasoufisme@gmail.com',
+      })
+    );
+  });
 });

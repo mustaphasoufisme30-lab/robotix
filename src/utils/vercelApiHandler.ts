@@ -5,11 +5,19 @@ import {
   type GeminiHandlerOptions,
   type VercelNodeRequest,
 } from '../../api/gemini/generate';
-import { createAssistantRateLimiter, handleAssistantChat } from '../../api/assistant/chat';
+import {
+  createAssistantRateLimiter,
+  handleAssistantChat,
+  type AssistantHandlerOptions,
+} from '../../api/assistant/chat';
 import { createCsrfRateLimiter, handleAuthCsrf } from '../../api/auth/csrf';
 import { createContactRateLimiter, handleContact } from '../../api/contact';
 
-export type { GeminiHandlerOptions as ApiHandlerOptions, VercelNodeRequest };
+export type {
+  AssistantHandlerOptions,
+  GeminiHandlerOptions as ApiHandlerOptions,
+  VercelNodeRequest,
+};
 
 export interface ApiRateLimiters {
   geminiProf: ReturnType<typeof createGeminiRateLimiter>;
@@ -31,7 +39,7 @@ export async function handleVercelApiRoute(
   canonicalPath: string,
   req: VercelNodeRequest,
   res: ServerResponse,
-  options: GeminiHandlerOptions = {},
+  options: GeminiHandlerOptions & { assistantOptions?: AssistantHandlerOptions } = {},
   limiters: ApiRateLimiters = createIsolatedRateLimiters()
 ): Promise<void> {
   const rawUrl = String(req.url ?? '');
@@ -44,7 +52,7 @@ export async function handleVercelApiRoute(
       await handleGeminiGenerate(req, res, options, limiters.geminiProf);
       return;
     case '/api/assistant/chat':
-      await handleAssistantChat(req, res, limiters.assistant);
+      await handleAssistantChat(req, res, limiters.assistant, options.assistantOptions);
       return;
     case '/api/auth/csrf':
       await handleAuthCsrf(req, res, limiters.csrf);

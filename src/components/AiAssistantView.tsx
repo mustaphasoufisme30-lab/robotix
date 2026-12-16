@@ -1,14 +1,23 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   Bot,
+  Clock,
   Loader2,
   MessageSquarePlus,
   Send,
   Sparkles,
   User as UserIcon,
 } from 'lucide-react';
-import type { Lesson, NiveauClasse, Student } from '../types';
+import type {
+  AiQuotaConfig,
+  AiQuotaStatus,
+  Lesson,
+  NiveauClasse,
+  Student,
+  StudentAiQuota,
+} from '../types';
 import { CLASSES } from '../utils/robotixLogic';
 import { useLanguage } from '../context/LanguageContext';
 import {
@@ -17,9 +26,17 @@ import {
   parseTextBlocks,
   type AssistantChatMessage,
 } from '../utils/assistantLogic';
+import {
+  computeAiQuotaStatus,
+  getQuotaProgressPercent,
+} from '../utils/aiQuotaLogic';
+import { ensureAssistantFirebaseAuth } from '../firebase';
 
 interface AiAssistantViewProps {
   student?: Student | null;
+  isProfMode?: boolean;
+  aiQuotaConfig?: AiQuotaConfig;
+  studentAiQuotas?: StudentAiQuota[];
   lessons: Lesson[];
   onBackHome?: () => void;
 }
@@ -55,6 +72,9 @@ function renderInlineContent(text: string, isUser: boolean) {
 
 export function AiAssistantView({
   student,
+  isProfMode = false,
+  aiQuotaConfig,
+  studentAiQuotas = [],
   lessons,
   onBackHome,
 }: AiAssistantViewProps) {
@@ -66,14 +86,83 @@ export function AiAssistantView({
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [serverQuota, setServerQuota] = useState<AiQuotaStatus | null>(null);
+  const [quotaSyncing, setQuotaSyncing] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
+
+  const firestoreQuotaRecord = useMemo(() => {
+    if (!student?.id) return null;
+    return (
+      studentAiQuotas.find((q) => q.studentId === student.id || q.id === student.id) ?? null
+    );
+  }, [studentAiQuotas, student?.id]);
+
+  const fallbackQuotaStatus = useMemo(
+    () => computeAiQuotaStatus(firestoreQuotaRecord, aiQuotaConfig),
+    [firestoreQuotaRecord, aiQuotaConfig]
+  );
+
+  // Priorité à l'état serveur (ou temps réel Firestore si plus récent pour la même journée)
+  const quotaStatus = useMemo<AiQuotaStatus>(() => {
+    if (!serverQuota) return fallbackQuotaStatus;
+    if (serverQuota.dateKey !== fallbackQuotaStatus.dateKey) {
+      return fallbackQuotaStatus;
+    }
+    // Si Admin vient de modifier la limite dans Firestore, refléter la nouvelle limite
+    const effectiveLimit = fallbackQuotaStatus.limit;
+    const effectiveUsed = Math.max(serverQuota.used, student?.id ? fallbackQuotaStatus.used : serverQuota.used);
+    const remaining = Math.max(0, effectiveLimit - effectiveUsed);
+    return {
+      ...serverQuota,
+      limit: effectiveLimit,
+      used: effectiveUsed,
+      remaining,
+      isExhausted: remaining <= 0,
+    };
+  }, [serverQuota, fallbackQuotaStatus, student?.id]);
+
+  const progressPercent = getQuotaProgressPercent(quotaStatus);
+  const isQuotaBlocked = !isProfMode && quotaStatus.isExhausted;
 
   useEffect(() => {
     if (student?.classe) {
       setSelectedLevel(student.classe);
     }
   }, [student?.classe]);
+
+  useEffect(() => {
+    let active = true;
+    const syncQuota = async () => {
+      setQuotaSyncing(true);
+      try {
+        const authSession = await ensureAssistantFirebaseAuth();
+        if (!active || !authSession.idToken) return;
+        const qs = student?.id ? `?studentId=${encodeURIComponent(student.id)}` : '';
+        const res = await fetch(`/api/assistant/chat${qs}`, {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${authSession.idToken}`,
+          },
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          quota?: AiQuotaStatus;
+        };
+        if (active && res.ok && data.quota) {
+          setServerQuota(data.quota);
+        }
+      } catch {
+        // Fallback silencieux vers Firestore snapshot
+      } finally {
+        if (active) setQuotaSyncing(false);
+      }
+    };
+    void syncQuota();
+    return () => {
+      active = false;
+    };
+  }, [student?.id]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -99,14 +188,15 @@ export function AiAssistantView({
 
   const sendQuestion = async (rawText: string) => {
     const text = rawText.trim();
-    if (!text || loading) return;
+    if (!text || loading || isQuotaBlocked) return;
 
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
 
+    const previousMessages = messages;
     const nextMessages: AssistantChatMessage[] = [
-      ...messages,
+      ...previousMessages,
       { role: 'user', content: text },
     ];
     setMessages(nextMessages);
@@ -115,11 +205,35 @@ export function AiAssistantView({
     setLoading(true);
 
     try {
+      const authSession = await ensureAssistantFirebaseAuth();
+      if (controller.signal.aborted) return;
+
+      if (!authSession.idToken) {
+        setMessages(previousMessages);
+        setInput(text);
+        const errCode = authSession.error ?? '';
+        const isAnonDisabled =
+          errCode.includes('admin-restricted-operation') ||
+          errCode.includes('operation-not-allowed') ||
+          errCode.includes('ADMIN_ONLY_OPERATION');
+        setErrorMsg(
+          isAnonDisabled
+            ? "L'authentification anonyme Firebase doit être activée dans la console Firebase (Authentication → Sign-in method → Anonyme). Aucun crédit n'a été consommé."
+            : "Session Firebase non disponible. Recharge la page puis réessaie (aucun crédit consommé)."
+        );
+        return;
+      }
+      const idToken = authSession.idToken;
+
       const response = await fetch('/api/assistant/chat', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
         signal: controller.signal,
         body: JSON.stringify({
+          studentId: student?.id ?? undefined,
           messages: nextMessages,
           lang,
           studentLevel: selectedLevel,
@@ -130,14 +244,25 @@ export function AiAssistantView({
       const data = (await response.json().catch(() => ({}))) as {
         reply?: string;
         error?: string;
+        errorCode?: string;
+        quota?: AiQuotaStatus;
       };
 
       if (controller.signal.aborted) return;
 
+      if (data.quota) {
+        setServerQuota(data.quota);
+      }
+
       if (!response.ok || !data.reply) {
+        // Ne pas perdre la question de l'élève en cas d'erreur technique ou de refus
+        setMessages(previousMessages);
+        if (data.errorCode !== 'DAILY_QUOTA_EXCEEDED') {
+          setInput(text);
+        }
         setErrorMsg(
           data.error ||
-            "Impossible de contacter l'assistant IA pour le moment. Réessaie."
+            "Impossible de contacter l'assistant IA pour le moment. Aucun crédit n'a été consommé."
         );
         return;
       }
@@ -150,8 +275,10 @@ export function AiAssistantView({
       if (err instanceof DOMException && err.name === 'AbortError') {
         return;
       }
+      setMessages(previousMessages);
+      setInput(text);
       setErrorMsg(
-        "Erreur réseau lors de l'envoi de ta question à l'assistant IA. Vérifie la connexion et réessaie."
+        "Erreur réseau lors de l'envoi de ta question à l'assistant IA. Aucun crédit n'a été consommé."
       );
     } finally {
       if (!controller.signal.aborted) {
@@ -162,13 +289,13 @@ export function AiAssistantView({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    sendQuestion(input);
+    void sendQuestion(input);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      sendQuestion(input);
+      void sendQuestion(input);
     }
   };
 
@@ -182,6 +309,18 @@ export function AiAssistantView({
   };
 
   const starters = [t.aiStarter1, t.aiStarter2, t.aiStarter3, t.aiStarter4];
+
+  const barToneClass = isQuotaBlocked
+    ? 'bg-rose-500'
+    : quotaStatus.remaining <= 2
+      ? 'bg-amber-500'
+      : 'bg-emerald-500';
+
+  const cardToneClass = isQuotaBlocked
+    ? 'bg-rose-50/90 border-rose-200'
+    : quotaStatus.remaining <= 2
+      ? 'bg-amber-50/80 border-amber-200'
+      : 'bg-white border-slate-200/90';
 
   return (
     <div className="max-w-5xl mx-auto w-full flex flex-col gap-4">
@@ -202,10 +341,10 @@ export function AiAssistantView({
             <Bot className="w-5 h-5 sm:w-6 sm:h-6" aria-hidden="true" />
           </div>
           <div className="min-w-0">
-            <h1 className="font-display text-lg sm:text-xl font-extrabold text-[#102A63] truncate">
+            <h1 className="font-display text-lg sm:text-xl font-extrabold text-[#102A63]">
               {t.aiTitle}
             </h1>
-            <p className="text-xs text-slate-500 truncate">{t.aiSubtitle}</p>
+            <p className="text-xs text-slate-500 leading-snug">{t.aiSubtitle}</p>
           </div>
         </div>
 
@@ -240,6 +379,63 @@ export function AiAssistantView({
         </div>
       </section>
 
+      {/* Compteur journalier et barre de progression au-dessus de la zone de discussion */}
+      <section
+        data-testid="ai-quota-banner"
+        className={`rounded-[20px] border p-4 shadow-[0_4px_18px_rgba(15,23,42,0.04)] transition-colors ${cardToneClass}`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+          <div className="flex items-center gap-2 min-w-0">
+            <span
+              data-testid="ai-quota-counter-text"
+              className={`font-display text-sm sm:text-base font-extrabold tabular-nums ${
+                isQuotaBlocked
+                  ? 'text-rose-800'
+                  : quotaStatus.remaining <= 2
+                    ? 'text-amber-900'
+                    : 'text-[#102A63]'
+              }`}
+            >
+              {t.aiQuotaAvailable(quotaStatus.remaining, quotaStatus.limit)}
+            </span>
+            {quotaSyncing && (
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-400 shrink-0" aria-hidden="true" />
+            )}
+          </div>
+
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">
+            <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>{t.aiQuotaResetInfo}</span>
+          </span>
+        </div>
+
+        <div
+          role="progressbar"
+          aria-label={t.aiQuotaAvailable(quotaStatus.remaining, quotaStatus.limit)}
+          aria-valuemin={0}
+          aria-valuemax={quotaStatus.limit}
+          aria-valuenow={quotaStatus.remaining}
+          data-testid="ai-quota-progressbar"
+          className="w-full h-2.5 rounded-full bg-slate-200/80 overflow-hidden"
+        >
+          <div
+            className={`h-full rounded-full transition-all duration-300 ${barToneClass}`}
+            style={{ width: `${progressPercent}%` }}
+          />
+        </div>
+
+        {isQuotaBlocked && (
+          <div
+            role="alert"
+            data-testid="ai-quota-exhausted-alert"
+            className="mt-3 rounded-xl bg-white/90 border border-rose-200 px-3.5 py-2.5 text-xs sm:text-sm font-bold text-rose-800 flex items-start gap-2"
+          >
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
+            <span>{t.aiQuotaExhausted(quotaStatus.limit)}</span>
+          </div>
+        )}
+      </section>
+
       {/* Fenêtre de discussion moderne de type ChatGPT */}
       <section className="bg-white rounded-[22px] border border-slate-200/90 shadow-[0_8px_28px_rgba(15,23,42,0.05)] flex flex-col overflow-hidden">
         <div
@@ -264,8 +460,9 @@ export function AiAssistantView({
                   <button
                     key={idx}
                     type="button"
-                    onClick={() => sendQuestion(starter)}
-                    className="p-3.5 rounded-2xl border border-slate-200 bg-[#F7F9FC] hover:bg-[#EEF4FF] hover:border-blue-300 text-xs sm:text-sm font-semibold text-[#102A63] transition-colors text-start"
+                    disabled={loading || isQuotaBlocked}
+                    onClick={() => void sendQuestion(starter)}
+                    className="p-3.5 rounded-2xl border border-slate-200 bg-[#F7F9FC] hover:bg-[#EEF4FF] hover:border-blue-300 disabled:opacity-50 disabled:pointer-events-none text-xs sm:text-sm font-semibold text-[#102A63] transition-colors text-start"
                   >
                     {starter}
                   </button>
@@ -406,15 +603,18 @@ export function AiAssistantView({
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder={t.aiInputPlaceholder}
-              disabled={loading}
-              className="flex-1 min-w-0 resize-none px-4 py-2.5 rounded-2xl border border-slate-300 bg-white focus:border-[#155EEF] focus:ring-2 focus:ring-blue-100 outline-none text-sm text-slate-900"
+              placeholder={
+                isQuotaBlocked ? t.aiQuotaExhausted(quotaStatus.limit) : t.aiInputPlaceholder
+              }
+              disabled={loading || isQuotaBlocked}
+              className="flex-1 min-w-0 resize-none px-4 py-2.5 rounded-2xl border border-slate-300 bg-white disabled:bg-slate-100 disabled:text-slate-400 focus:border-[#155EEF] focus:ring-2 focus:ring-blue-100 outline-none text-sm text-slate-900"
             />
             <button
               type="submit"
-              disabled={loading || !input.trim()}
+              data-testid="ai-send-btn"
+              disabled={loading || !input.trim() || isQuotaBlocked}
               aria-label={t.aiSendBtn}
-              className="h-11 px-4 sm:px-5 rounded-2xl bg-[#155EEF] hover:bg-[#114ED2] disabled:opacity-50 text-white text-sm font-extrabold transition-colors inline-flex items-center justify-center gap-2 shrink-0"
+              className="h-11 px-4 sm:px-5 rounded-2xl bg-[#155EEF] hover:bg-[#114ED2] disabled:opacity-50 disabled:pointer-events-none text-white text-sm font-extrabold transition-colors inline-flex items-center justify-center gap-2 shrink-0"
             >
               {loading ? (
                 <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />

@@ -353,6 +353,9 @@ export interface UiTranslations {
   aiStarter2: string;
   aiStarter3: string;
   aiStarter4: string;
+  aiQuotaAvailable: (remaining: number, limit: number) => string;
+  aiQuotaExhausted: (limit: number) => string;
+  aiQuotaResetInfo: string;
 }
 
 export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
@@ -663,6 +666,10 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     aiStarter2: 'كيف أستعمل الحلقات في برنامج سكراتش؟',
     aiStarter3: 'ما هي علامات HTML الأساسية لصفحة ويب؟',
     aiStarter4: 'اقترح عليّ تمريناً صغيراً مناسباً لمستواي',
+    aiQuotaAvailable: (remaining, limit) => `الأسئلة المتاحة اليوم: ${remaining}/${limit}`,
+    aiQuotaExhausted: (limit) =>
+      `لقد استعملت أسئلتك الـ ${limit} لهذا اليوم. عُد غداً لمواصلة التعلّم مع مساعد روبوتيكس!`,
+    aiQuotaResetInfo: 'تُجدد الحصة تلقائياً عند منتصف الليل (توقيت المغرب)',
   },
 
   fr: {
@@ -977,6 +984,11 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     aiStarter2: 'Comment faire avancer un lutin avec une boucle en Scratch ?',
     aiStarter3: 'Donne-moi un exemple simple en HTML et CSS',
     aiStarter4: 'Propose-moi un petit exercice sur ma leçon',
+    aiQuotaAvailable: (remaining, limit) =>
+      `Questions disponibles aujourd'hui : ${remaining}/${limit}`,
+    aiQuotaExhausted: (limit) =>
+      `Tu as utilisé tes ${limit} questions du jour. Reviens demain pour continuer à apprendre avec ton assistant Robotix !`,
+    aiQuotaResetInfo: 'Réinitialisation automatique à minuit (Africa/Casablanca)',
   },
 
   en: {
@@ -1291,6 +1303,10 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     aiStarter2: 'How do loops work in Scratch?',
     aiStarter3: 'Show me a simple HTML and CSS example',
     aiStarter4: 'Give me a short practice exercise for my level',
+    aiQuotaAvailable: (remaining, limit) => `Questions available today: ${remaining}/${limit}`,
+    aiQuotaExhausted: (limit) =>
+      `You have used all ${limit} of your questions for today. Come back tomorrow to keep learning with your Robotix assistant!`,
+    aiQuotaResetInfo: 'Resets automatically at midnight (Africa/Casablanca)',
   },
 };
 

@@ -4,6 +4,7 @@ import {
   clearParentSession,
   clearStudentSession,
   consumeGoogleRedirectResult,
+  ensureAssistantFirebaseAuth,
   getFirebaseAuthErrorContext,
   getPendingRequestId,
   getSavedParentId,
@@ -12,6 +13,7 @@ import {
   saveParentId,
   savePendingRequestId,
   saveStudentId,
+  signOutAnonymousIfStudent,
   signOutProf,
   verifyAuthorizedProfUser,
   type User,
@@ -60,6 +62,7 @@ export default function App() {
   const [wasRefused, setWasRefused] = useState(false);
 
   const [profUser, setProfUser] = useState<User | null>(null);
+  const [profRole, setProfRole] = useState<'admin' | 'prof' | null>(null);
   const [isProfMode, setIsProfMode] = useState<boolean>(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [profAuthError, setProfAuthError] = useState<string | null>(null);
@@ -108,6 +111,7 @@ export default function App() {
         }
 
         setProfUser(redirectResult.user);
+        setProfRole(roleCheck.role);
         setIsProfMode(true);
         setShowAuthModal(false);
         setShowParentModal(false);
@@ -120,6 +124,15 @@ export default function App() {
       if (!active) return;
       if (!user) {
         setProfUser(null);
+        setProfRole(null);
+        setIsProfMode(false);
+        return;
+      }
+
+      // Ne jamais traiter la session anonyme élève/visiteur comme une tentative Professeur
+      if (user.isAnonymous) {
+        setProfUser(null);
+        setProfRole(null);
         setIsProfMode(false);
         return;
       }
@@ -129,6 +142,7 @@ export default function App() {
 
       if (!roleCheck.authorized) {
         setProfUser(null);
+        setProfRole(null);
         setIsProfMode(false);
         setProfAuthError(
           roleCheck.reason ||
@@ -142,6 +156,7 @@ export default function App() {
       }
 
       setProfUser(user);
+      setProfRole(roleCheck.role);
       const shouldOpenProfTab = showAuthModalRef.current || !getSavedStudentId();
       setIsProfMode(true);
       setShowAuthModal(false);
@@ -252,8 +267,16 @@ export default function App() {
     setActiveTab('lecons');
   };
 
+  // Assure silencieusement un UID Firebase Auth pour chaque élève connecté
+  useEffect(() => {
+    if (activeStudent && !isProfMode) {
+      void ensureAssistantFirebaseAuth();
+    }
+  }, [activeStudent?.id, isProfMode]);
+
   const handleStudentLogout = () => {
     clearStudentSession();
+    void signOutAnonymousIfStudent();
     setStudentId(null);
     setPendingRequestId(null);
     setWasRefused(false);
@@ -403,6 +426,8 @@ export default function App() {
             <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6">
               <AiAssistantView
                 lessons={data.lessons}
+                aiQuotaConfig={data.aiQuotaConfig}
+                studentAiQuotas={data.studentAiQuotas}
                 onBackHome={() => setGuestEntryMode('portal')}
               />
             </main>
@@ -795,6 +820,9 @@ export default function App() {
         {activeTab === 'assistant' && (
           <AiAssistantView
             student={activeStudent}
+            isProfMode={isProfMode}
+            aiQuotaConfig={data.aiQuotaConfig}
+            studentAiQuotas={data.studentAiQuotas}
             lessons={
               activeStudent && !isProfMode
                 ? filterLessonsForStudent(
@@ -823,6 +851,7 @@ export default function App() {
         {activeTab === 'prof' && isProfMode && (
           <ProfDashboardView
             profEmail={profUser?.email ?? null}
+            isAdmin={profRole === 'admin'}
             schools={data.schools}
             requests={data.requests}
             students={data.students}
@@ -832,6 +861,10 @@ export default function App() {
             ateliers={data.ateliers}
             scratchExercises={data.scratchExercises}
             scratchProjects={data.scratchProjects}
+            aiQuotaConfig={data.aiQuotaConfig}
+            studentAiQuotas={data.studentAiQuotas}
+            onSaveGlobalAiDailyLimit={data.saveGlobalAiDailyLimit}
+            onSaveStudentAiCustomLimit={data.saveStudentAiCustomLimit}
             onSaveSchool={data.saveSchool}
             onAcceptRequest={(req) => data.acceptStudentRequest(req, existingStudentCodes)}
             onRefuseRequest={data.refuseStudentRequest}

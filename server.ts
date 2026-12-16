@@ -3,7 +3,11 @@ import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 import dotenv from 'dotenv';
 import { createGeminiRateLimiter, handleGeminiGenerate } from './api/gemini/generate';
-import { createAssistantRateLimiter, handleAssistantChat } from './api/assistant/chat';
+import {
+  createAssistantRateLimiter,
+  handleAssistantChat,
+  type AssistantHandlerOptions,
+} from './api/assistant/chat';
 import { createCsrfRateLimiter, handleAuthCsrf } from './api/auth/csrf';
 import { createContactRateLimiter, handleContact } from './api/contact';
 import {
@@ -20,6 +24,7 @@ const PORT = Number(process.env.PORT) || 3000;
 
 export interface ApiAppOptions {
   verifyTokenOptions?: VerifyTokenOptions;
+  assistantOptions?: AssistantHandlerOptions;
 }
 
 export function createApiApp(options: ApiAppOptions = {}) {
@@ -57,8 +62,12 @@ export function createApiApp(options: ApiAppOptions = {}) {
     void handleAuthCsrf(req, res, csrfLimiter);
   });
 
+  app.get('/api/assistant/chat', (req, res) => {
+    void handleAssistantChat(req, res, assistantLimiter, options.assistantOptions);
+  });
+
   app.post('/api/assistant/chat', (req, res) => {
-    void handleAssistantChat(req, res, assistantLimiter);
+    void handleAssistantChat(req, res, assistantLimiter, options.assistantOptions);
   });
 
   app.post('/api/gemini/generate', (req, res) => {

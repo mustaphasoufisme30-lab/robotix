@@ -15,8 +15,10 @@ import {
   OperationType,
   requireProfUserForWrite,
   testFirestoreConnection,
+  verifyAuthorizedProfUser,
 } from '../firebase';
 import type {
+  AiQuotaConfig,
   Atelier,
   AvatarKey,
   Exercise,
@@ -33,9 +35,15 @@ import type {
   ScratchFeedbackStatus,
   ScratchProject,
   Student,
+  StudentAiQuota,
   StudentRequest,
   TargetGroupe,
 } from '../types';
+import {
+  DEFAULT_DAILY_AI_QUOTA,
+  clampDailyQuotaLimit,
+  getCasablancaDateKey,
+} from '../utils/aiQuotaLogic';
 import {
   computeStudentStatsAndBadges,
   formatFirestoreMutationError,
@@ -71,6 +79,11 @@ export function useRobotixData() {
   const [ateliers, setAteliers] = useState<Atelier[]>([]);
   const [scratchExercises, setScratchExercises] = useState<ScratchExercise[]>([]);
   const [scratchProjects, setScratchProjects] = useState<ScratchProject[]>([]);
+  const [aiQuotaConfig, setAiQuotaConfig] = useState<AiQuotaConfig>({
+    id: 'assistant_quota',
+    defaultDailyLimit: DEFAULT_DAILY_AI_QUOTA,
+  });
+  const [studentAiQuotas, setStudentAiQuotas] = useState<StudentAiQuota[]>([]);
   const [loadedFlags, setLoadedFlags] = useState({
     schools: false,
     students: false,
@@ -436,6 +449,58 @@ export function useRobotixData() {
       handleSnapError('projets_scratch')
     );
 
+    const unsubAiSettings = onSnapshot(
+      doc(db, 'ai_settings', 'assistant_quota'),
+      (snap) => {
+        if (!snap.exists()) {
+          setAiQuotaConfig({
+            id: 'assistant_quota',
+            defaultDailyLimit: DEFAULT_DAILY_AI_QUOTA,
+          });
+          return;
+        }
+        const data = snap.data();
+        setAiQuotaConfig({
+          id: snap.id,
+          defaultDailyLimit: clampDailyQuotaLimit(data.defaultDailyLimit, DEFAULT_DAILY_AI_QUOTA),
+          updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : undefined,
+          updatedBy: typeof data.updatedBy === 'string' ? data.updatedBy : undefined,
+        });
+      },
+      (err) => {
+        handleFirestoreError(err, OperationType.GET, 'ai_settings/assistant_quota');
+      }
+    );
+
+    const unsubAiQuotas = onSnapshot(
+      collection(db, 'ai_quotas'),
+      (snap) => {
+        const list: StudentAiQuota[] = snap.docs.map((d) => {
+          const data = d.data();
+          const customRaw = data.customLimit;
+          const hasCustom =
+            customRaw !== null &&
+            customRaw !== undefined &&
+            Number.isFinite(Number(customRaw));
+          return {
+            id: d.id,
+            studentId: String(data.studentId ?? d.id),
+            firebaseUid: typeof data.firebaseUid === 'string' ? data.firebaseUid : undefined,
+            studentName: typeof data.studentName === 'string' ? data.studentName : undefined,
+            dateKey: String(data.dateKey ?? ''),
+            used: Math.max(0, Math.trunc(Number(data.used ?? 0) || 0)),
+            customLimit: hasCustom ? clampDailyQuotaLimit(customRaw) : null,
+            lastUsedAt: typeof data.lastUsedAt === 'string' && data.lastUsedAt.trim() ? data.lastUsedAt : undefined,
+            updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : undefined,
+          };
+        });
+        setStudentAiQuotas(list);
+      },
+      (err) => {
+        handleFirestoreError(err, OperationType.LIST, 'ai_quotas');
+      }
+    );
+
     return () => {
       active = false;
       unsubSchools();
@@ -448,6 +513,8 @@ export function useRobotixData() {
       unsubAteliers();
       unsubScratchExercises();
       unsubScratchProjects();
+      unsubAiSettings();
+      unsubAiQuotas();
     };
   }, []);
 
@@ -496,6 +563,8 @@ export function useRobotixData() {
   useEffect(() => {
     if (
       !auth.currentUser ||
+      auth.currentUser.isAnonymous ||
+      !auth.currentUser.emailVerified ||
       !loadedFlags.students ||
       !loadedFlags.results ||
       !loadedFlags.ateliers ||
@@ -1339,6 +1408,65 @@ export function useRobotixData() {
     [syncStudentDocFromState]
   );
 
+  const saveGlobalAiDailyLimit = useCallback(async (newLimit: number) => {
+    setMutationError(null);
+    try {
+      const prof = requireProfUserForWrite('modification du quota journalier IA');
+      const roleCheck = await verifyAuthorizedProfUser(auth.currentUser);
+      if (!roleCheck.authorized || roleCheck.role !== 'admin') {
+        throw new Error("Seul l'Administrateur peut modifier le quota journalier de l'Assistant IA.");
+      }
+      const clamped = clampDailyQuotaLimit(newLimit, DEFAULT_DAILY_AI_QUOTA);
+      await setDoc(
+        doc(db, 'ai_settings', 'assistant_quota'),
+        {
+          defaultDailyLimit: clamped,
+          updatedAt: new Date().toISOString(),
+          updatedBy: prof.email,
+        },
+        { merge: true }
+      );
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, 'ai_settings/assistant_quota');
+      setMutationError(formatFirestoreMutationError(error, 'modification du quota journalier IA'));
+      throw error;
+    }
+  }, []);
+
+  const saveStudentAiCustomLimit = useCallback(
+    async (studentId: string, customLimit: number | null) => {
+      setMutationError(null);
+      try {
+        requireProfUserForWrite('modification du quota IA élève');
+        const roleCheck = await verifyAuthorizedProfUser(auth.currentUser);
+        if (!roleCheck.authorized || roleCheck.role !== 'admin') {
+          throw new Error("Seul l'Administrateur peut modifier le quota individuel d'un élève.");
+        }
+        const student = studentsRef.current.find((s) => s.id === studentId);
+        const nowIso = new Date().toISOString();
+        const todayKey = getCasablancaDateKey();
+        const payload: Record<string, unknown> = {
+          studentId,
+          studentName: student ? `${student.prenom} ${student.nom}`.trim() : studentId,
+          customLimit:
+            customLimit === null ? null : clampDailyQuotaLimit(customLimit, DEFAULT_DAILY_AI_QUOTA),
+          updatedAt: nowIso,
+        };
+        const existingQuota = studentAiQuotas.find((q) => q.studentId === studentId || q.id === studentId);
+        if (!existingQuota) {
+          payload.dateKey = todayKey;
+          payload.used = 0;
+        }
+        await setDoc(doc(db, 'ai_quotas', studentId), payload, { merge: true });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.WRITE, `ai_quotas/${studentId}`);
+        setMutationError(formatFirestoreMutationError(error, 'modification du quota IA élève'));
+        throw error;
+      }
+    },
+    [studentAiQuotas]
+  );
+
   const loading = !(loadedFlags.schools && loadedFlags.students && loadedFlags.requests);
 
   return {
@@ -1352,6 +1480,8 @@ export function useRobotixData() {
     ateliers,
     scratchExercises,
     scratchProjects,
+    aiQuotaConfig,
+    studentAiQuotas,
     loading,
     firestoreWarning,
     mutationError,
@@ -1383,5 +1513,7 @@ export function useRobotixData() {
     saveScratchProject,
     reviewScratchProject,
     deleteScratchProject,
+    saveGlobalAiDailyLimit,
+    saveStudentAiCustomLimit,
   };
 }

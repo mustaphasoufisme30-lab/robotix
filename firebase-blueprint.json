@@ -240,6 +240,44 @@
         "updatedAt": { "type": "string", "maxLength": 40 }
       },
       "required": ["role"]
+    },
+    "AiQuotaSettings": {
+      "title": "AiQuotaSettings",
+      "description": "Global daily AI Assistant quota settings configurable only by Admin.",
+      "type": "object",
+      "properties": {
+        "defaultDailyLimit": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "updatedAt": { "type": "string", "maxLength": 40 },
+        "updatedBy": { "type": "string", "maxLength": 180 }
+      },
+      "required": ["defaultDailyLimit"]
+    },
+    "StudentAiQuota": {
+      "title": "StudentAiQuota",
+      "description": "Server-managed daily AI Assistant usage counter per student (Africa/Casablanca).",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "firebaseUid": { "type": "string", "maxLength": 128 },
+        "studentName": { "type": "string", "maxLength": 160 },
+        "dateKey": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "used": { "type": "integer", "minimum": 0, "maximum": 1000 },
+        "customLimit": { "type": ["integer", "null"] },
+        "lastUsedAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["studentId", "dateKey", "used"]
+    },
+    "AiQuotaUidBinding": {
+      "title": "AiQuotaUidBinding",
+      "description": "Server-enforced binding between a Firebase Auth UID and a studentId to prevent quota sharing/impersonation.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["uid", "studentId"]
     }
   },
   "firestore": {
@@ -294,6 +332,18 @@
     "/users/{uid}": {
       "schema": { "$ref": "#/entities/UserSessionRole" },
       "description": "Trusted UID-to-role bindings managed only by admins."
+    },
+    "/ai_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/AiQuotaSettings" },
+      "description": "Global daily AI Assistant quota configuration managed by admins."
+    },
+    "/ai_quotas/{quotaId}": {
+      "schema": { "$ref": "#/entities/StudentAiQuota" },
+      "description": "Server-enforced daily AI quota usage per student (reset at Africa/Casablanca midnight)."
+    },
+    "/ai_quota_uids/{uid}": {
+      "schema": { "$ref": "#/entities/AiQuotaUidBinding" },
+      "description": "Server-enforced Firebase Auth UID to studentId quota binding."
     }
   }
 }
