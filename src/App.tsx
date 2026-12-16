@@ -69,7 +69,7 @@ export default function App() {
   const [profAuthError, setProfAuthError] = useState<string | null>(null);
   const [showParentModal, setShowParentModal] = useState(false);
   const [guestEntryMode, setGuestEntryMode] = useState<
-    'portal' | 'student_auth' | 'assistant' | 'formation_scratch' | 'robotique'
+    'portal' | 'student_auth' | 'formation_scratch' | 'robotique'
   >('portal');
   const [scratchFormationSection, setScratchFormationSection] =
     useState<ScratchFormationSection>('cours');
@@ -357,7 +357,6 @@ export default function App() {
               setProfAuthError(null);
               setShowAuthModal(true);
             }}
-            onOpenAssistant={() => setGuestEntryMode('assistant')}
             onOpenFormationScratch={(section) => {
               setScratchFormationSection(section);
               setGuestEntryMode('formation_scratch');
@@ -406,36 +405,6 @@ export default function App() {
             }}
             onOpenParentModal={() => setShowParentModal(true)}
           />
-        )}
-
-        {guestEntryMode === 'assistant' && (
-          <div className="min-h-screen bg-[#F7F9FC] flex flex-col">
-            <header className="sticky top-0 z-30 h-16 bg-white/95 backdrop-blur-md border-b border-slate-200/90">
-              <div className="max-w-6xl mx-auto px-3 sm:px-6 h-full flex items-center justify-between gap-3">
-                <button
-                  type="button"
-                  onClick={() => setGuestEntryMode('portal')}
-                  className="flex items-center gap-2 text-start shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#155EEF] rounded-xl px-1 py-0.5"
-                >
-                  <span aria-hidden="true" className="text-xl">
-                    🤖
-                  </span>
-                  <span className="font-display text-base sm:text-lg font-extrabold text-[#102A63] whitespace-nowrap">
-                    {t.portalBrandName}
-                  </span>
-                </button>
-                <LanguageSwitcher compact />
-              </div>
-            </header>
-            <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6">
-              <AiAssistantView
-                lessons={data.lessons}
-                aiQuotaConfig={data.aiQuotaConfig}
-                studentAiQuotas={data.studentAiQuotas}
-                onBackHome={() => setGuestEntryMode('portal')}
-              />
-            </main>
-          </div>
         )}
 
         {guestEntryMode === 'formation_scratch' && (

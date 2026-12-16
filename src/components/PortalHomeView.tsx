@@ -27,7 +27,6 @@ interface PortalHomeViewProps {
   onOpenStudentAuth: () => void;
   onOpenParentAuth: () => void;
   onOpenProfAuth: () => void;
-  onOpenAssistant: () => void;
   onOpenFormationScratch?: (section: ScratchFormationSection) => void;
   onOpenRobotique?: () => void;
 }
@@ -40,7 +39,6 @@ export function PortalHomeView({
   onOpenStudentAuth,
   onOpenParentAuth,
   onOpenProfAuth,
-  onOpenAssistant,
   onOpenFormationScratch,
   onOpenRobotique,
 }: PortalHomeViewProps) {
@@ -116,24 +114,6 @@ export function PortalHomeView({
       watermarkIcon: Presentation,
       watermarkColor: 'text-blue-200/70',
       delayClass: 'animate-card-delay-2',
-    },
-    {
-      id: 'assistant',
-      title: t.portalCardAiTitle,
-      description: t.portalCardAiDesc,
-      buttonLabel: t.portalCardAiBtn,
-      onClick: onOpenAssistant,
-      icon: Bot,
-      imageSrc: '/src/assets/images/ai-robot.webp',
-      imageAlt: t.portalCardAiTitle,
-      circleGradient: 'bg-gradient-to-br from-[#8B5CF6] to-[#6324D6] shadow-[0_6px_16px_rgba(109,40,217,0.28)]',
-      buttonGradient:
-        'bg-gradient-to-r from-[#7C3AED] to-[#5B21B6] hover:from-[#6D28D9] hover:to-[#4C1D95] shadow-[0_8px_18px_rgba(109,40,217,0.26)]',
-      cardHover: 'hover:border-violet-300/90 hover:shadow-[0_18px_36px_rgba(109,40,217,0.12)]',
-      softPanelClass: 'from-[#F1E8FF] via-[#F5EFFF] to-[#E5D6FF]',
-      watermarkIcon: Bot,
-      watermarkColor: 'text-violet-300/60',
-      delayClass: 'animate-card-delay-3',
     },
   ];
 
@@ -342,19 +322,22 @@ export function PortalHomeView({
           </div>
         </section>
 
-        {/* 3. Grille des 4 cartes LMS (2 colonnes sur ordinateur, ordre exact) */}
+        {/* 3. Grille des 3 cartes LMS (2 colonnes sur ordinateur, 3ème centrée) */}
         <section id="lms-spaces-grid" aria-label="Espaces de la plateforme">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6">
-            {cards.map((card) => {
+            {cards.map((card, index) => {
               const Icon = card.icon;
               const Watermark = card.watermarkIcon;
               const hasImgError = Boolean(imgErrors[card.id]);
+              const isCenteredLastCard = cards.length === 3 && index === 2;
 
               return (
                 <article
                   key={card.id}
                   data-testid={`portal-card-${card.id}`}
-                  className={`animate-card-enter ${card.delayClass} card-interactive group relative overflow-hidden rounded-[24px] bg-white border border-slate-200/80 shadow-[0_10px_28px_rgba(15,43,98,0.06)] ${card.cardHover} flex flex-col justify-between min-h-[268px] sm:min-h-[285px]`}
+                  className={`animate-card-enter ${card.delayClass} card-interactive group relative overflow-hidden rounded-[24px] bg-white border border-slate-200/80 shadow-[0_10px_28px_rgba(15,43,98,0.06)] ${card.cardHover} flex flex-col justify-between min-h-[268px] sm:min-h-[285px] ${
+                    isCenteredLastCard ? 'md:col-span-2 md:w-[calc(50%-0.75rem)] md:mx-auto' : ''
+                  }`}
                 >
                   {/* Fond décoratif courbé pastel sur le côté illustration */}
                   <div

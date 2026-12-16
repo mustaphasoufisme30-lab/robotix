@@ -92,6 +92,7 @@ export function AiAssistantView({
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [quotaTick, setQuotaTick] = useState(0);
+  const [headerImgErr, setHeaderImgErr] = useState(false);
   const [dateKey, setDateKey] = useState<string>(() => getCasablancaDateKey());
   const scrollRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -295,27 +296,37 @@ export function AiAssistantView({
 
   return (
     <div className="max-w-5xl mx-auto w-full flex flex-col gap-4">
-      {/* En-tête de l'espace Assistant IA */}
-      <section className="bg-white rounded-[22px] border border-slate-200/90 p-4 sm:p-5 shadow-[0_6px_24px_rgba(15,23,42,0.05)] flex flex-col md:flex-row md:items-center md:justify-between gap-3.5">
-        <div className="flex items-center gap-3 min-w-0">
+      {/* En-tête de l'espace Assistant IA (sans carte, avec photo et titre agrandi) */}
+      <section className="px-1 pt-1 pb-1 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
           {onBackHome && (
             <button
               type="button"
               onClick={onBackHome}
-              className="px-3 py-2 rounded-xl border border-slate-200 bg-[#F7F9FC] hover:bg-[#EEF4FF] hover:border-blue-200 text-xs font-extrabold text-[#102A63] hover:text-[#155EEF] transition-colors inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap"
+              className="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-[#EEF4FF] hover:border-blue-200 text-xs font-extrabold text-[#102A63] hover:text-[#155EEF] transition-colors inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap"
             >
               <ArrowLeft className="w-4 h-4 rtl:rotate-180 shrink-0" aria-hidden="true" />
               <span className="hidden sm:inline">{t.portalBackHome}</span>
             </button>
           )}
-          <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-violet-50 border border-violet-200 text-violet-600 flex items-center justify-center shrink-0">
-            <Bot className="w-5 h-5 sm:w-6 sm:h-6" aria-hidden="true" />
+          <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl overflow-hidden bg-violet-50 border border-violet-200/90 shadow-sm flex items-center justify-center shrink-0">
+            {!headerImgErr ? (
+              <img
+                src="/src/assets/images/ai-robot.webp"
+                alt={t.aiTitle}
+                referrerPolicy="no-referrer"
+                onError={() => setHeaderImgErr(true)}
+                className="w-full h-full object-cover object-center"
+              />
+            ) : (
+              <Bot className="w-8 h-8 sm:w-10 sm:h-10 text-violet-600" aria-hidden="true" />
+            )}
           </div>
           <div className="min-w-0">
-            <h1 className="font-display text-lg sm:text-xl font-extrabold text-[#102A63]">
+            <h1 className="font-display text-2xl sm:text-3xl lg:text-[2.1rem] font-extrabold text-[#102A63] tracking-tight leading-tight">
               {t.aiTitle}
             </h1>
-            <p className="text-xs text-slate-500 leading-snug">{t.aiSubtitle}</p>
+            <p className="text-xs sm:text-sm text-slate-600 leading-snug mt-1">{t.aiSubtitle}</p>
           </div>
         </div>
 
