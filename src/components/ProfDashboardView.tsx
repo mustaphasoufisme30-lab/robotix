@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 
-import DateDuJour from "./components/DateDuJour.tsx";
+import DateDuJour from "./DateDuJour.tsx";
 import {
   Check,
   X,
