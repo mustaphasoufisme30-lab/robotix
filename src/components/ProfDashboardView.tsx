@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
+
+import DateDuJour from "./components/DateDuJour";
 import {
   Check,
   X,
@@ -378,7 +380,7 @@ export function ProfDashboardView({
           <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900">
             Tableau de bord Professeur 🎓
           </h1>
-          import DateDuJour from "./components/DateDuJour";<DateDuJour/>;
+          <DateDuJour/>;
         
           <p className="text-sm text-slate-600 mt-1">
             {currentSchool
