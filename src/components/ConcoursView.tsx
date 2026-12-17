@@ -16,6 +16,7 @@ import {
   type ConcoursClassLeaderboard,
 } from '../utils/concoursLogic';
 import { useLanguage } from '../context/LanguageContext';
+import DateDuJour from './DateDuJour';
 import { LanguageSwitcher } from './LanguageSwitcher';
 
 interface ConcoursViewProps {
@@ -165,6 +166,9 @@ export function ConcoursView({
               <p className="text-sm sm:text-base font-medium text-amber-50/95 leading-relaxed">
                 {t.concoursPageSubtitle}
               </p>
+              <div className="pt-0.5">
+                <DateDuJour variant="hero" dataTestId="concours-system-datetime" />
+              </div>
             </div>
 
             <div className="shrink-0 flex items-center gap-3 self-start md:self-center">

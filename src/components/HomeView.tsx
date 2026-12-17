@@ -29,6 +29,7 @@ import {
   getTranslatedLessonTitle,
   translateRobotixLevelName,
 } from '../utils/i18n';
+import DateDuJour from './DateDuJour';
 
 interface HomeViewProps {
   student: Student | null;
@@ -139,6 +140,10 @@ export function HomeView({
                     ? t.homeWelcomeStudent(student.prenom, getAvatarEmoji(student.avatar))
                     : t.homeWelcomeGuest}
                 </h1>
+              </div>
+
+              <div>
+                <DateDuJour variant="hero" dataTestId="student-system-datetime" />
               </div>
 
               <p className="text-blue-100/95 text-sm sm:text-base leading-relaxed max-w-2xl">
