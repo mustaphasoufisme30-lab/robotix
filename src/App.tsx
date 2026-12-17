@@ -27,6 +27,7 @@ import {
   markDemandeRobotixPending,
 } from './utils/robotixLogic';
 import { PortalHomeView } from './components/PortalHomeView';
+import { ConcoursView } from './components/ConcoursView';
 import { IdentificationView } from './components/IdentificationView';
 import { AiAssistantView } from './components/AiAssistantView';
 import { LanguageSwitcher } from './components/LanguageSwitcher';
@@ -71,6 +72,10 @@ export default function App() {
   const [guestEntryMode, setGuestEntryMode] = useState<
     'portal' | 'student_auth' | 'formation_scratch' | 'robotique'
   >('portal');
+  const [isConcoursRoute, setIsConcoursRoute] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.location.pathname.replace(/\/+$/, '') === '/concours';
+  });
   const [scratchFormationSection, setScratchFormationSection] =
     useState<ScratchFormationSection>('cours');
   const [activeTab, setActiveTab] = useState<ActiveTab>('accueil');
@@ -80,6 +85,31 @@ export default function App() {
   const generatedCodeGuardRef = useRef<Set<string>>(new Set());
   const showAuthModalRef = useRef(false);
   showAuthModalRef.current = showAuthModal;
+
+  useEffect(() => {
+    const handlePopState = () => {
+      setIsConcoursRoute(window.location.pathname.replace(/\/+$/, '') === '/concours');
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const openConcoursPage = () => {
+    if (typeof window !== 'undefined' && window.location.pathname !== '/concours') {
+      window.history.pushState(null, '', '/concours');
+    }
+    setIsConcoursRoute(true);
+    window.scrollTo(0, 0);
+  };
+
+  const closeConcoursPage = () => {
+    if (typeof window !== 'undefined' && window.location.pathname.replace(/\/+$/, '') === '/concours') {
+      window.history.pushState(null, '', '/');
+    }
+    setIsConcoursRoute(false);
+    setGuestEntryMode('portal');
+    window.scrollTo(0, 0);
+  };
 
   useEffect(() => {
     let active = true;
@@ -341,7 +371,18 @@ export default function App() {
     );
   }
 
-  // 1. PORTAIL D'ACCUEIL PREMIUM -> CHOIX ESPACE ÉLÈVE / PARENT / PROFESSEUR / ASSISTANT IA
+  if (isConcoursRoute) {
+    return (
+      <ConcoursView
+        school={primarySchool}
+        students={data.students}
+        results={data.results}
+        onBackHome={closeConcoursPage}
+      />
+    );
+  }
+
+  // 1. PORTAIL D'ACCUEIL PREMIUM -> CHOIX ESPACE ÉLÈVE / PARENT / PROFESSEUR / CONCOURS
   if (!isAuthenticated) {
     return (
       <>
@@ -357,6 +398,7 @@ export default function App() {
               setProfAuthError(null);
               setShowAuthModal(true);
             }}
+            onOpenConcours={openConcoursPage}
             onOpenFormationScratch={(section) => {
               setScratchFormationSection(section);
               setGuestEntryMode('formation_scratch');

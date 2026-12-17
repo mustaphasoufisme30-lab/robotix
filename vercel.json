@@ -13,6 +13,10 @@
     {
       "source": "/__/firebase/init.json",
       "destination": "https://robotix-68abe.firebaseapp.com/__/firebase/init.json"
+    },
+    {
+      "source": "/concours",
+      "destination": "/index.html"
     }
   ],
   "headers": [

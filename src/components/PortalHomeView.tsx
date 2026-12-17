@@ -8,6 +8,7 @@ import {
   Play,
   Presentation,
   School as SchoolIcon,
+  Trophy,
   User,
   Users,
 } from 'lucide-react';
@@ -27,6 +28,7 @@ interface PortalHomeViewProps {
   onOpenStudentAuth: () => void;
   onOpenParentAuth: () => void;
   onOpenProfAuth: () => void;
+  onOpenConcours: () => void;
   onOpenFormationScratch?: (section: ScratchFormationSection) => void;
   onOpenRobotique?: () => void;
 }
@@ -39,6 +41,7 @@ export function PortalHomeView({
   onOpenStudentAuth,
   onOpenParentAuth,
   onOpenProfAuth,
+  onOpenConcours,
   onOpenFormationScratch,
   onOpenRobotique,
 }: PortalHomeViewProps) {
@@ -114,6 +117,24 @@ export function PortalHomeView({
       watermarkIcon: Presentation,
       watermarkColor: 'text-blue-200/70',
       delayClass: 'animate-card-delay-2',
+    },
+    {
+      id: 'concours',
+      title: t.portalCardConcoursTitle,
+      description: t.portalCardConcoursDesc,
+      buttonLabel: t.portalCardConcoursBtn,
+      onClick: onOpenConcours,
+      icon: Trophy,
+      imageSrc: '/src/assets/images/concours_trophy_boy_1797528755396.jpg',
+      imageAlt: t.portalCardConcoursTitle,
+      circleGradient: 'bg-gradient-to-br from-[#FBBF24] to-[#D97706] shadow-[0_6px_16px_rgba(245,158,11,0.3)]',
+      buttonGradient:
+        'bg-gradient-to-r from-[#FF9800] to-[#F57C00] hover:from-[#F59E0B] hover:to-[#EA580C] shadow-[0_8px_18px_rgba(245,124,0,0.28)]',
+      cardHover: 'hover:border-amber-300/90 hover:shadow-[0_18px_36px_rgba(245,158,11,0.14)]',
+      softPanelClass: 'from-[#FFF4E0] via-[#FFF8EB] to-[#FFE7C2]',
+      watermarkIcon: Trophy,
+      watermarkColor: 'text-amber-300/65',
+      delayClass: 'animate-card-delay-3',
     },
   ];
 
@@ -322,45 +343,42 @@ export function PortalHomeView({
           </div>
         </section>
 
-        {/* 3. Grille des 3 cartes LMS (2 colonnes sur ordinateur, 3ème centrée) */}
+        {/* 3. Grille des 4 cartes LMS (2 colonnes sur mobile et ordinateur, ordre exact) */}
         <section id="lms-spaces-grid" aria-label="Espaces de la plateforme">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6">
-            {cards.map((card, index) => {
+          <div className="grid grid-cols-2 gap-2.5 sm:gap-6">
+            {cards.map((card) => {
               const Icon = card.icon;
               const Watermark = card.watermarkIcon;
               const hasImgError = Boolean(imgErrors[card.id]);
-              const isCenteredLastCard = cards.length === 3 && index === 2;
 
               return (
                 <article
                   key={card.id}
                   data-testid={`portal-card-${card.id}`}
-                  className={`animate-card-enter ${card.delayClass} card-interactive group relative overflow-hidden rounded-[24px] bg-white border border-slate-200/80 shadow-[0_10px_28px_rgba(15,43,98,0.06)] ${card.cardHover} flex flex-col justify-between min-h-[268px] sm:min-h-[285px] ${
-                    isCenteredLastCard ? 'md:col-span-2 md:w-[calc(50%-0.75rem)] md:mx-auto' : ''
-                  }`}
+                  className={`animate-card-enter ${card.delayClass} card-interactive group relative overflow-hidden rounded-[20px] sm:rounded-[24px] bg-white border border-slate-200/80 shadow-[0_10px_28px_rgba(15,43,98,0.06)] ${card.cardHover} flex flex-col justify-between min-h-[218px] sm:min-h-[285px]`}
                 >
                   {/* Fond décoratif courbé pastel sur le côté illustration */}
                   <div
                     aria-hidden="true"
-                    className={`pointer-events-none absolute inset-y-0 end-0 w-[46%] sm:w-[44%] rounded-s-[90px] bg-gradient-to-br ${card.softPanelClass}`}
+                    className={`pointer-events-none absolute inset-y-0 end-0 w-[44%] sm:w-[44%] rounded-s-[60px] sm:rounded-s-[90px] bg-gradient-to-br ${card.softPanelClass}`}
                   />
 
                   {/* Contenu principal : Colonne texte (gauche) + Colonne illustration (droite) */}
                   <div className="relative z-10 flex-1 grid grid-cols-12 items-stretch">
-                    {/* Partie gauche : Icône circulaire + Titre + Description + Bouton (sur sm+) */}
-                    <div className="col-span-7 sm:col-span-7 p-5 sm:p-7 flex flex-col justify-between gap-4">
-                      <div className="space-y-3">
+                    {/* Partie gauche : Icône circulaire + Titre + Description + Bouton (sur lg+) */}
+                    <div className="col-span-7 sm:col-span-7 p-2.5 sm:p-7 flex flex-col justify-between gap-2 sm:gap-4">
+                      <div className="space-y-1.5 sm:space-y-3">
                         <div
-                          className={`w-12 h-12 sm:w-14 sm:h-14 rounded-full text-white flex items-center justify-center ${card.circleGradient}`}
+                          className={`w-8 h-8 sm:w-14 sm:h-14 rounded-full text-white flex items-center justify-center ${card.circleGradient}`}
                         >
-                          <Icon className="w-6 h-6 sm:w-7 sm:h-7" aria-hidden="true" />
+                          <Icon className="w-4 h-4 sm:w-7 sm:h-7" aria-hidden="true" />
                         </div>
 
-                        <div className="space-y-1.5">
-                          <h2 className="font-display text-xl sm:text-[1.45rem] font-extrabold text-[#0D2D6B] leading-tight">
+                        <div className="space-y-1 sm:space-y-1.5">
+                          <h2 className="font-display text-[13px] sm:text-[1.45rem] font-extrabold text-[#0D2D6B] leading-tight">
                             {card.title}
                           </h2>
-                          <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                          <p className="text-[9.8px] sm:text-sm text-slate-600 leading-[1.32] sm:leading-relaxed">
                             {card.description}
                           </p>
                         </div>
@@ -383,7 +401,7 @@ export function PortalHomeView({
                       {/* Filigrane discret */}
                       <Watermark
                         aria-hidden="true"
-                        className={`pointer-events-none absolute top-4 start-2 z-20 w-10 h-10 sm:w-12 sm:h-12 opacity-40 ${card.watermarkColor}`}
+                        className={`pointer-events-none absolute top-2 sm:top-4 start-1 sm:start-2 z-20 w-6 h-6 sm:w-12 sm:h-12 opacity-40 ${card.watermarkColor}`}
                       />
 
                       {!hasImgError ? (
@@ -392,31 +410,31 @@ export function PortalHomeView({
                           alt={card.imageAlt}
                           referrerPolicy="no-referrer"
                           onError={() => markImgError(card.id)}
-                          className="relative z-10 w-full h-[195px] sm:h-full object-cover object-top"
+                          className="relative z-10 w-full h-[138px] sm:h-full object-cover object-top"
                         />
                       ) : (
-                        <div className="relative z-10 w-full h-[180px] sm:h-full flex items-center justify-center p-4">
-                          <Icon className="w-16 h-16 text-[#0D2D6B]/30" aria-hidden="true" />
+                        <div className="relative z-10 w-full h-[138px] sm:h-full flex items-center justify-center p-2 sm:p-4">
+                          <Icon className="w-10 h-10 sm:w-16 sm:h-16 text-[#0D2D6B]/30" aria-hidden="true" />
                         </div>
                       )}
 
                       {/* Dégradé subtil côté texte pour intégrer harmonieusement le personnage */}
                       <div
                         aria-hidden="true"
-                        className="pointer-events-none absolute inset-y-0 start-0 w-10 bg-gradient-to-r rtl:bg-gradient-to-l from-white via-white/40 to-transparent z-10"
+                        className="pointer-events-none absolute inset-y-0 start-0 w-5 sm:w-10 bg-gradient-to-r rtl:bg-gradient-to-l from-white via-white/40 to-transparent z-10"
                       />
                     </div>
                   </div>
 
                   {/* Bouton large tactile sur téléphone et tablette (< lg) */}
-                  <div className="relative z-20 lg:hidden px-5 pb-5 pt-2">
+                  <div className="relative z-20 lg:hidden px-1.5 pb-2.5 pt-1 sm:px-5 sm:pb-5 sm:pt-2">
                     <button
                       type="button"
                       onClick={card.onClick}
-                      className={`w-full py-3.5 px-4 rounded-full text-white text-sm font-extrabold transition-all flex items-center justify-center gap-2 whitespace-nowrap min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1665E8] ${card.buttonGradient}`}
+                      className={`w-full py-2 sm:py-3.5 px-1.5 sm:px-4 rounded-full text-white text-[9px] sm:text-sm font-extrabold transition-all flex items-center justify-center gap-1 sm:gap-2 whitespace-nowrap min-h-[34px] sm:min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1665E8] ${card.buttonGradient}`}
                     >
-                      <span className="truncate">{card.buttonLabel}</span>
-                      <ArrowRight className="w-4 h-4 shrink-0 rtl:rotate-180" aria-hidden="true" />
+                      <span>{card.buttonLabel}</span>
+                      <ArrowRight className="w-3 h-3 sm:w-4 sm:h-4 shrink-0 rtl:rotate-180" aria-hidden="true" />
                     </button>
                   </div>
                 </article>

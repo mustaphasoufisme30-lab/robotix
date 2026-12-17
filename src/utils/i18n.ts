@@ -339,6 +339,19 @@ export interface UiTranslations {
   portalCardAiTitle: string;
   portalCardAiDesc: string;
   portalCardAiBtn: string;
+  portalCardConcoursTitle: string;
+  portalCardConcoursDesc: string;
+  portalCardConcoursBtn: string;
+  concoursPageTitle: string;
+  concoursPageSubtitle: string;
+  concoursParticipantsCount: (count: number) => string;
+  concoursEmptyClass: string;
+  concoursNoGradesTitle: string;
+  concoursNoGradesSubtitle: string;
+  concoursNoGradeYet: string;
+  concoursViewFullClassBtn: string;
+  concoursFullClassTitle: (classe: string) => string;
+  concoursCloseModal: string;
   portalFooterSchool: string;
   portalFooterTeacher: string;
   portalFooterYear: string;
@@ -653,6 +666,21 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     portalCardAiTitle: 'المساعد التربوي الذكي',
     portalCardAiDesc: 'اطرح أسئلتك واحصل على مساعدة ذكية لفهم دروسك وحل الصعوبات.',
     portalCardAiBtn: 'التحدث مع المساعد',
+    portalCardConcoursTitle: 'فضاء المسابقات',
+    portalCardConcoursDesc:
+      'شارك في مسابقات الروبوتيك والتمارين وسكراتش، ارفع التحدي واحجز مكانك على منصة التتويج!',
+    portalCardConcoursBtn: 'عرض المسابقات',
+    concoursPageTitle: 'الترتيب حسب القسم — فضاء المسابقات',
+    concoursPageSubtitle:
+      'يتم تحديث منصة التتويج تلقائياً انطلاقاً من النقاط المحصلة في الدروس والتمارين والتقويمات.',
+    concoursParticipantsCount: (count) => `${count} تلميذ مصنف`,
+    concoursEmptyClass: 'لا يوجد تلاميذ مصنفون في هذا القسم حالياً.',
+    concoursNoGradesTitle: '⏳ لا توجد نقط حالياً',
+    concoursNoGradesSubtitle: 'سيظهر الترتيب بمجرد أن يضيف الأستاذ نقطة.',
+    concoursNoGradeYet: 'لا توجد نقطة بعد',
+    concoursViewFullClassBtn: 'عرض الترتيب الكامل للقسم',
+    concoursFullClassTitle: (classe) => `الترتيب الكامل — ${classe}`,
+    concoursCloseModal: 'إغلاق',
     portalFooterSchool: 'مدرسة جل الأمل',
     portalFooterTeacher: 'الأستاذ محفوظ م.',
     portalFooterYear: '© 2026',
@@ -973,6 +1001,22 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     portalCardAiDesc:
       'Posez vos questions et obtenez une aide intelligente pour comprendre vos leçons et résoudre vos difficultés.',
     portalCardAiBtn: "Discuter avec l'assistant",
+    portalCardConcoursTitle: 'Espace Concours',
+    portalCardConcoursDesc:
+      'Participe aux concours de robotique , exercices et de Scratch,relève le défi et gagne ta place sur le podium !',
+    portalCardConcoursBtn: 'Voir les concours',
+    concoursPageTitle: 'Classement par classe — Espace Concours',
+    concoursPageSubtitle:
+      'Le podium de chaque classe se met à jour automatiquement à partir des points obtenus aux exercices, évaluations, projets et ateliers.',
+    concoursParticipantsCount: (count) =>
+      `${count} élève${count > 1 ? 's' : ''} classé${count > 1 ? 's' : ''}`,
+    concoursEmptyClass: 'Aucun élève classé dans cette classe pour le moment.',
+    concoursNoGradesTitle: '⏳ Aucune note pour le moment',
+    concoursNoGradesSubtitle: 'Le classement apparaîtra dès que le prof ajoute une note.',
+    concoursNoGradeYet: 'Pas encore de note',
+    concoursViewFullClassBtn: 'Voir tout le classement de la classe',
+    concoursFullClassTitle: (classe) => `Classement complet — ${classe}`,
+    concoursCloseModal: 'Fermer',
     portalFooterSchool: 'École Jall Al Amal',
     portalFooterTeacher: 'Prof. Mahfoud M.',
     portalFooterYear: '© 2026',
@@ -1294,6 +1338,22 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     portalCardAiDesc:
       'Ask your questions and get smart help to understand your lessons and solve difficulties.',
     portalCardAiBtn: 'Chat with assistant',
+    portalCardConcoursTitle: 'Competition Space',
+    portalCardConcoursDesc:
+      'Take part in robotics, exercises and Scratch competitions, take on the challenge and earn your spot on the podium!',
+    portalCardConcoursBtn: 'View competitions',
+    concoursPageTitle: 'Class Leaderboard — Competition Space',
+    concoursPageSubtitle:
+      'Each class podium updates automatically from points earned across exercises, assessments, and projects.',
+    concoursParticipantsCount: (count) =>
+      `${count} ranked student${count === 1 ? '' : 's'}`,
+    concoursEmptyClass: 'No ranked students in this class yet.',
+    concoursNoGradesTitle: '⏳ No grades yet',
+    concoursNoGradesSubtitle: 'The leaderboard will appear as soon as the teacher adds a grade.',
+    concoursNoGradeYet: 'No grade yet',
+    concoursViewFullClassBtn: 'See full class ranking',
+    concoursFullClassTitle: (classe) => `Full Ranking — ${classe}`,
+    concoursCloseModal: 'Close',
     portalFooterSchool: 'Jall Al Amal School',
     portalFooterTeacher: 'Prof. Mahfoud M.',
     portalFooterYear: '© 2026',
