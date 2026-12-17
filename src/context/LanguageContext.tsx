@@ -17,8 +17,17 @@ interface LanguageContextValue {
 
 const LanguageContext = createContext<LanguageContextValue | null>(null);
 
+function detectInitialLang(): AppLang {
+  if (typeof window !== 'undefined') {
+    const pathname = window.location.pathname;
+    if (pathname === '/en' || pathname.startsWith('/en/')) return 'en';
+    if (pathname === '/ar' || pathname.startsWith('/ar/')) return 'ar';
+  }
+  return getSavedLanguage();
+}
+
 export function LanguageProvider({ children }: { children: ReactNode }) {
-  const [lang, setLangState] = useState<AppLang>(() => getSavedLanguage());
+  const [lang, setLangState] = useState<AppLang>(() => detectInitialLang());
 
   const setLang = (next: AppLang) => {
     setLangState(next);

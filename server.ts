@@ -1,4 +1,5 @@
 import express from 'express';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 import dotenv from 'dotenv';
@@ -14,6 +15,12 @@ import {
   securityHeadersMiddleware,
   type VerifyTokenOptions,
 } from './src/utils/serverSecurity';
+import {
+  generateRobotsTxt,
+  generateSitemapXml,
+  injectSeoIntoHtml,
+  parsePublicRoute,
+} from './src/utils/seoConfig';
 
 dotenv.config();
 
@@ -32,6 +39,10 @@ export function createApiApp(options: ApiAppOptions = {}) {
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
   app.use(securityHeadersMiddleware);
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
+    next();
+  });
   app.use(express.json({ limit: '1500kb' }));
 
   app.use(
@@ -78,6 +89,10 @@ export function createApiApp(options: ApiAppOptions = {}) {
     void handleContact(req, res, contactLimiter);
   });
 
+  app.all('/api/*', (_req, res) => {
+    res.status(404).json({ ok: false, error: 'Route API introuvable.' });
+  });
+
   app.use(
     (
       err: unknown,
@@ -102,22 +117,81 @@ export function createApiApp(options: ApiAppOptions = {}) {
   return app;
 }
 
+function resolveRequestOrigin(req: express.Request): string {
+  const configured = process.env.VITE_SITE_ORIGIN || process.env.SITE_URL;
+  if (configured) return configured;
+  const host = req.get('host');
+  if (host) {
+    return `${req.protocol}://${host}`;
+  }
+  return undefined as unknown as string;
+}
+
 async function startServer() {
   const app = createApiApp();
 
+  app.get('/robots.txt', (req, res) => {
+    res.type('text/plain; charset=utf-8').send(generateRobotsTxt(resolveRequestOrigin(req)));
+  });
+
+  app.get('/sitemap.xml', (req, res) => {
+    res.type('application/xml; charset=utf-8').send(generateSitemapXml(resolveRequestOrigin(req)));
+  });
+
   if (process.env.NODE_ENV === 'production') {
     const distPath = path.resolve(__dirname, 'dist');
-    app.use(express.static(distPath));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distPath, 'index.html'));
+    app.use(
+      express.static(distPath, {
+        index: false,
+        maxAge: '30d',
+      })
+    );
+    app.get('*', (req, res, next) => {
+      if (req.path.startsWith('/api/') || /\.[a-z0-9]{1,8}$/i.test(req.path)) {
+        next();
+        return;
+      }
+      const indexFile = path.join(distPath, 'index.html');
+      const baseHtml = fs.readFileSync(indexFile, 'utf8');
+      const parsed = parsePublicRoute(req.path);
+      const html = injectSeoIntoHtml(baseHtml, req.path, resolveRequestOrigin(req));
+      if (parsed.isPrivateRoute) {
+        res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
+      }
+      res
+        .status(parsed.isNotFound ? 404 : 200)
+        .type('text/html; charset=utf-8')
+        .send(html);
     });
   } else {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
-      appType: 'spa',
+      appType: 'custom',
     });
     app.use(vite.middlewares);
+    app.get('*', async (req, res, next) => {
+      try {
+        if (req.path.startsWith('/api/') || /\.[a-z0-9]{1,8}$/i.test(req.path)) {
+          next();
+          return;
+        }
+        const template = fs.readFileSync(path.resolve(__dirname, 'index.html'), 'utf8');
+        const transformed = await vite.transformIndexHtml(req.originalUrl, template);
+        const parsed = parsePublicRoute(req.path);
+        const html = injectSeoIntoHtml(transformed, req.path, resolveRequestOrigin(req));
+        if (parsed.isPrivateRoute) {
+          res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
+        }
+        res
+          .status(parsed.isNotFound ? 404 : 200)
+          .type('text/html; charset=utf-8')
+          .send(html);
+      } catch (err) {
+        vite.ssrFixStacktrace(err as Error);
+        next(err);
+      }
+    });
   }
 
   app.listen(PORT, '0.0.0.0', () => {

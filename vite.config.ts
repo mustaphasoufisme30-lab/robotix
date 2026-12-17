@@ -3,6 +3,15 @@ import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
+import {
+  DEFAULT_PUBLIC_ORIGIN,
+  PUBLIC_SEO_ROUTES,
+  SUPPORTED_SEO_LANGS,
+  buildPathForRouteAndLang,
+  generateRobotsTxt,
+  generateSitemapXml,
+  injectSeoIntoHtml,
+} from './src/utils/seoConfig';
 
 export default defineConfig(() => {
   return {
@@ -10,11 +19,10 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
-      // Copies src/assets into dist/ so root-relative URLs like
-      // "/src/assets/images/..." (e.g. generate_image output) still resolve
-      // in production builds. Do not remove.
+      // Copies src/assets into dist/ and generates static SEO pre-rendered HTML routes,
+      // 404.html, sitemap.xml, and robots.txt for search crawlers.
       {
-        name: 'copy-unbundled-src-assets',
+        name: 'robotix-seo-and-assets-prerender',
         apply: 'build',
         closeBundle(error?: Error): void {
           if (error) {
@@ -26,9 +34,70 @@ export default defineConfig(() => {
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
+
+          const indexHtmlPath = path.join(distDir, 'index.html');
+          if (!fs.existsSync(indexHtmlPath)) {
+            return;
+          }
+
+          const origin =
+            process.env.VITE_SITE_ORIGIN || process.env.SITE_URL || DEFAULT_PUBLIC_ORIGIN;
+          const baseHtml = fs.readFileSync(indexHtmlPath, 'utf8');
+
+          // Emit sitemap.xml & robots.txt
+          fs.writeFileSync(path.join(distDir, 'sitemap.xml'), generateSitemapXml(origin), 'utf8');
+          fs.writeFileSync(path.join(distDir, 'robots.txt'), generateRobotsTxt(origin), 'utf8');
+
+          // Pre-render all localized public routes with exact <title>, canonical, hreflang, OG, and JSON-LD
+          for (const route of PUBLIC_SEO_ROUTES) {
+            for (const lang of SUPPORTED_SEO_LANGS) {
+              const routePath = buildPathForRouteAndLang(route.id, lang);
+              const renderedHtml = injectSeoIntoHtml(baseHtml, routePath, origin);
+              if (routePath === '/') {
+                fs.writeFileSync(indexHtmlPath, renderedHtml, 'utf8');
+              } else {
+                const subDir = path.join(distDir, routePath.replace(/^\/+/, ''));
+                fs.mkdirSync(subDir, {recursive: true});
+                fs.writeFileSync(path.join(subDir, 'index.html'), renderedHtml, 'utf8');
+              }
+            }
+          }
+
+          // Pre-render 404.html & noindex private entry shells
+          fs.writeFileSync(
+            path.join(distDir, '404.html'),
+            injectSeoIntoHtml(baseHtml, '/page-introuvable-404', origin),
+            'utf8',
+          );
+          for (const priv of ['espace-eleve', 'espace-parent', 'espace-prof']) {
+            const privDir = path.join(distDir, priv);
+            fs.mkdirSync(privDir, {recursive: true});
+            fs.writeFileSync(
+              path.join(privDir, 'index.html'),
+              injectSeoIntoHtml(baseHtml, `/${priv}`, origin),
+              'utf8',
+            );
+          }
         },
       },
     ],
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id: string) {
+            if (id.includes('node_modules/firebase/')) {
+              return 'vendor-firebase';
+            }
+            if (id.includes('node_modules/jspdf')) {
+              return 'vendor-pdf';
+            }
+            if (id.includes('node_modules/lucide-react')) {
+              return 'vendor-icons';
+            }
+          },
+        },
+      },
+    },
     optimizeDeps: {
       include: ['firebase/app', 'firebase/auth', 'firebase/firestore'],
     },

@@ -46,15 +46,17 @@ interface RobotiqueViewProps {
   student?: Student | null;
   school?: School | null;
   onBackHome?: () => void;
+  onSectionChange?: (section: RobotiqueSubView) => void;
 }
 
-const THYMIO_HERO_IMG = '/src/assets/images/thymio_robot_hero_1797187130470.jpg';
+const THYMIO_HERO_IMG = '/src/assets/images/thymio-robot-hero.webp';
 
 export function RobotiqueView({
   initialSection = 'home',
   student = null,
   school = null,
   onBackHome,
+  onSectionChange,
 }: RobotiqueViewProps) {
   const [subView, setSubView] = useState<RobotiqueSubView>(initialSection);
   const [selectedModuleId, setSelectedModuleId] = useState<string | null>(null);
@@ -249,6 +251,7 @@ export function RobotiqueView({
                 onClick={() => {
                   setSubView('home');
                   setSelectedModuleId(null);
+                  onSectionChange?.('home');
                   window.scrollTo({ top: 0 });
                 }}
                 className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold inline-flex items-center gap-2 transition-all min-h-[44px] whitespace-nowrap ${
@@ -269,6 +272,7 @@ export function RobotiqueView({
                 onClick={() => {
                   setSubView('cours');
                   setSelectedModuleId(null);
+                  onSectionChange?.('cours');
                   window.scrollTo({ top: 0 });
                 }}
                 className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold inline-flex items-center gap-2 transition-all min-h-[44px] whitespace-nowrap ${
@@ -288,6 +292,7 @@ export function RobotiqueView({
                 data-testid="robotique-tab-exercices"
                 onClick={() => {
                   setSubView('exercices');
+                  onSectionChange?.('exercices');
                   window.scrollTo({ top: 0 });
                 }}
                 className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold inline-flex items-center gap-2 transition-all min-h-[44px] whitespace-nowrap ${
@@ -307,6 +312,9 @@ export function RobotiqueView({
               <img
                 src={THYMIO_HERO_IMG}
                 alt="Robot éducatif Thymio II avec ses capteurs infrarouges et boutons tactiles"
+                width={480}
+                height={360}
+                decoding="async"
                 referrerPolicy="no-referrer"
                 onError={() => setThymioImgError(true)}
                 className="w-full max-w-[290px] aspect-[4/3] object-cover rounded-2xl border-2 border-white/30 shadow-lg bg-white"
@@ -368,6 +376,10 @@ export function RobotiqueView({
                     <img
                       src={THYMIO_HERO_IMG}
                       alt="Illustration du robot Thymio II"
+                      width={480}
+                      height={360}
+                      loading="lazy"
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       onError={() => setThymioImgError(true)}
                       className="w-full h-full object-cover"

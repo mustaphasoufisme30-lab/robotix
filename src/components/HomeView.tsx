@@ -175,8 +175,11 @@ export function HomeView({
             <div className="bg-white rounded-2xl p-2 shadow-md ring-1 ring-white/30 max-w-sm mx-auto lg:max-w-none w-full h-[175px] sm:h-[200px] lg:h-[215px] flex items-center justify-center overflow-hidden">
               {!heroErr ? (
                 <img
-                  src="/src/assets/images/hero_robotix_classroom_1796152914851.jpg"
-                  alt="ROBOTIX"
+                  src="/src/assets/images/hero-robotix-classroom.webp"
+                  alt="Salle informatique ROBOTIX pour apprendre Scratch et la robotique"
+                  width={400}
+                  height={215}
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   onError={() => setHeroErr(true)}
                   className="w-full h-full object-cover rounded-xl"

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   auth,
   clearParentSession,
@@ -17,6 +17,7 @@ import {
   type User,
 } from './firebase';
 import { useRobotixData } from './hooks/useRobotixData';
+import { useSeoMetadata } from './hooks/useSeoMetadata';
 import type { ActiveTab, Lesson, NiveauClasse } from './types';
 import {
   clearDemandeRobotixPending,
@@ -26,35 +27,93 @@ import {
   formatFirebaseAuthError,
   markDemandeRobotixPending,
 } from './utils/robotixLogic';
+import {
+  buildPathForRouteAndLang,
+  normalizePathname,
+  parsePublicRoute,
+  resolveGuestStateForRoute,
+  type PublicRouteId,
+} from './utils/seoConfig';
+import type { AppLang } from './utils/i18n';
 import { PortalHomeView } from './components/PortalHomeView';
-import { ConcoursView } from './components/ConcoursView';
 import { IdentificationView } from './components/IdentificationView';
-import { AiAssistantView } from './components/AiAssistantView';
 import { LanguageSwitcher } from './components/LanguageSwitcher';
 import { TopNav } from './components/TopNav';
 import { LmsSidebar } from './components/LmsSidebar';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { HomeView } from './components/HomeView';
-import { LessonsView } from './components/LessonsView';
-import { StudioScratchView } from './components/StudioScratchView';
-import { AteliersView } from './components/AteliersView';
-import { ProfileView } from './components/ProfileView';
-import { ProfDashboardView } from './components/ProfDashboardView';
 import { ProfAuthModal } from './components/ProfAuthModal';
 import { ParentAuthModal } from './components/ParentAuthModal';
-import { ParentDashboardView } from './components/ParentDashboardView';
 import { Bot, Home } from 'lucide-react';
-import { FormationScratchView } from './components/FormationScratchView';
 import {
   FormationScratchDropdown,
   type ScratchFormationSection,
 } from './components/FormationScratchDropdown';
-import { RobotiqueView } from './components/RobotiqueView';
+import type { RobotiqueSubView } from './components/RobotiqueView';
 import { useLanguage } from './context/LanguageContext';
 
+const ConcoursView = lazy(() =>
+  import('./components/ConcoursView').then((m) => ({ default: m.ConcoursView }))
+);
+const AiAssistantView = lazy(() =>
+  import('./components/AiAssistantView').then((m) => ({ default: m.AiAssistantView }))
+);
+const LessonsView = lazy(() =>
+  import('./components/LessonsView').then((m) => ({ default: m.LessonsView }))
+);
+const StudioScratchView = lazy(() =>
+  import('./components/StudioScratchView').then((m) => ({ default: m.StudioScratchView }))
+);
+const AteliersView = lazy(() =>
+  import('./components/AteliersView').then((m) => ({ default: m.AteliersView }))
+);
+const ProfileView = lazy(() =>
+  import('./components/ProfileView').then((m) => ({ default: m.ProfileView }))
+);
+const ProfDashboardView = lazy(() =>
+  import('./components/ProfDashboardView').then((m) => ({ default: m.ProfDashboardView }))
+);
+const ParentDashboardView = lazy(() =>
+  import('./components/ParentDashboardView').then((m) => ({ default: m.ParentDashboardView }))
+);
+const FormationScratchView = lazy(() =>
+  import('./components/FormationScratchView').then((m) => ({ default: m.FormationScratchView }))
+);
+const RobotiqueView = lazy(() =>
+  import('./components/RobotiqueView').then((m) => ({ default: m.RobotiqueView }))
+);
+const ContactView = lazy(() =>
+  import('./components/ContactView').then((m) => ({ default: m.ContactView }))
+);
+const NotFoundView = lazy(() =>
+  import('./components/NotFoundView').then((m) => ({ default: m.NotFoundView }))
+);
+
+function RouteLoadingFallback() {
+  return (
+    <div className="min-h-[45vh] flex flex-col items-center justify-center p-8 text-center">
+      <div className="w-8 h-8 rounded-full border-3 border-blue-200 border-t-[#1665E8] animate-spin mb-3" />
+      <p className="text-sm font-bold text-slate-500">Chargement…</p>
+    </div>
+  );
+}
+
 export default function App() {
-  const { t } = useLanguage();
+  const { lang, setLang, t } = useLanguage();
   const data = useRobotixData();
+
+  const initialParsedRoute = useMemo(() => {
+    if (typeof window === 'undefined') return parsePublicRoute('/');
+    return parsePublicRoute(window.location.pathname);
+  }, []);
+
+  const initialGuestState = useMemo(
+    () => resolveGuestStateForRoute(initialParsedRoute.routeId ?? 'home'),
+    [initialParsedRoute.routeId]
+  );
+
+  const initialPrivatePath =
+    typeof window !== 'undefined' ? normalizePathname(window.location.pathname) : '/';
 
   const [studentId, setStudentId] = useState<string | null>(() => getSavedStudentId());
   const [parentId, setParentId] = useState<string | null>(() => getSavedParentId());
@@ -66,18 +125,37 @@ export default function App() {
   const [profUser, setProfUser] = useState<User | null>(null);
   const [profRole, setProfRole] = useState<'admin' | 'prof' | null>(null);
   const [isProfMode, setIsProfMode] = useState<boolean>(false);
-  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [showAuthModal, setShowAuthModal] = useState<boolean>(
+    () => initialPrivatePath === '/espace-prof' || initialPrivatePath === '/admin'
+  );
   const [profAuthError, setProfAuthError] = useState<string | null>(null);
-  const [showParentModal, setShowParentModal] = useState(false);
+  const [showParentModal, setShowParentModal] = useState<boolean>(
+    () => initialPrivatePath === '/espace-parent'
+  );
+
+  const [activePublicRoute, setActivePublicRoute] = useState<PublicRouteId>(
+    () => initialParsedRoute.routeId ?? 'home'
+  );
+  const [isNotFoundRoute, setIsNotFoundRoute] = useState<boolean>(
+    () => initialParsedRoute.isNotFound
+  );
   const [guestEntryMode, setGuestEntryMode] = useState<
-    'portal' | 'student_auth' | 'formation_scratch' | 'robotique'
-  >('portal');
-  const [isConcoursRoute, setIsConcoursRoute] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    return window.location.pathname.replace(/\/+$/, '') === '/concours';
+    'portal' | 'student_auth' | 'formation_scratch' | 'robotique' | 'contact'
+  >(() => {
+    if (initialPrivatePath === '/espace-eleve' || initialPrivatePath === '/connexion') {
+      return 'student_auth';
+    }
+    if (initialGuestState.mode === 'concours') return 'portal';
+    return initialGuestState.mode;
   });
+  const [isConcoursRoute, setIsConcoursRoute] = useState<boolean>(
+    () => initialParsedRoute.routeId === 'concours'
+  );
   const [scratchFormationSection, setScratchFormationSection] =
-    useState<ScratchFormationSection>('cours');
+    useState<ScratchFormationSection>(() => initialGuestState.scratchSection ?? 'cours');
+  const [robotiqueSection, setRobotiqueSection] = useState<RobotiqueSubView>(
+    () => initialGuestState.robotiqueSection ?? 'home'
+  );
   const [activeTab, setActiveTab] = useState<ActiveTab>('accueil');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [homeLessonId, setHomeLessonId] = useState<string | null>(null);
@@ -85,30 +163,82 @@ export default function App() {
   const generatedCodeGuardRef = useRef<Set<string>>(new Set());
   const showAuthModalRef = useRef(false);
   showAuthModalRef.current = showAuthModal;
+  const langRef = useRef<AppLang>(lang);
+  langRef.current = lang;
+
+  const navigatePublicRoute = (routeId: PublicRouteId, overrideLang?: AppLang) => {
+    const targetLang = overrideLang ?? langRef.current;
+    const nextPath = buildPathForRouteAndLang(routeId, targetLang);
+    if (typeof window !== 'undefined' && window.location.pathname !== nextPath) {
+      window.history.pushState(null, '', nextPath);
+    }
+    setIsNotFoundRoute(false);
+    setActivePublicRoute(routeId);
+    const resolved = resolveGuestStateForRoute(routeId);
+    if (resolved.mode === 'concours') {
+      setIsConcoursRoute(true);
+    } else {
+      setIsConcoursRoute(false);
+      setGuestEntryMode(resolved.mode);
+      if (resolved.scratchSection) setScratchFormationSection(resolved.scratchSection);
+      if (resolved.robotiqueSection) setRobotiqueSection(resolved.robotiqueSection);
+    }
+    if (typeof window !== 'undefined') {
+      window.scrollTo(0, 0);
+    }
+  };
 
   useEffect(() => {
     const handlePopState = () => {
-      setIsConcoursRoute(window.location.pathname.replace(/\/+$/, '') === '/concours');
+      const parsed = parsePublicRoute(window.location.pathname);
+      if (parsed.matched && parsed.routeId) {
+        setIsNotFoundRoute(false);
+        setActivePublicRoute(parsed.routeId);
+        if (parsed.lang !== langRef.current) {
+          setLang(parsed.lang);
+        }
+        const resolved = resolveGuestStateForRoute(parsed.routeId);
+        if (resolved.mode === 'concours') {
+          setIsConcoursRoute(true);
+        } else {
+          setIsConcoursRoute(false);
+          setGuestEntryMode(resolved.mode);
+          if (resolved.scratchSection) setScratchFormationSection(resolved.scratchSection);
+          if (resolved.robotiqueSection) setRobotiqueSection(resolved.robotiqueSection);
+        }
+        return;
+      }
+
+      if (parsed.isPrivateRoute) {
+        setIsNotFoundRoute(false);
+        setIsConcoursRoute(false);
+        const norm = normalizePathname(window.location.pathname);
+        if (norm === '/espace-parent') {
+          setGuestEntryMode('portal');
+          setShowParentModal(true);
+        } else if (norm === '/espace-prof' || norm === '/admin') {
+          setGuestEntryMode('portal');
+          setShowAuthModal(true);
+        } else {
+          setGuestEntryMode('student_auth');
+        }
+        return;
+      }
+
+      setIsConcoursRoute(false);
+      setIsNotFoundRoute(true);
     };
+
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
+  }, [setLang]);
 
   const openConcoursPage = () => {
-    if (typeof window !== 'undefined' && window.location.pathname !== '/concours') {
-      window.history.pushState(null, '', '/concours');
-    }
-    setIsConcoursRoute(true);
-    window.scrollTo(0, 0);
+    navigatePublicRoute('concours');
   };
 
   const closeConcoursPage = () => {
-    if (typeof window !== 'undefined' && window.location.pathname.replace(/\/+$/, '') === '/concours') {
-      window.history.pushState(null, '', '/');
-    }
-    setIsConcoursRoute(false);
-    setGuestEntryMode('portal');
-    window.scrollTo(0, 0);
+    navigatePublicRoute('home');
   };
 
   useEffect(() => {
@@ -290,8 +420,8 @@ export default function App() {
     } finally {
       setScratchPreviewClasse(null);
       setIsProfMode(false);
-      setGuestEntryMode('portal');
       setActiveTab('accueil');
+      navigatePublicRoute('home');
     }
   };
 
@@ -309,17 +439,48 @@ export default function App() {
     setHomeLessonId(null);
     setScratchPreviewClasse(null);
     setIsProfMode(false);
-    setGuestEntryMode('portal');
     setActiveTab('accueil');
+    navigatePublicRoute('home');
   };
 
   const handleParentLogout = () => {
     clearParentSession();
     setParentId(null);
     setShowParentModal(false);
+    navigatePublicRoute('home');
   };
 
   const isAuthenticated = Boolean(activeStudent) || isProfMode;
+  const isPrivateViewActive =
+    isAuthenticated ||
+    Boolean(activeParent) ||
+    guestEntryMode === 'student_auth' ||
+    showAuthModal ||
+    showParentModal;
+
+  // Synchronise la langue dans l'URL uniquement lors d'un changement explicite sur les routes publiques
+  const isFirstLangSyncRef = useRef(true);
+  useEffect(() => {
+    if (isFirstLangSyncRef.current) {
+      isFirstLangSyncRef.current = false;
+      return;
+    }
+    if (typeof window === 'undefined' || isPrivateViewActive || isNotFoundRoute) {
+      return;
+    }
+    const nextPath = buildPathForRouteAndLang(activePublicRoute, lang);
+    if (window.location.pathname !== nextPath) {
+      window.history.replaceState(null, '', nextPath);
+    }
+  }, [lang, activePublicRoute, isPrivateViewActive, isNotFoundRoute]);
+
+  useSeoMetadata({
+    routeId: isConcoursRoute ? 'concours' : activePublicRoute,
+    lang,
+    isPrivate: isPrivateViewActive && !isConcoursRoute,
+    isNotFound: isNotFoundRoute && !isPrivateViewActive && !isConcoursRoute,
+  });
+
   const deduplicatedRequests = useMemo(
     () => deduplicatePendingRequests(data.requests),
     [data.requests]
@@ -344,8 +505,9 @@ export default function App() {
         ).length
       : 0;
 
-  // Écran de chargement initial bref pendant la connexion Firestore
-  if (data.loading && !isProfMode) {
+  // Écran de chargement uniquement pour les sessions élève/parent sauvegardées (afin de ne jamais bloquer le LCP/SEO public)
+  const hasStoredSession = Boolean(studentId || parentId || pendingRequestId);
+  if (data.loading && !isProfMode && hasStoredSession) {
     return (
       <div className="min-h-screen bg-[#F7F9FC] flex flex-col items-center justify-center p-6 text-center">
         <div className="text-5xl mb-4">🤖</div>
@@ -358,27 +520,39 @@ export default function App() {
   // 0. ESPACE PARENT (Strictement limité à son unique enfant lié)
   if (activeParent && !isProfMode) {
     return (
-      <ParentDashboardView
-        parent={activeParent}
-        school={primarySchool}
-        students={data.students}
-        lessons={data.lessons}
-        results={data.results}
-        scratchProjects={data.scratchProjects}
-        ateliers={data.ateliers}
-        onLogout={handleParentLogout}
-      />
+      <Suspense fallback={<RouteLoadingFallback />}>
+        <ParentDashboardView
+          parent={activeParent}
+          school={primarySchool}
+          students={data.students}
+          lessons={data.lessons}
+          results={data.results}
+          scratchProjects={data.scratchProjects}
+          ateliers={data.ateliers}
+          onLogout={handleParentLogout}
+        />
+      </Suspense>
     );
   }
 
   if (isConcoursRoute) {
     return (
-      <ConcoursView
-        school={primarySchool}
-        students={data.students}
-        results={data.results}
-        onBackHome={closeConcoursPage}
-      />
+      <Suspense fallback={<RouteLoadingFallback />}>
+        <ConcoursView
+          school={primarySchool}
+          students={data.students}
+          results={data.results}
+          onBackHome={closeConcoursPage}
+        />
+      </Suspense>
+    );
+  }
+
+  if (isNotFoundRoute && !isAuthenticated) {
+    return (
+      <Suspense fallback={<RouteLoadingFallback />}>
+        <NotFoundView onNavigateRoute={(routeId) => navigatePublicRoute(routeId)} />
+      </Suspense>
     );
   }
 
@@ -400,11 +574,20 @@ export default function App() {
             }}
             onOpenConcours={openConcoursPage}
             onOpenFormationScratch={(section) => {
-              setScratchFormationSection(section);
-              setGuestEntryMode('formation_scratch');
+              navigatePublicRoute(section === 'exercices' ? 'exercices_scratch' : 'cours_scratch');
             }}
-            onOpenRobotique={() => setGuestEntryMode('robotique')}
+            onOpenRobotique={() => navigatePublicRoute('robotique_thymio')}
+            onOpenPublicRoute={(routeId) => navigatePublicRoute(routeId)}
           />
+        )}
+
+        {guestEntryMode === 'contact' && (
+          <Suspense fallback={<RouteLoadingFallback />}>
+            <ContactView
+              school={primarySchool}
+              onBackHome={() => navigatePublicRoute('home')}
+            />
+          </Suspense>
         )}
 
         {guestEntryMode === 'student_auth' && (
@@ -416,7 +599,7 @@ export default function App() {
             firestoreWarning={data.firestoreWarning}
             mutationError={data.mutationError}
             onDismissMutationError={data.clearMutationError}
-            onBackToPortal={() => setGuestEntryMode('portal')}
+            onBackToPortal={() => navigatePublicRoute('home')}
             onSubmitRequest={async (payload) => {
               setWasRefused(false);
               const result = await data.createStudentRequest(payload);
@@ -455,7 +638,7 @@ export default function App() {
               <div className="max-w-[1220px] mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
                 <button
                   type="button"
-                  onClick={() => setGuestEntryMode('portal')}
+                  onClick={() => navigatePublicRoute('home')}
                   className="flex items-center gap-2 text-start shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1665E8] rounded-xl px-1 py-0.5"
                 >
                   <span className="font-display leading-[1.08] flex flex-col">
@@ -472,7 +655,7 @@ export default function App() {
                   <div className="hidden md:flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => setGuestEntryMode('portal')}
+                      onClick={() => navigatePublicRoute('home')}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold text-[#0D2D6B] hover:text-[#1665E8] hover:bg-blue-50/70 transition-colors whitespace-nowrap shrink-0"
                     >
                       <Home className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -483,12 +666,14 @@ export default function App() {
                       align="end"
                       isActive
                       activeSection={scratchFormationSection}
-                      onSelectSection={(sec) => setScratchFormationSection(sec)}
+                      onSelectSection={(sec) =>
+                        navigatePublicRoute(sec === 'exercices' ? 'exercices_scratch' : 'cours_scratch')
+                      }
                     />
                     <button
                       type="button"
                       data-testid="nav-robotique-btn"
-                      onClick={() => setGuestEntryMode('robotique')}
+                      onClick={() => navigatePublicRoute('robotique_thymio')}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold text-[#0D2D6B] hover:text-[#1665E8] hover:bg-blue-50/70 transition-colors whitespace-nowrap shrink-0"
                     >
                       <Bot className="w-4 h-4 text-[#0EA5E9] shrink-0" aria-hidden="true" />
@@ -510,7 +695,7 @@ export default function App() {
               >
                 <button
                   type="button"
-                  onClick={() => setGuestEntryMode('portal')}
+                  onClick={() => navigatePublicRoute('home')}
                   className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-extrabold text-[#0D2D6B] hover:text-[#1665E8] bg-white border border-slate-200 whitespace-nowrap"
                 >
                   <span>{t.navAccueil}</span>
@@ -520,12 +705,14 @@ export default function App() {
                   align="center"
                   isActive
                   activeSection={scratchFormationSection}
-                  onSelectSection={(sec) => setScratchFormationSection(sec)}
+                  onSelectSection={(sec) =>
+                    navigatePublicRoute(sec === 'exercices' ? 'exercices_scratch' : 'cours_scratch')
+                  }
                 />
                 <button
                   type="button"
                   data-testid="nav-robotique-btn-mobile"
-                  onClick={() => setGuestEntryMode('robotique')}
+                  onClick={() => navigatePublicRoute('robotique_thymio')}
                   className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-extrabold text-[#0D2D6B] bg-white border border-slate-200 whitespace-nowrap"
                 >
                   <Bot className="w-3.5 h-3.5 text-[#0EA5E9] shrink-0" aria-hidden="true" />
@@ -535,11 +722,16 @@ export default function App() {
             </header>
 
             <main className="flex-1 max-w-[1220px] w-full mx-auto px-3 sm:px-6 py-6">
-              <FormationScratchView
-                initialSection={scratchFormationSection}
-                school={primarySchool}
-                onBackHome={() => setGuestEntryMode('portal')}
-              />
+              <Suspense fallback={<RouteLoadingFallback />}>
+                <FormationScratchView
+                  initialSection={scratchFormationSection}
+                  school={primarySchool}
+                  onBackHome={() => navigatePublicRoute('home')}
+                  onSectionChange={(sec) =>
+                    navigatePublicRoute(sec === 'exercices' ? 'exercices_scratch' : 'cours_scratch')
+                  }
+                />
+              </Suspense>
             </main>
           </div>
         )}
@@ -550,7 +742,7 @@ export default function App() {
               <div className="max-w-[1220px] mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
                 <button
                   type="button"
-                  onClick={() => setGuestEntryMode('portal')}
+                  onClick={() => navigatePublicRoute('home')}
                   className="flex items-center gap-2 text-start shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1665E8] rounded-xl px-1 py-0.5"
                 >
                   <span className="font-display leading-[1.08] flex flex-col">
@@ -567,7 +759,7 @@ export default function App() {
                   <div className="hidden md:flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => setGuestEntryMode('portal')}
+                      onClick={() => navigatePublicRoute('home')}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold text-[#0D2D6B] hover:text-[#1665E8] hover:bg-blue-50/70 transition-colors whitespace-nowrap shrink-0"
                     >
                       <Home className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -577,15 +769,14 @@ export default function App() {
                       variant="portal"
                       align="end"
                       activeSection={scratchFormationSection}
-                      onSelectSection={(sec) => {
-                        setScratchFormationSection(sec);
-                        setGuestEntryMode('formation_scratch');
-                      }}
+                      onSelectSection={(sec) =>
+                        navigatePublicRoute(sec === 'exercices' ? 'exercices_scratch' : 'cours_scratch')
+                      }
                     />
                     <button
                       type="button"
                       data-testid="nav-robotique-btn"
-                      onClick={() => setGuestEntryMode('robotique')}
+                      onClick={() => navigatePublicRoute('robotique_thymio')}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold text-[#0284C7] bg-sky-50 transition-colors whitespace-nowrap shrink-0"
                     >
                       <Bot className="w-4 h-4 text-[#0EA5E9] shrink-0" aria-hidden="true" />
@@ -607,7 +798,7 @@ export default function App() {
               >
                 <button
                   type="button"
-                  onClick={() => setGuestEntryMode('portal')}
+                  onClick={() => navigatePublicRoute('home')}
                   className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-extrabold text-[#0D2D6B] hover:text-[#1665E8] bg-white border border-slate-200 whitespace-nowrap"
                 >
                   <span>{t.navAccueil}</span>
@@ -616,15 +807,14 @@ export default function App() {
                   variant="portal"
                   align="center"
                   activeSection={scratchFormationSection}
-                  onSelectSection={(sec) => {
-                    setScratchFormationSection(sec);
-                    setGuestEntryMode('formation_scratch');
-                  }}
+                  onSelectSection={(sec) =>
+                    navigatePublicRoute(sec === 'exercices' ? 'exercices_scratch' : 'cours_scratch')
+                  }
                 />
                 <button
                   type="button"
                   data-testid="nav-robotique-btn-mobile"
-                  onClick={() => setGuestEntryMode('robotique')}
+                  onClick={() => navigatePublicRoute('robotique_thymio')}
                   className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-extrabold text-[#0284C7] bg-sky-50 border border-sky-200 whitespace-nowrap"
                 >
                   <Bot className="w-3.5 h-3.5 text-[#0EA5E9] shrink-0" aria-hidden="true" />
@@ -634,10 +824,16 @@ export default function App() {
             </header>
 
             <main className="flex-1 max-w-[1220px] w-full mx-auto px-3 sm:px-6 py-6">
-              <RobotiqueView
-                school={primarySchool}
-                onBackHome={() => setGuestEntryMode('portal')}
-              />
+              <Suspense fallback={<RouteLoadingFallback />}>
+                <RobotiqueView
+                  initialSection={robotiqueSection}
+                  school={primarySchool}
+                  onBackHome={() => navigatePublicRoute('home')}
+                  onSectionChange={(sec) =>
+                    navigatePublicRoute(sec === 'cours' ? 'cours_thymio' : 'robotique_thymio')
+                  }
+                />
+              </Suspense>
             </main>
           </div>
         )}
@@ -760,159 +956,161 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'lecons' && (
-          <LessonsView
-            lessons={data.lessons}
-            exercises={data.exercises}
-            results={data.results}
-            student={activeStudent}
-            school={primarySchool}
-            isProfMode={isProfMode}
-            initialLessonId={homeLessonId}
-            onBackToHome={() => {
-              setHomeLessonId(null);
-              setActiveTab('accueil');
-            }}
-            onClearInitialLesson={() => setHomeLessonId(null)}
-            onCreateLesson={data.createLesson}
-            onUpdateLesson={data.updateLesson}
-            onDeleteLesson={data.deleteLesson}
-            onSaveExercise={data.saveExerciseDoc}
-            onDeleteExercise={data.deleteExerciseDoc}
-            onRecordResult={data.recordQuizResult}
-          />
-        )}
+        <Suspense fallback={<RouteLoadingFallback />}>
+          {activeTab === 'lecons' && (
+            <LessonsView
+              lessons={data.lessons}
+              exercises={data.exercises}
+              results={data.results}
+              student={activeStudent}
+              school={primarySchool}
+              isProfMode={isProfMode}
+              initialLessonId={homeLessonId}
+              onBackToHome={() => {
+                setHomeLessonId(null);
+                setActiveTab('accueil');
+              }}
+              onClearInitialLesson={() => setHomeLessonId(null)}
+              onCreateLesson={data.createLesson}
+              onUpdateLesson={data.updateLesson}
+              onDeleteLesson={data.deleteLesson}
+              onSaveExercise={data.saveExerciseDoc}
+              onDeleteExercise={data.deleteExerciseDoc}
+              onRecordResult={data.recordQuizResult}
+            />
+          )}
 
-        {activeTab === 'scratch' && (
-          <StudioScratchView
-            scratchExercises={data.scratchExercises}
-            scratchProjects={data.scratchProjects}
-            student={activeStudent}
-            school={primarySchool}
-            isProfMode={isProfMode}
-            previewClasse={scratchPreviewClasse}
-            onExitStudentPreview={() => {
-              setScratchPreviewClasse(null);
-              setActiveTab('prof');
-            }}
-            onSaveProject={data.saveScratchProject}
-            onCreateScratchExercise={data.createScratchExercise}
-            onDeleteScratchExercise={data.deleteScratchExercise}
-          />
-        )}
+          {activeTab === 'scratch' && (
+            <StudioScratchView
+              scratchExercises={data.scratchExercises}
+              scratchProjects={data.scratchProjects}
+              student={activeStudent}
+              school={primarySchool}
+              isProfMode={isProfMode}
+              previewClasse={scratchPreviewClasse}
+              onExitStudentPreview={() => {
+                setScratchPreviewClasse(null);
+                setActiveTab('prof');
+              }}
+              onSaveProject={data.saveScratchProject}
+              onCreateScratchExercise={data.createScratchExercise}
+              onDeleteScratchExercise={data.deleteScratchExercise}
+            />
+          )}
 
-        {activeTab === 'formation_scratch' && (
-          <FormationScratchView
-            initialSection={scratchFormationSection}
-            student={activeStudent}
-            school={primarySchool}
-            onBackHome={() => setActiveTab('accueil')}
-          />
-        )}
+          {activeTab === 'formation_scratch' && (
+            <FormationScratchView
+              initialSection={scratchFormationSection}
+              student={activeStudent}
+              school={primarySchool}
+              onBackHome={() => setActiveTab('accueil')}
+            />
+          )}
 
-        {activeTab === 'robotique' && (
-          <RobotiqueView
-            student={activeStudent}
-            school={primarySchool}
-            onBackHome={() => setActiveTab('accueil')}
-          />
-        )}
+          {activeTab === 'robotique' && (
+            <RobotiqueView
+              student={activeStudent}
+              school={primarySchool}
+              onBackHome={() => setActiveTab('accueil')}
+            />
+          )}
 
-        {activeTab === 'ateliers' && (
-          <AteliersView
-            ateliers={data.ateliers}
-            student={activeStudent}
-            isProfMode={isProfMode}
-            onCreateAtelier={data.createAtelier}
-            onToggleLike={data.toggleAtelierLike}
-            onToggleProjetSemaine={(atelier) =>
-              data.toggleProjetSemaine(atelier, data.students)
-            }
-            onDeleteAtelier={data.deleteAtelier}
-          />
-        )}
+          {activeTab === 'ateliers' && (
+            <AteliersView
+              ateliers={data.ateliers}
+              student={activeStudent}
+              isProfMode={isProfMode}
+              onCreateAtelier={data.createAtelier}
+              onToggleLike={data.toggleAtelierLike}
+              onToggleProjetSemaine={(atelier) =>
+                data.toggleProjetSemaine(atelier, data.students)
+              }
+              onDeleteAtelier={data.deleteAtelier}
+            />
+          )}
 
-        {activeTab === 'assistant' && (
-          <AiAssistantView
-            student={activeStudent}
-            isProfMode={isProfMode}
-            aiQuotaConfig={data.aiQuotaConfig}
-            studentAiQuotas={data.studentAiQuotas}
-            onRecordAiUsage={data.recordStudentAiUsage}
-            lessons={
-              activeStudent && !isProfMode
-                ? filterLessonsForStudent(
-                    data.lessons,
-                    activeStudent,
-                    primarySchool?.codeEcole
-                  ).filter((l) => l.statut === 'publie')
-                : data.lessons
-            }
-          />
-        )}
+          {activeTab === 'assistant' && (
+            <AiAssistantView
+              student={activeStudent}
+              isProfMode={isProfMode}
+              aiQuotaConfig={data.aiQuotaConfig}
+              studentAiQuotas={data.studentAiQuotas}
+              onRecordAiUsage={data.recordStudentAiUsage}
+              lessons={
+                activeStudent && !isProfMode
+                  ? filterLessonsForStudent(
+                      data.lessons,
+                      activeStudent,
+                      primarySchool?.codeEcole
+                    ).filter((l) => l.statut === 'publie')
+                  : data.lessons
+              }
+            />
+          )}
 
-        {activeTab === 'profil' && (
-          <ProfileView
-            student={activeStudent}
-            results={data.results}
-            lessons={data.lessons}
-            ateliers={data.ateliers}
-            scratchProjects={data.scratchProjects}
-            scratchCount={studentScratchCount}
-            onOpenScratch={() => setActiveTab('scratch')}
-            onSwitchStudent={handleStudentLogout}
-          />
-        )}
+          {activeTab === 'profil' && (
+            <ProfileView
+              student={activeStudent}
+              results={data.results}
+              lessons={data.lessons}
+              ateliers={data.ateliers}
+              scratchProjects={data.scratchProjects}
+              scratchCount={studentScratchCount}
+              onOpenScratch={() => setActiveTab('scratch')}
+              onSwitchStudent={handleStudentLogout}
+            />
+          )}
 
-        {activeTab === 'prof' && isProfMode && (
-          <ProfDashboardView
-            profEmail={profUser?.email ?? null}
-            isAdmin={profRole === 'admin'}
-            schools={data.schools}
-            requests={data.requests}
-            students={data.students}
-            parents={data.parents}
-            lessons={data.lessons}
-            results={data.results}
-            ateliers={data.ateliers}
-            scratchExercises={data.scratchExercises}
-            scratchProjects={data.scratchProjects}
-            aiQuotaConfig={data.aiQuotaConfig}
-            studentAiQuotas={data.studentAiQuotas}
-            onSaveGlobalAiDailyLimit={data.saveGlobalAiDailyLimit}
-            onSaveStudentAiCustomLimit={data.saveStudentAiCustomLimit}
-            onSaveSchool={data.saveSchool}
-            onAcceptRequest={(req, duplicateIds) =>
-              data.acceptStudentRequest(req, existingStudentCodes, duplicateIds)
-            }
-            onRefuseRequest={(reqId, duplicateIds) =>
-              data.refuseStudentRequest(reqId, duplicateIds)
-            }
-            onDeleteStudent={data.deleteStudent}
-            onAddResult={data.addManualResult}
-            onUpdateResultScore={data.updateResultScore}
-            onDeleteResult={data.deleteResult}
-            onRegenerateStudentCode={(st) =>
-              data.regenerateStudentCode(st, existingStudentCodes)
-            }
-            onPublishAtelier={(atelier) =>
-              data.publishAtelier(atelier, data.students)
-            }
-            onDeleteAtelier={data.deleteAtelier}
-            onToggleProjetSemaine={(atelier) =>
-              data.toggleProjetSemaine(atelier, data.students)
-            }
-            onCreateScratchExercise={data.createScratchExercise}
-            onDeleteScratchExercise={data.deleteScratchExercise}
-            onReviewScratchProject={data.reviewScratchProject}
-            onDeleteScratchProject={data.deleteScratchProject}
-            onPreviewScratchAsStudent={(classe) => {
-              setScratchPreviewClasse(classe);
-              setActiveTab('scratch');
-            }}
-            onExitProfMode={handleProfLogout}
-          />
-        )}
+          {activeTab === 'prof' && isProfMode && (
+            <ProfDashboardView
+              profEmail={profUser?.email ?? null}
+              isAdmin={profRole === 'admin'}
+              schools={data.schools}
+              requests={data.requests}
+              students={data.students}
+              parents={data.parents}
+              lessons={data.lessons}
+              results={data.results}
+              ateliers={data.ateliers}
+              scratchExercises={data.scratchExercises}
+              scratchProjects={data.scratchProjects}
+              aiQuotaConfig={data.aiQuotaConfig}
+              studentAiQuotas={data.studentAiQuotas}
+              onSaveGlobalAiDailyLimit={data.saveGlobalAiDailyLimit}
+              onSaveStudentAiCustomLimit={data.saveStudentAiCustomLimit}
+              onSaveSchool={data.saveSchool}
+              onAcceptRequest={(req, duplicateIds) =>
+                data.acceptStudentRequest(req, existingStudentCodes, duplicateIds)
+              }
+              onRefuseRequest={(reqId, duplicateIds) =>
+                data.refuseStudentRequest(reqId, duplicateIds)
+              }
+              onDeleteStudent={data.deleteStudent}
+              onAddResult={data.addManualResult}
+              onUpdateResultScore={data.updateResultScore}
+              onDeleteResult={data.deleteResult}
+              onRegenerateStudentCode={(st) =>
+                data.regenerateStudentCode(st, existingStudentCodes)
+              }
+              onPublishAtelier={(atelier) =>
+                data.publishAtelier(atelier, data.students)
+              }
+              onDeleteAtelier={data.deleteAtelier}
+              onToggleProjetSemaine={(atelier) =>
+                data.toggleProjetSemaine(atelier, data.students)
+              }
+              onCreateScratchExercise={data.createScratchExercise}
+              onDeleteScratchExercise={data.deleteScratchExercise}
+              onReviewScratchProject={data.reviewScratchProject}
+              onDeleteScratchProject={data.deleteScratchProject}
+              onPreviewScratchAsStudent={(classe) => {
+                setScratchPreviewClasse(classe);
+                setActiveTab('scratch');
+              }}
+              onExitProfMode={handleProfLogout}
+            />
+          )}
+        </Suspense>
       </main>
 
       <footer className="border-t border-slate-200 bg-white mt-auto mb-14 lg:mb-0">

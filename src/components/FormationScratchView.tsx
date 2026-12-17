@@ -42,6 +42,7 @@ interface FormationScratchViewProps {
   student?: Student | null;
   school?: School | null;
   onBackHome?: () => void;
+  onSectionChange?: (section: ScratchFormationSection) => void;
 }
 
 export function FormationScratchView({
@@ -49,6 +50,7 @@ export function FormationScratchView({
   student = null,
   school = null,
   onBackHome,
+  onSectionChange,
 }: FormationScratchViewProps) {
   const [section, setSection] = useState<ScratchFormationSection>(initialSection);
   const [selectedModuleId, setSelectedModuleId] = useState<string | null>(null);
@@ -238,6 +240,7 @@ export function FormationScratchView({
                 onClick={() => {
                   setSection('cours');
                   setSelectedModuleId(null);
+                  onSectionChange?.('cours');
                 }}
                 className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold inline-flex items-center gap-2 transition-all min-h-[44px] ${
                   section === 'cours'
@@ -254,7 +257,10 @@ export function FormationScratchView({
                 role="tab"
                 aria-selected={section === 'exercices'}
                 data-testid="formation-tab-exercices"
-                onClick={() => setSection('exercices')}
+                onClick={() => {
+                  setSection('exercices');
+                  onSectionChange?.('exercices');
+                }}
                 className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold inline-flex items-center gap-2 transition-all min-h-[44px] ${
                   section === 'exercices'
                     ? 'bg-[#FF8C1A] text-white shadow-sm'
@@ -270,8 +276,11 @@ export function FormationScratchView({
           <div className="lg:col-span-4 hidden sm:flex justify-center">
             {!heroImgError ? (
               <img
-                src="/src/assets/images/lms_lesson_scratch_1796907862554.jpg"
-                alt="Blocs visuels Scratch"
+                src="/src/assets/images/lms-lesson-scratch.webp"
+                alt="Illustration de programmation Scratch avec blocs visuels colorés pour débutants"
+                width={260}
+                height={260}
+                decoding="async"
                 referrerPolicy="no-referrer"
                 onError={() => setHeroImgError(true)}
                 className="w-full max-w-[260px] aspect-square object-cover rounded-2xl border-2 border-white/25 shadow-lg"

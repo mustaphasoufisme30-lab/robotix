@@ -20,6 +20,9 @@ import {
   type ScratchFormationSection,
 } from './FormationScratchDropdown';
 
+import type { PublicRouteId } from '../utils/seoConfig';
+import { buildPathForRouteAndLang } from '../utils/seoConfig';
+
 interface PortalHomeViewProps {
   school: School | null;
   firestoreWarning: string | null;
@@ -31,6 +34,7 @@ interface PortalHomeViewProps {
   onOpenConcours: () => void;
   onOpenFormationScratch?: (section: ScratchFormationSection) => void;
   onOpenRobotique?: () => void;
+  onOpenPublicRoute?: (routeId: PublicRouteId) => void;
 }
 
 export function PortalHomeView({
@@ -44,8 +48,9 @@ export function PortalHomeView({
   onOpenConcours,
   onOpenFormationScratch,
   onOpenRobotique,
+  onOpenPublicRoute,
 }: PortalHomeViewProps) {
-  const { t } = useLanguage();
+  const { lang, t } = useLanguage();
   const [imgErrors, setImgErrors] = useState<Record<string, boolean>>({});
 
   const markImgError = (key: string) => {
@@ -125,8 +130,8 @@ export function PortalHomeView({
       buttonLabel: t.portalCardConcoursBtn,
       onClick: onOpenConcours,
       icon: Trophy,
-      imageSrc: '/src/assets/images/concours_trophy_boy_1797528755396.jpg',
-      imageAlt: t.portalCardConcoursTitle,
+      imageSrc: '/src/assets/images/concours-trophy-boy.webp',
+      imageAlt: `${t.portalCardConcoursTitle} — robotique éducative et Scratch`,
       circleGradient: 'bg-gradient-to-br from-[#FBBF24] to-[#D97706] shadow-[0_6px_16px_rgba(245,158,11,0.3)]',
       buttonGradient:
         'bg-gradient-to-r from-[#FF9800] to-[#F57C00] hover:from-[#F59E0B] hover:to-[#EA580C] shadow-[0_8px_18px_rgba(245,124,0,0.28)]',
@@ -320,7 +325,11 @@ export function PortalHomeView({
                 <>
                   <img
                     src="/src/assets/images/hero-children.webp"
-                    alt={t.portalBrandName}
+                    alt="Élèves apprenant Scratch et la robotique éducative sur ROBOTIX"
+                    width={960}
+                    height={540}
+                    fetchPriority="high"
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     onError={() => markImgError('hero')}
                     className="w-full h-full object-cover object-center"
@@ -408,6 +417,10 @@ export function PortalHomeView({
                         <img
                           src={card.imageSrc}
                           alt={card.imageAlt}
+                          width={320}
+                          height={320}
+                          loading="lazy"
+                          decoding="async"
                           referrerPolicy="no-referrer"
                           onError={() => markImgError(card.id)}
                           className="relative z-10 w-full h-[138px] sm:h-full object-cover object-top"
@@ -464,6 +477,40 @@ export function PortalHomeView({
               {t.portalFooterYear}
             </span>
           </div>
+
+          <nav
+            aria-label="Liens rapides"
+            className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-[11px] sm:text-xs font-semibold text-slate-600"
+          >
+            {(
+              [
+                { id: 'formation_scratch', label: 'Formation Scratch' },
+                { id: 'cours_scratch', label: 'Cours Scratch' },
+                { id: 'exercices_scratch', label: 'Exercices Scratch corrigés' },
+                { id: 'robotique_thymio', label: 'Robotique Thymio' },
+                { id: 'cours_thymio', label: 'Programmation Thymio' },
+                { id: 'concours', label: 'Concours' },
+                { id: 'contact', label: 'Contact' },
+              ] as Array<{ id: PublicRouteId; label: string }>
+            ).map((item) => {
+              const href = buildPathForRouteAndLang(item.id, lang);
+              return (
+                <a
+                  key={item.id}
+                  href={href}
+                  onClick={(e) => {
+                    if (onOpenPublicRoute) {
+                      e.preventDefault();
+                      onOpenPublicRoute(item.id);
+                    }
+                  }}
+                  className="hover:text-[#1665E8] transition-colors"
+                >
+                  {item.label}
+                </a>
+              );
+            })}
+          </nav>
         </div>
 
         {/* Décoration de vagues bleues en bas du pied de page */}

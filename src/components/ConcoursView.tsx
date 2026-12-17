@@ -174,8 +174,11 @@ export function ConcoursView({
             <div className="shrink-0 flex items-center gap-3 self-start md:self-center">
               <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl overflow-hidden bg-white/20 border border-white/35 shadow-md">
                 <img
-                  src="/src/assets/images/concours_trophy_boy_1797528755396.jpg"
-                  alt={t.portalCardConcoursTitle}
+                  src="/src/assets/images/concours-trophy-boy.webp"
+                  alt="Enfant joyeux avec un trophée doré et un petit robot pour l'Espace Concours ROBOTIX"
+                  width={160}
+                  height={160}
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-cover"
                 />

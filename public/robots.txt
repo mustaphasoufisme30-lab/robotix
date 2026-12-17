@@ -1,0 +1,11 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /__/auth/
+Disallow: /espace-eleve
+Disallow: /espace-parent
+Disallow: /espace-prof
+Disallow: /admin
+Disallow: /connexion
+
+Sitemap: https://robotix-mahfoud3.vercel.app/sitemap.xml
