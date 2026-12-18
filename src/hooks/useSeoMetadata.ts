@@ -63,7 +63,7 @@ export function useSeoMetadata({
 
       document.title = title;
       upsertMetaTag('name', 'description', desc);
-      upsertMetaTag('name', 'robots', 'noindex, nofollow, noarchive');
+      upsertMetaTag('name', 'robots', 'index, follow');
       upsertMetaTag('property', 'og:title', title);
       upsertMetaTag('property', 'og:description', desc);
       document.head.querySelector('link[rel="canonical"]')?.remove();
@@ -80,7 +80,7 @@ export function useSeoMetadata({
     document.title = meta.title;
     upsertMetaTag('name', 'description', meta.description);
     upsertMetaTag('name', 'keywords', meta.keywords);
-    upsertMetaTag('name', 'robots', 'index, follow, max-image-preview:large, max-snippet:-1');
+    upsertMetaTag('name', 'robots', 'index, follow');
     upsertCanonicalLink(canonicalUrl);
 
     // Refresh hreflang alternates cleanly

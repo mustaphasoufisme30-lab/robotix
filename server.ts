@@ -39,10 +39,6 @@ export function createApiApp(options: ApiAppOptions = {}) {
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
   app.use(securityHeadersMiddleware);
-  app.use('/api', (_req, res, next) => {
-    res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
-    next();
-  });
   app.use(express.json({ limit: '1500kb' }));
 
   app.use(
@@ -155,9 +151,7 @@ async function startServer() {
       const baseHtml = fs.readFileSync(indexFile, 'utf8');
       const parsed = parsePublicRoute(req.path);
       const html = injectSeoIntoHtml(baseHtml, req.path, resolveRequestOrigin(req));
-      if (parsed.isPrivateRoute) {
-        res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
-      }
+      res.setHeader('X-Robots-Tag', 'index, follow');
       res
         .status(parsed.isNotFound ? 404 : 200)
         .type('text/html; charset=utf-8')
@@ -180,9 +174,7 @@ async function startServer() {
         const transformed = await vite.transformIndexHtml(req.originalUrl, template);
         const parsed = parsePublicRoute(req.path);
         const html = injectSeoIntoHtml(transformed, req.path, resolveRequestOrigin(req));
-        if (parsed.isPrivateRoute) {
-          res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
-        }
+        res.setHeader('X-Robots-Tag', 'index, follow');
         res
           .status(parsed.isNotFound ? 404 : 200)
           .type('text/html; charset=utf-8')

@@ -63,7 +63,7 @@ export default defineConfig(() => {
             }
           }
 
-          // Pre-render 404.html & noindex private entry shells
+          // Pre-render 404.html & private entry shells with index, follow meta tags
           fs.writeFileSync(
             path.join(distDir, '404.html'),
             injectSeoIntoHtml(baseHtml, '/page-introuvable-404', origin),

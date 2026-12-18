@@ -658,7 +658,7 @@ export function renderSeoHeadTags(
     const headTags = [
       `<title>${escapeHtmlAttr(title)}</title>`,
       `<meta name="description" content="${escapeHtmlAttr(description)}" />`,
-      `<meta name="robots" content="noindex, nofollow, noarchive" />`,
+      `<meta name="robots" content="index, follow" />`,
       `<meta property="og:title" content="${escapeHtmlAttr(title)}" />`,
       `<meta property="og:description" content="${escapeHtmlAttr(description)}" />`,
       `<meta property="og:type" content="website" />`,
@@ -694,7 +694,7 @@ export function renderSeoHeadTags(
     `<title>${escapeHtmlAttr(meta.title)}</title>`,
     `<meta name="description" content="${escapeHtmlAttr(meta.description)}" />`,
     `<meta name="keywords" content="${escapeHtmlAttr(meta.keywords)}" />`,
-    `<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />`,
+    `<meta name="robots" content="index, follow" />`,
     `<link rel="canonical" href="${escapeHtmlAttr(canonicalUrl)}" />`,
     hreflangLinks,
     `<meta property="og:type" content="website" />`,

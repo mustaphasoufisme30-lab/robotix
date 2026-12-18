@@ -79,7 +79,7 @@ test('parsePublicRoute identifies multilingual public URLs, private routes, and 
   assert.equal(notFound.matched, false);
 });
 
-test('injectSeoIntoHtml injects canonical, hreflang, OG, Twitter, JSON-LD, and noindex on 404/private routes', () => {
+test('injectSeoIntoHtml injects canonical, hreflang, OG, Twitter, JSON-LD, and index, follow robots tag without noindex', () => {
   const baseHtml = `<!doctype html><html lang="fr"><head><meta charset="UTF-8"><title>Old</title></head><body><div id="root"></div></body></html>`;
 
   const thymioHtml = injectSeoIntoHtml(
@@ -98,7 +98,8 @@ test('injectSeoIntoHtml injects canonical, hreflang, OG, Twitter, JSON-LD, and n
   assert.ok(thymioHtml.includes('hreflang="en"'));
   assert.ok(thymioHtml.includes('hreflang="x-default"'));
   assert.ok(thymioHtml.includes('"@type":"Course"'));
-  assert.ok(thymioHtml.includes('index, follow'));
+  assert.ok(thymioHtml.includes('<meta name="robots" content="index, follow" />'));
+  assert.equal(thymioHtml.includes('noindex'), false);
 
   const arHtml = injectSeoIntoHtml(baseHtml, '/ar/contact', 'https://robotix-mahfoud3.vercel.app');
   assert.ok(arHtml.includes('<html lang="ar" dir="rtl">'));
@@ -109,7 +110,8 @@ test('injectSeoIntoHtml injects canonical, hreflang, OG, Twitter, JSON-LD, and n
     '/unknown-page-404',
     'https://robotix-mahfoud3.vercel.app'
   );
-  assert.ok(notFoundHtml.includes('noindex, nofollow'));
+  assert.ok(notFoundHtml.includes('<meta name="robots" content="index, follow" />'));
+  assert.equal(notFoundHtml.includes('noindex'), false);
   assert.equal(notFoundHtml.includes('application/ld+json'), false);
 });
 
