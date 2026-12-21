@@ -87,24 +87,51 @@ function toDirectoryPayload(students: Student[]) {
 
 async function parseJsonSafe(res: Response): Promise<Record<string, unknown>> {
   try {
-    return (await res.json()) as Record<string, unknown>;
+    const parsed = await res.json();
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+    return {};
   } catch {
     return {};
   }
+}
+
+function formatApiFallbackError(res: Response, fallback: string): string {
+  if (res.status === 404) {
+    return `Service introuvable (HTTP 404). Vérifie que le site est bien déployé.`;
+  }
+  if (res.status >= 500) {
+    return `${fallback} (erreur serveur HTTP ${res.status}).`;
+  }
+  if (res.status && res.status !== 200) {
+    return `${fallback} (HTTP ${res.status}).`;
+  }
+  return fallback;
 }
 
 export async function loginStudentWithCode(params: {
   username: string;
   codeSecret?: string;
 }): Promise<EleveLoginResult> {
-  const res = await fetch('/api/auth/eleve/login', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      username: params.username.trim(),
-      codeSecret: params.codeSecret?.trim() ?? '',
-    }),
-  });
+  let res: Response;
+  try {
+    res = await fetch('/api/auth/eleve/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: params.username.trim(),
+        codeSecret: params.codeSecret?.trim() ?? '',
+      }),
+    });
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      errorCode: 'NETWORK_ERROR',
+      error: 'Impossible de joindre le serveur. Vérifie ta connexion Internet.',
+    };
+  }
   const data = await parseJsonSafe(res);
   if (!res.ok || data.ok !== true) {
     return {
@@ -114,7 +141,7 @@ export async function loginStudentWithCode(params: {
       error:
         typeof data.error === 'string'
           ? data.error
-          : 'Impossible de se connecter pour le moment.',
+          : formatApiFallbackError(res, 'Impossible de se connecter pour le moment.'),
       remainingAttempts:
         typeof data.remainingAttempts === 'number' ? data.remainingAttempts : undefined,
       remainingMinutes:
@@ -153,16 +180,26 @@ export async function setStudentCodeSecret(params: {
   if (params.sessionToken) {
     headers.Authorization = `Bearer ${params.sessionToken}`;
   }
-  const res = await fetch('/api/auth/eleve/set-code-secret', {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      newCode: params.newCode.trim(),
-      confirmCode: params.confirmCode.trim(),
-      oldCode: params.oldCode?.trim() || undefined,
-      setupToken: params.setupToken || undefined,
-    }),
-  });
+  let res: Response;
+  try {
+    res = await fetch('/api/auth/eleve/set-code-secret', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        newCode: params.newCode.trim(),
+        confirmCode: params.confirmCode.trim(),
+        oldCode: params.oldCode?.trim() || undefined,
+        setupToken: params.setupToken || undefined,
+      }),
+    });
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      errorCode: 'NETWORK_ERROR',
+      error: 'Impossible de joindre le serveur. Vérifie ta connexion Internet.',
+    };
+  }
   const data = await parseJsonSafe(res);
   if (!res.ok || data.ok !== true) {
     return {
@@ -172,7 +209,7 @@ export async function setStudentCodeSecret(params: {
       error:
         typeof data.error === 'string'
           ? data.error
-          : 'Impossible de mettre à jour ton code secret.',
+          : formatApiFallbackError(res, 'Impossible de mettre à jour ton code secret.'),
     };
   }
   return {
@@ -194,10 +231,20 @@ export async function fetchMyInformatiqueNotes(
     }
   | ApiErrorResponse
 > {
-  const res = await fetch('/api/eleve/mes-notes', {
-    method: 'GET',
-    headers: { Authorization: `Bearer ${sessionToken}` },
-  });
+  let res: Response;
+  try {
+    res = await fetch('/api/eleve/mes-notes', {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${sessionToken}` },
+    });
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      errorCode: 'NETWORK_ERROR',
+      error: 'Impossible de joindre le serveur. Vérifie ta connexion Internet.',
+    };
+  }
   const data = await parseJsonSafe(res);
   if (!res.ok || data.ok !== true) {
     return {
@@ -207,7 +254,7 @@ export async function fetchMyInformatiqueNotes(
       error:
         typeof data.error === 'string'
           ? data.error
-          : 'Impossible de charger tes notes d’Informatique.',
+          : formatApiFallbackError(res, 'Impossible de charger tes notes d’Informatique.'),
     };
   }
   return {
@@ -222,17 +269,27 @@ export async function syncAndFetchProfInformatiqueNotes(
   profIdToken: string,
   students: Student[]
 ): Promise<{ ok: true; records: ProfInformatiqueStudentRecord[] } | ApiErrorResponse> {
-  const res = await fetch('/api/prof/notes', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${profIdToken}`,
-    },
-    body: JSON.stringify({
-      students: toDirectoryPayload(students),
-      notes: [],
-    }),
-  });
+  let res: Response;
+  try {
+    res = await fetch('/api/prof/notes', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${profIdToken}`,
+      },
+      body: JSON.stringify({
+        students: toDirectoryPayload(students),
+        notes: [],
+      }),
+    });
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      errorCode: 'NETWORK_ERROR',
+      error: 'Impossible de joindre le serveur. Vérifie ta connexion Internet.',
+    };
+  }
   const data = await parseJsonSafe(res);
   if (!res.ok || data.ok !== true) {
     return {
@@ -242,7 +299,7 @@ export async function syncAndFetchProfInformatiqueNotes(
       error:
         typeof data.error === 'string'
           ? data.error
-          : 'Impossible de charger les notes Informatique.',
+          : formatApiFallbackError(res, 'Impossible de charger les notes Informatique.'),
     };
   }
   return {
@@ -266,17 +323,27 @@ export async function saveProfInformatiqueNotes(
   | { ok: true; message: string; updatedCount: number; records: ProfInformatiqueStudentRecord[] }
   | ApiErrorResponse
 > {
-  const res = await fetch('/api/prof/notes', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${profIdToken}`,
-    },
-    body: JSON.stringify({
-      students: toDirectoryPayload(students),
-      notes,
-    }),
-  });
+  let res: Response;
+  try {
+    res = await fetch('/api/prof/notes', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${profIdToken}`,
+      },
+      body: JSON.stringify({
+        students: toDirectoryPayload(students),
+        notes,
+      }),
+    });
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      errorCode: 'NETWORK_ERROR',
+      error: 'Impossible de joindre le serveur. Vérifie ta connexion Internet.',
+    };
+  }
   const data = await parseJsonSafe(res);
   if (!res.ok || data.ok !== true) {
     return {
@@ -286,7 +353,7 @@ export async function saveProfInformatiqueNotes(
       error:
         typeof data.error === 'string'
           ? data.error
-          : "Impossible d'enregistrer les notes.",
+          : formatApiFallbackError(res, "Impossible d'enregistrer les notes."),
     };
   }
   return {
@@ -306,24 +373,34 @@ export async function resetStudentSecretCode(
   | { ok: true; temporaryCode: string; username: string; message: string }
   | ApiErrorResponse
 > {
-  const res = await fetch('/api/prof/eleve/reset-code', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${profIdToken}`,
-    },
-    body: JSON.stringify({
-      eleveId: student.id,
-      student: {
-        id: student.id,
-        nom: student.nom,
-        prenom: student.prenom,
-        classe: student.classe,
-        groupe: student.groupe,
-        avatar: student.avatar,
+  let res: Response;
+  try {
+    res = await fetch('/api/prof/eleve/reset-code', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${profIdToken}`,
       },
-    }),
-  });
+      body: JSON.stringify({
+        eleveId: student.id,
+        student: {
+          id: student.id,
+          nom: student.nom,
+          prenom: student.prenom,
+          classe: student.classe,
+          groupe: student.groupe,
+          avatar: student.avatar,
+        },
+      }),
+    });
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      errorCode: 'NETWORK_ERROR',
+      error: 'Impossible de joindre le serveur. Vérifie ta connexion Internet.',
+    };
+  }
   const data = await parseJsonSafe(res);
   if (!res.ok || data.ok !== true) {
     return {
@@ -333,7 +410,7 @@ export async function resetStudentSecretCode(
       error:
         typeof data.error === 'string'
           ? data.error
-          : 'Impossible de réinitialiser le code secret.',
+          : formatApiFallbackError(res, 'Impossible de réinitialiser le code secret.'),
     };
   }
   return {

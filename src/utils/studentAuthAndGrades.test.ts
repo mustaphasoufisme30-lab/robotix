@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
 import http from 'node:http';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { after, before, describe, it } from 'node:test';
 import { createApiApp } from '../../server';
 import {
@@ -558,5 +562,80 @@ describe('Student Secret-Code Auth & Informatique Grades (Firestore-backed)', ()
       headers: { Authorization: `Bearer ${finishBody.token}` },
     });
     assert.equal(unlockedNotes.status, 200);
+  });
+
+  it('All 5 student/prof Vercel serverless files are self-contained ESM handlers (no relative imports) and return valid JSON', async () => {
+    const apiFiles = [
+      'api/auth/eleve/login.ts',
+      'api/auth/eleve/set-code-secret.ts',
+      'api/eleve/mes-notes.ts',
+      'api/prof/notes.ts',
+      'api/prof/eleve/reset-code.ts',
+    ];
+
+    for (const rel of apiFiles) {
+      const fullPath = path.resolve(process.cwd(), rel);
+      assert.equal(fs.existsSync(fullPath), true, `Missing ${rel}`);
+      const src = fs.readFileSync(fullPath, 'utf8');
+      assert.equal(src.includes("from '."), false, `${rel} must not use single-quoted relative imports`);
+      assert.equal(src.includes('from ".'), false, `${rel} must not use double-quoted relative imports`);
+      assert.equal(src.includes("from 'express'"), false, `${rel} must not import express`);
+      assert.equal(src.includes('from "express"'), false, `${rel} must not import express`);
+      assert.equal(src.includes('@google/genai'), false, `${rel} must not reference @google/genai`);
+      assert.equal(src.includes("import('vite')"), false, `${rel} must not reference vite`);
+    }
+
+    const prevJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+    const prevPath = process.env.GOOGLE_APPLICATION_CREDENTIALS;
+    delete process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+    delete process.env.GOOGLE_APPLICATION_CREDENTIALS;
+
+    try {
+      const loginUrl = pathToFileURL(path.resolve(process.cwd(), 'api/auth/eleve/login.ts')).href;
+      const loginMod = (await import(loginUrl)) as {
+        default: (req: unknown, res: unknown) => Promise<void>;
+      };
+      assert.equal(typeof loginMod.default, 'function');
+
+      const mockReq = Object.assign(new EventEmitter(), {
+        method: 'POST',
+        url: '/api/auth/eleve/login',
+        headers: { 'content-type': 'application/json' },
+        body: { username: 'fadil.adam', codeSecret: '' },
+        socket: { remoteAddress: '127.0.0.1' },
+      });
+
+      let statusCode = 0;
+      let rawBody = '';
+      const responseHeaders: Record<string, string> = {};
+      const mockRes = {
+        writableEnded: false,
+        headersSent: false,
+        get statusCode() {
+          return statusCode;
+        },
+        set statusCode(val: number) {
+          statusCode = val;
+        },
+        setHeader(key: string, val: string) {
+          responseHeaders[key.toLowerCase()] = val;
+        },
+        removeHeader() {},
+        end(chunk?: string) {
+          rawBody += String(chunk ?? '');
+          this.writableEnded = true;
+        },
+      };
+
+      await loginMod.default(mockReq, mockRes);
+      assert.equal(statusCode, 503);
+      assert.ok(responseHeaders['content-type']?.includes('application/json'));
+      const parsed = JSON.parse(rawBody) as { ok: boolean; errorCode: string };
+      assert.equal(parsed.ok, false);
+      assert.equal(parsed.errorCode, 'CONFIGURATION_REQUIRED');
+    } finally {
+      if (prevJson !== undefined) process.env.FIREBASE_SERVICE_ACCOUNT_JSON = prevJson;
+      if (prevPath !== undefined) process.env.GOOGLE_APPLICATION_CREDENTIALS = prevPath;
+    }
   });
 });

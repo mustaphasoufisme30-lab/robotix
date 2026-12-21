@@ -207,6 +207,7 @@ export async function handleEleveLogin(
   options: StudentGradesHandlerOptions = {},
   checkLimit = defaultStudentAuthLimiter
 ): Promise<void> {
+  try {
   applySecurityHeaders(req, res);
   if (String(req.method ?? 'GET').toUpperCase() !== 'POST') {
     res.setHeader('Allow', 'POST');
@@ -242,8 +243,7 @@ export async function handleEleveLogin(
     return;
   }
 
-  try {
-    const nowMs = (options.nowMs ?? Date.now)();
+  const nowMs = (options.nowMs ?? Date.now)();
     const record = await resolveOrSeedStudentForLogin(rawUsername, options);
     if (!record) {
       sendJson(res, 401, {
@@ -363,6 +363,7 @@ export async function handleEleveSetCodeSecret(
   options: StudentGradesHandlerOptions = {},
   checkLimit = defaultStudentAuthLimiter
 ): Promise<void> {
+  try {
   applySecurityHeaders(req, res);
   if (String(req.method ?? 'GET').toUpperCase() !== 'POST') {
     res.setHeader('Allow', 'POST');
@@ -406,8 +407,7 @@ export async function handleEleveSetCodeSecret(
     return;
   }
 
-  try {
-    const nowMs = (options.nowMs ?? Date.now)();
+  const nowMs = (options.nowMs ?? Date.now)();
 
     // Mode 1 : Première création obligatoire (setupToken à usage unique tant que code_secret_hash === null)
     if (setupToken) {
@@ -531,6 +531,7 @@ export async function handleEleveMesNotes(
   res: ServerResponse,
   options: StudentGradesHandlerOptions = {}
 ): Promise<void> {
+  try {
   applySecurityHeaders(req, res);
   if (String(req.method ?? 'GET').toUpperCase() !== 'GET') {
     res.setHeader('Allow', 'GET');
@@ -553,8 +554,7 @@ export async function handleEleveMesNotes(
     return;
   }
 
-  try {
-    const record = await getStudentAuthRecord(
+  const record = await getStudentAuthRecord(
       verified.payload.sub,
       SERVICE_ACCOUNT_AUTH,
       options
@@ -597,6 +597,7 @@ export async function handleProfNotes(
   res: ServerResponse,
   options: StudentGradesHandlerOptions = {}
 ): Promise<void> {
+  try {
   applySecurityHeaders(req, res);
   const method = String(req.method ?? 'GET').toUpperCase();
   if (method !== 'GET' && method !== 'POST') {
@@ -632,8 +633,7 @@ export async function handleProfNotes(
   // Transmission du jeton Firebase ID du Prof à Firestore : firestore.rules (isProf()) contrôle nativement chaque lecture/écriture.
   const profAuth: FirestoreAuthMode = { kind: 'bearer', token: profBearerToken };
 
-  try {
-    const nowMs = (options.nowMs ?? Date.now)();
+  const nowMs = (options.nowMs ?? Date.now)();
     const nowIso = new Date(nowMs).toISOString();
 
     if (method === 'GET') {
@@ -728,6 +728,7 @@ export async function handleProfResetCode(
   res: ServerResponse,
   options: StudentGradesHandlerOptions = {}
 ): Promise<void> {
+  try {
   applySecurityHeaders(req, res);
   if (String(req.method ?? 'GET').toUpperCase() !== 'POST') {
     res.setHeader('Allow', 'POST');
@@ -772,8 +773,7 @@ export async function handleProfResetCode(
     return;
   }
 
-  try {
-    const nowMs = (options.nowMs ?? Date.now)();
+  const nowMs = (options.nowMs ?? Date.now)();
     const nowIso = new Date(nowMs).toISOString();
 
     if (parsed.body.student && typeof parsed.body.student === 'object') {
