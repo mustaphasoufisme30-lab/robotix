@@ -21,6 +21,15 @@ import {
   injectSeoIntoHtml,
   parsePublicRoute,
 } from './src/utils/seoConfig';
+import {
+  createStudentAuthRateLimiter,
+  handleEleveLogin,
+  handleEleveMesNotes,
+  handleEleveSetCodeSecret,
+  handleProfNotes,
+  handleProfResetCode,
+  type StudentGradesHandlerOptions,
+} from './src/utils/studentApiHandlers';
 
 dotenv.config();
 
@@ -32,6 +41,7 @@ const PORT = Number(process.env.PORT) || 3000;
 export interface ApiAppOptions {
   verifyTokenOptions?: VerifyTokenOptions;
   assistantOptions?: AssistantHandlerOptions;
+  studentGradesOptions?: StudentGradesHandlerOptions;
 }
 
 export function createApiApp(options: ApiAppOptions = {}) {
@@ -64,6 +74,11 @@ export function createApiApp(options: ApiAppOptions = {}) {
   const assistantLimiter = createAssistantRateLimiter();
   const geminiProfLimiter = createGeminiRateLimiter();
   const contactLimiter = createContactRateLimiter();
+  const studentAuthLimiter = createStudentAuthRateLimiter();
+  const studentGradesOpts: StudentGradesHandlerOptions = {
+    verifyTokenOptions: options.verifyTokenOptions,
+    ...(options.studentGradesOptions ?? {}),
+  };
 
   app.get('/api/auth/csrf', (req, res) => {
     void handleAuthCsrf(req, res, csrfLimiter);
@@ -83,6 +98,30 @@ export function createApiApp(options: ApiAppOptions = {}) {
 
   app.post('/api/contact', (req, res) => {
     void handleContact(req, res, contactLimiter);
+  });
+
+  app.post('/api/auth/eleve/login', (req, res) => {
+    void handleEleveLogin(req, res, studentGradesOpts, studentAuthLimiter);
+  });
+
+  app.post('/api/auth/eleve/set-code-secret', (req, res) => {
+    void handleEleveSetCodeSecret(req, res, studentGradesOpts, studentAuthLimiter);
+  });
+
+  app.get('/api/eleve/mes-notes', (req, res) => {
+    void handleEleveMesNotes(req, res, studentGradesOpts);
+  });
+
+  app.get('/api/prof/notes', (req, res) => {
+    void handleProfNotes(req, res, studentGradesOpts);
+  });
+
+  app.post('/api/prof/notes', (req, res) => {
+    void handleProfNotes(req, res, studentGradesOpts);
+  });
+
+  app.post('/api/prof/eleve/reset-code', (req, res) => {
+    void handleProfResetCode(req, res, studentGradesOpts);
   });
 
   app.all('/api/*', (_req, res) => {

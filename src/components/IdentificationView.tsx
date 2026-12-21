@@ -7,21 +7,23 @@ import {
   BookOpen,
   CheckCircle2,
   Clock,
+  KeyRound,
   Lock,
   LogIn,
   RotateCcw,
   School as SchoolIcon,
+  ShieldCheck,
   Sparkles,
   Users,
   Wrench,
 } from 'lucide-react';
-import { db } from '../firebase';
 import type {
   AvatarKey,
   GroupeClasse,
   NiveauClasse,
   School,
   Student,
+  StudentAuthProfile,
   StudentRequest,
 } from '../types';
 import {
@@ -36,6 +38,11 @@ import {
   sanitizeFrenchNameInput,
   verifySchoolCode,
 } from '../utils/robotixLogic';
+import {
+  buildStudentUsername,
+  loginStudentWithCode,
+  setStudentCodeSecret,
+} from '../utils/studentApi';
 import { useLanguage } from '../context/LanguageContext';
 import { formatTargetGroupForLang } from '../utils/i18n';
 import { clampString, validateHumanSubmission } from '../utils/security';
@@ -49,6 +56,12 @@ interface IdentificationViewProps {
   firestoreWarning: string | null;
   mutationError?: string | null;
   onDismissMutationError?: () => void;
+  forcedCodeChange?: {
+    username: string;
+    student: StudentAuthProfile;
+    sessionToken: string;
+  } | null;
+  onCancelForcedCodeChange?: () => void;
   onSubmitRequest: (payload: {
     codeEcole: string;
     nom: string;
@@ -59,7 +72,11 @@ interface IdentificationViewProps {
     groupe: GroupeClasse;
     avatar: AvatarKey;
   }) => Promise<{ requestId: string; alreadyPending: boolean }>;
-  onReconnectValidatedStudent: (studentId: string) => void;
+  onStudentAuthenticated: (params: {
+    token: string;
+    student: StudentAuthProfile;
+    mustChangeCodeSecret: boolean;
+  }) => void;
   onResetPending: () => void;
   onOpenProfModal: () => void;
   onOpenParentModal: () => void;
@@ -75,7 +92,9 @@ export function IdentificationView({
   mutationError,
   onDismissMutationError,
   onSubmitRequest,
-  onReconnectValidatedStudent,
+  onStudentAuthenticated,
+  forcedCodeChange = null,
+  onCancelForcedCodeChange,
   onResetPending,
   onOpenProfModal,
   onOpenParentModal,
@@ -98,15 +117,38 @@ export function IdentificationView({
   const [duplicateNotice, setDuplicateNotice] = useState<string | null>(null);
   const [imgError, setImgError] = useState(false);
 
-  const [authTab, setAuthTab] = useState<'inscrire' | 'connexion'>('inscrire');
-  const [loginNom, setLoginNom] = useState('');
-  const [loginPrenom, setLoginPrenom] = useState('');
+  const [authTab, setAuthTab] = useState<'inscrire' | 'connexion'>('connexion');
+  const [loginUsername, setLoginUsername] = useState('');
+  const [loginCodeSecret, setLoginCodeSecret] = useState('');
   const [connexionError, setConnexionError] = useState<string | null>(null);
+  const [connexionInfo, setConnexionInfo] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
+
+  // État obligatoire de création / changement du code secret (première connexion ou après reset Prof)
+  const [setupState, setSetupState] = useState<{
+    username: string;
+    setupToken?: string;
+    sessionToken?: string;
+    student: StudentAuthProfile;
+    reason: 'first_time' | 'prof_reset';
+  } | null>(null);
+  const [setupNewCode, setSetupNewCode] = useState('');
+  const [setupConfirmCode, setSetupConfirmCode] = useState('');
+  const [setupError, setSetupError] = useState<string | null>(null);
+  const [savingSetup, setSavingSetup] = useState(false);
+
   const [honeypot, setHoneypot] = useState('');
   const formLoadedAtRef = useRef<number>(Date.now());
-  const failedAttemptsRef = useRef<number>(0);
   const submittingRef = useRef<boolean>(false);
+
+  const activeSetup = forcedCodeChange
+    ? {
+        username: forcedCodeChange.username,
+        sessionToken: forcedCodeChange.sessionToken,
+        student: forcedCodeChange.student,
+        reason: 'prof_reset' as const,
+      }
+    : setupState;
 
   const primarySchool = schools[0] ?? null;
   const isWaitingValidation = Boolean(pendingRequest) || (localPending && !wasRefused);
@@ -122,65 +164,112 @@ export function IdentificationView({
   const handleConnexion = async (e: React.FormEvent) => {
     e.preventDefault();
     setConnexionError(null);
+    setConnexionInfo(null);
 
     const humanCheck = validateHumanSubmission({
       honeypotValue: honeypot,
       formLoadedAtMs: formLoadedAtRef.current,
-      minDelayMs: 600,
+      minDelayMs: 400,
     });
     if (!humanCheck.ok) {
       setConnexionError(humanCheck.error);
       return;
     }
 
-    if (failedAttemptsRef.current >= 8) {
-      setConnexionError('Trop de tentatives rapides. Patiente un instant avant de réessayer.');
+    const cleanUsername = loginUsername.trim();
+    if (!cleanUsername) {
+      setConnexionError("Entre ton nom d'utilisateur (ex : benali.aya).");
       return;
     }
 
-    if (!loginNom.trim() || !loginPrenom.trim()) {
-      setConnexionError('Entre ton Nom et ton Prénom pour te connecter.');
-      return;
-    }
-
-    // 1. Vérification instantanée dans la liste temps réel déjà synchronisée
-    const localMatch = findStudentByNomPrenom(loginNom, loginPrenom, students);
-    if (localMatch) {
-      onReconnectValidatedStudent(localMatch.id);
-      return;
-    }
-
-    // 2. Vérification fraîche directe dans Firestore "students" au cas où un élève vient d'être validé
     setConnecting(true);
     try {
-      const snap = await getDocs(collection(db, 'students'));
-      const freshStudents: Student[] = snap.docs.map((d) => {
-        const data = d.data();
-        return {
-          id: d.id,
-          nom: String(data.nom ?? ''),
-          prenom: String(data.prenom ?? ''),
-          classe: (data.classe as NiveauClasse) ?? 'CP',
-          groupe: (data.groupe as GroupeClasse) ?? 'Groupe A',
-          avatar: (data.avatar === 'fille' ? 'fille' : 'garcon') as AvatarKey,
-          points: Number(data.points ?? 0),
-          badges: Array.isArray(data.badges) ? data.badges.map(String) : [],
-          derniereActivite: String(data.derniereActivite ?? ''),
-        };
+      const result = await loginStudentWithCode({
+        username: cleanUsername,
+        codeSecret: loginCodeSecret,
       });
-      const freshMatch = findStudentByNomPrenom(loginNom, loginPrenom, freshStudents);
-      if (freshMatch) {
-        failedAttemptsRef.current = 0;
-        onReconnectValidatedStudent(freshMatch.id);
+
+      if (!result.ok) {
+        setConnexionError(result.error);
         return;
       }
-      failedAttemptsRef.current += 1;
-      setConnexionError("Faire ta demande d'accès d'abord pour ton prof Mahfoud");
+
+      if (result.needsInitialSetup) {
+        setSetupState({
+          username: result.username,
+          setupToken: result.setupToken,
+          student: result.student,
+          reason: 'first_time',
+        });
+        setSetupNewCode('');
+        setSetupConfirmCode('');
+        setSetupError(null);
+        return;
+      }
+
+      if (result.mustChangeCodeSecret) {
+        setSetupState({
+          username: result.student.username,
+          sessionToken: result.token,
+          student: result.student,
+          reason: 'prof_reset',
+        });
+        setSetupNewCode('');
+        setSetupConfirmCode('');
+        setSetupError(null);
+        return;
+      }
+
+      onStudentAuthenticated({
+        token: result.token,
+        student: result.student,
+        mustChangeCodeSecret: false,
+      });
     } catch {
-      failedAttemptsRef.current += 1;
-      setConnexionError("Faire ta demande d'accès d'abord pour ton prof Mahfoud");
+      setConnexionError('Impossible de joindre le serveur. Réessaie dans un instant.');
     } finally {
       setConnecting(false);
+    }
+  };
+
+  const handleSaveSecretCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeSetup) return;
+    setSetupError(null);
+
+    if (!/^\d{4,8}$/.test(setupNewCode)) {
+      setSetupError('Ton code secret doit contenir uniquement entre 4 et 8 chiffres.');
+      return;
+    }
+    if (setupNewCode !== setupConfirmCode) {
+      setSetupError('Les deux codes ne correspondent pas.');
+      return;
+    }
+
+    setSavingSetup(true);
+    try {
+      const res = await setStudentCodeSecret({
+        newCode: setupNewCode,
+        confirmCode: setupConfirmCode,
+        setupToken: activeSetup.setupToken,
+        sessionToken: activeSetup.sessionToken,
+      });
+      if (!res.ok) {
+        setSetupError(res.error);
+        return;
+      }
+      setSetupState(null);
+      setSetupNewCode('');
+      setSetupConfirmCode('');
+      onStudentAuthenticated({
+        token: res.token,
+        student: res.student,
+        mustChangeCodeSecret: false,
+      });
+    } catch {
+      setSetupError('Erreur réseau. Impossible d’enregistrer ton code secret.');
+    } finally {
+      setSavingSetup(false);
     }
   };
 
@@ -210,17 +299,23 @@ export function IdentificationView({
 
     const matchedSchool = verifySchoolCode(codeEcole, schools);
     if (!matchedSchool) {
-      failedAttemptsRef.current += 1;
       setErrorMsg('Code incorrect, demande à ton Prof');
       return;
     }
 
-    // Si l'élève est déjà validé dans Firestore (même nom + prénom, même inversés), on le reconnecte directement !
+    // SÉCURITÉ : on ne reconnecte JAMAIS un compte existant sans vérification de son code secret
     const existingStudent = findStudentByNomPrenom(cleanNomFr, cleanPrenomFr, students);
     if (existingStudent) {
+      const suggestedUsername = buildStudentUsername(existingStudent.nom, existingStudent.prenom);
       clearDemandeRobotixPending();
       setLocalPending(false);
-      onReconnectValidatedStudent(existingStudent.id);
+      setLoginUsername(suggestedUsername);
+      setLoginCodeSecret('');
+      setConnexionError(null);
+      setConnexionInfo(
+        `Ton compte est déjà validé ! Connecte-toi avec ton identifiant "${suggestedUsername}" et ton code secret.`
+      );
+      setAuthTab('connexion');
       return;
     }
 
@@ -396,7 +491,129 @@ export function IdentificationView({
               isWaitingValidation ? 'justify-center' : 'justify-start'
             }`}
           >
-            {isWaitingValidation ? (
+            {activeSetup ? (
+              <div className="py-2 sm:py-4 max-w-md mx-auto w-full space-y-5">
+                <div className="text-center space-y-2">
+                  <div className="w-16 h-16 rounded-2xl bg-blue-50 border border-blue-200 flex items-center justify-center mx-auto text-blue-600">
+                    <ShieldCheck className="w-8 h-8" aria-hidden="true" />
+                  </div>
+                  <h2
+                    data-testid="setup-secret-code-title"
+                    className="font-display text-2xl font-extrabold text-slate-900"
+                  >
+                    Crée ton code secret pour sécuriser ton compte
+                  </h2>
+                  <p className="text-sm text-slate-600">
+                    {activeSetup.reason === 'prof_reset'
+                      ? 'Ton professeur a réinitialisé ton accès. Choisis un nouveau code personnel (4 à 8 chiffres).'
+                      : 'C’est ta première connexion ! Choisis un code secret personnel de 4 à 8 chiffres que personne d’autre ne connaît.'}
+                  </p>
+                </div>
+
+                {setupError && (
+                  <div
+                    role="alert"
+                    className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-sm font-semibold text-rose-700"
+                  >
+                    ⚠️ {setupError}
+                  </div>
+                )}
+
+                <form onSubmit={handleSaveSecretCode} className="space-y-4">
+                  <div>
+                    <label
+                      htmlFor="setup-username"
+                      className="block text-sm font-semibold text-slate-700 mb-1.5"
+                    >
+                      Nom d&apos;utilisateur
+                    </label>
+                    <input
+                      id="setup-username"
+                      type="text"
+                      readOnly
+                      value={activeSetup.username}
+                      className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-100 font-mono font-bold text-slate-700 outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="setup-new-code"
+                      className="block text-sm font-semibold text-slate-700 mb-1.5"
+                    >
+                      Code secret (4 à 8 chiffres)
+                    </label>
+                    <input
+                      id="setup-new-code"
+                      data-testid="setup-new-code-input"
+                      type="password"
+                      inputMode="numeric"
+                      pattern="[0-9]{4,8}"
+                      maxLength={8}
+                      required
+                      autoComplete="new-password"
+                      value={setupNewCode}
+                      onChange={(e) => {
+                        setSetupNewCode(e.target.value.replace(/\D/g, '').slice(0, 8));
+                        if (setupError) setSetupError(null);
+                      }}
+                      placeholder="••••"
+                      className="w-full px-4 py-3 rounded-xl border border-slate-300 bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-200 font-mono text-lg tracking-[0.35em] text-slate-900 outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="setup-confirm-code"
+                      className="block text-sm font-semibold text-slate-700 mb-1.5"
+                    >
+                      Confirmer code secret
+                    </label>
+                    <input
+                      id="setup-confirm-code"
+                      data-testid="setup-confirm-code-input"
+                      type="password"
+                      inputMode="numeric"
+                      pattern="[0-9]{4,8}"
+                      maxLength={8}
+                      required
+                      autoComplete="new-password"
+                      value={setupConfirmCode}
+                      onChange={(e) => {
+                        setSetupConfirmCode(e.target.value.replace(/\D/g, '').slice(0, 8));
+                        if (setupError) setSetupError(null);
+                      }}
+                      placeholder="••••"
+                      className="w-full px-4 py-3 rounded-xl border border-slate-300 bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-200 font-mono text-lg tracking-[0.35em] text-slate-900 outline-none"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    data-testid="setup-save-code-btn"
+                    disabled={savingSetup}
+                    className="w-full py-3.5 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-bold text-base transition-colors flex items-center justify-center gap-2 shadow-sm"
+                  >
+                    <KeyRound className="w-5 h-5" aria-hidden="true" />
+                    <span>{savingSetup ? 'Enregistrement…' : 'Enregistrer mon code secret'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSetupState(null);
+                      setSetupNewCode('');
+                      setSetupConfirmCode('');
+                      setSetupError(null);
+                      if (onCancelForcedCodeChange) onCancelForcedCodeChange();
+                    }}
+                    className="w-full py-2 text-xs font-semibold text-slate-500 hover:text-slate-800"
+                  >
+                    Retour à la connexion
+                  </button>
+                </form>
+              </div>
+            ) : isWaitingValidation ? (
               <div className="text-center py-8 px-4 max-w-md mx-auto">
                 <div className="w-20 h-20 rounded-2xl bg-blue-50 border border-blue-200 flex items-center justify-center text-5xl mx-auto mb-5">
                   {pendingRequest ? getAvatarEmoji(pendingRequest.avatar) : '⏳'}
@@ -758,21 +975,34 @@ export function IdentificationView({
                   </div>
                 ) : (
                   <div id="panel-connexion" role="tabpanel" aria-labelledby="tab-connexion">
-                    {/* Section Connexion rapide pour les élèves déjà validés */}
+                    {/* Connexion sécurisée élève : Nom d'utilisateur + Code secret */}
                     <div className="rounded-2xl bg-gradient-to-br from-emerald-50 via-teal-50/60 to-white border border-emerald-200 p-5">
                       <div className="mb-4">
                         <h3 className="font-display text-xl font-extrabold flex items-center gap-2">
-                          <span aria-hidden="true">🔓</span>
+                          <Lock className="w-5 h-5 text-emerald-700" aria-hidden="true" />
                           <span className="bg-gradient-to-r from-emerald-600 via-teal-600 to-blue-600 bg-clip-text text-transparent">
-                            {t.idQuickLoginTitle}
+                            Connexion sécurisée élève
                           </span>
                         </h3>
-                        <p className="text-xs text-slate-600 mt-1">{t.idQuickLoginSubtitle}</p>
+                        <p className="text-xs text-slate-600 mt-1">
+                          Entre ton identifiant (ex : <span className="font-mono font-bold">benali.aya</span>) et ton code secret (4 à 8 chiffres).
+                          Première connexion ? Laisse le code vide pour créer le tien.
+                        </p>
                       </div>
+
+                      {connexionInfo && (
+                        <div
+                          role="status"
+                          className="mb-4 rounded-xl bg-blue-50 border border-blue-200 px-4 py-3 text-sm font-semibold text-blue-800"
+                        >
+                          {connexionInfo}
+                        </div>
+                      )}
 
                       {connexionError && (
                         <div
                           role="alert"
+                          data-testid="student-login-error"
                           className="mb-4 rounded-xl bg-red-50 border border-red-300 px-4 py-3 text-sm font-bold text-red-600"
                         >
                           ⚠️ {connexionError}
@@ -792,54 +1022,61 @@ export function IdentificationView({
                             onChange={(e) => setHoneypot(e.target.value)}
                           />
                         </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                        <div className="space-y-3.5">
                           <div>
                             <label
-                              htmlFor="connexion-nom"
+                              htmlFor="connexion-username"
                               className="block text-sm font-semibold text-slate-700 mb-1.5"
                             >
-                              {t.idQuickLoginLastName}
+                              Nom d&apos;utilisateur
                             </label>
                             <input
-                              id="connexion-nom"
+                              id="connexion-username"
+                              data-testid="login-username-input"
                               type="text"
-                              value={loginNom}
+                              autoComplete="username"
+                              value={loginUsername}
                               onChange={(e) => {
-                                setLoginNom(e.target.value);
+                                setLoginUsername(e.target.value);
                                 if (connexionError) setConnexionError(null);
                               }}
-                              placeholder="El Amrani"
-                              className="w-full px-4 py-2.5 rounded-xl border border-emerald-200 bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200 outline-none text-slate-900"
+                              placeholder="nom.prenom (ex : benali.aya)"
+                              className="w-full px-4 py-2.5 rounded-xl border border-emerald-200 bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200 outline-none font-mono text-slate-900"
                             />
                           </div>
                           <div>
                             <label
-                              htmlFor="connexion-prenom"
+                              htmlFor="connexion-code-secret"
                               className="block text-sm font-semibold text-slate-700 mb-1.5"
                             >
-                              {t.idFirstNameLabel}
+                              Code secret (4 à 8 chiffres)
                             </label>
                             <input
-                              id="connexion-prenom"
-                              type="text"
-                              value={loginPrenom}
+                              id="connexion-code-secret"
+                              data-testid="login-code-secret-input"
+                              type="password"
+                              inputMode="numeric"
+                              maxLength={8}
+                              autoComplete="current-password"
+                              value={loginCodeSecret}
                               onChange={(e) => {
-                                setLoginPrenom(e.target.value);
+                                setLoginCodeSecret(e.target.value.replace(/\D/g, '').slice(0, 8));
                                 if (connexionError) setConnexionError(null);
                               }}
-                              placeholder="Youssef"
-                              className="w-full px-4 py-2.5 rounded-xl border border-emerald-200 bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200 outline-none text-slate-900"
+                              placeholder="•••• (vide si 1ère connexion)"
+                              className="w-full px-4 py-2.5 rounded-xl border border-emerald-200 bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200 outline-none font-mono tracking-[0.25em] text-slate-900"
                             />
                           </div>
                         </div>
 
                         <button
                           type="submit"
+                          data-testid="student-login-submit-btn"
                           disabled={connecting}
                           className="w-full py-3 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-base transition-colors flex items-center justify-center gap-2 shadow-sm"
                         >
                           <LogIn className="w-5 h-5" aria-hidden="true" />
-                          <span>{connecting ? t.idQuickLoginChecking : t.idQuickLoginBtn}</span>
+                          <span>{connecting ? t.idQuickLoginChecking : 'Se connecter'}</span>
                         </button>
                       </form>
                     </div>

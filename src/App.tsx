@@ -7,18 +7,16 @@ import {
   getFirebaseAuthErrorContext,
   getPendingRequestId,
   getSavedParentId,
-  getSavedStudentId,
   onAuthStateChanged,
   saveParentId,
   savePendingRequestId,
-  saveStudentId,
   signOutProf,
   verifyAuthorizedProfUser,
   type User,
 } from './firebase';
 import { useRobotixData } from './hooks/useRobotixData';
 import { useSeoMetadata } from './hooks/useSeoMetadata';
-import type { ActiveTab, Lesson, NiveauClasse } from './types';
+import type { ActiveTab, Lesson, NiveauClasse, StudentAuthProfile } from './types';
 import {
   clearDemandeRobotixPending,
   deduplicatePendingRequests,
@@ -115,7 +113,9 @@ export default function App() {
   const initialPrivatePath =
     typeof window !== 'undefined' ? normalizePathname(window.location.pathname) : '/';
 
-  const [studentId, setStudentId] = useState<string | null>(() => getSavedStudentId());
+  const [studentId, setStudentId] = useState<string | null>(null);
+  const [studentSessionToken, setStudentSessionToken] = useState<string | null>(null);
+  const [studentAuthProfile, setStudentAuthProfile] = useState<StudentAuthProfile | null>(null);
   const [parentId, setParentId] = useState<string | null>(() => getSavedParentId());
   const [pendingRequestId, setPendingRequestId] = useState<string | null>(() =>
     getPendingRequestId()
@@ -318,7 +318,7 @@ export default function App() {
 
       setProfUser(user);
       setProfRole(roleCheck.role);
-      const shouldOpenProfTab = showAuthModalRef.current || !getSavedStudentId();
+      const shouldOpenProfTab = showAuthModalRef.current || !studentId;
       setIsProfMode(true);
       setShowAuthModal(false);
       setShowParentModal(false);
@@ -352,18 +352,17 @@ export default function App() {
       : 0;
 
   // Synchronisation temps réel : dès que le Prof accepte la demande dans Firestore,
-  // l'élève apparaît dans `students` avec le même ID et entre immédiatement !
+  // l'élève est dirigé vers l'écran de connexion pour créer son code secret obligatoire.
   useEffect(() => {
     if (!pendingRequestId || data.loading) return;
 
     const acceptedStudent = data.students.find((s) => s.id === pendingRequestId);
     if (acceptedStudent) {
-      saveStudentId(acceptedStudent.id);
+      clearStudentSession();
       clearDemandeRobotixPending();
-      setStudentId(acceptedStudent.id);
       setPendingRequestId(null);
       setWasRefused(false);
-      setActiveTab('accueil');
+      setGuestEntryMode('student_auth');
       return;
     }
 
@@ -376,11 +375,13 @@ export default function App() {
     }
   }, [pendingRequestId, data.students, data.requests, data.loading]);
 
-  // Si un studentId mémorisé n'existe plus dans Firestore (une fois chargé), retour à l'identification
+  // Si un élève connecté est supprimé dans Firestore (une fois chargé), retour à l'identification
   useEffect(() => {
     if (studentId && !data.loading && !data.students.some((s) => s.id === studentId)) {
       clearStudentSession();
       setStudentId(null);
+      setStudentSessionToken(null);
+      setStudentAuthProfile(null);
     }
   }, [studentId, data.students, data.loading]);
 
@@ -434,6 +435,8 @@ export default function App() {
     clearStudentSession();
     clearDemandeRobotixPending();
     setStudentId(null);
+    setStudentSessionToken(null);
+    setStudentAuthProfile(null);
     setPendingRequestId(null);
     setWasRefused(false);
     setHomeLessonId(null);
@@ -450,7 +453,12 @@ export default function App() {
     navigatePublicRoute('home');
   };
 
-  const isAuthenticated = Boolean(activeStudent) || isProfMode;
+  const isStudentForceCodeChange = Boolean(
+    activeStudent && studentAuthProfile?.mustChangeCodeSecret
+  );
+  const isAuthenticated =
+    (Boolean(activeStudent) && Boolean(studentSessionToken) && !isStudentForceCodeChange) ||
+    isProfMode;
   const isPrivateViewActive =
     isAuthenticated ||
     Boolean(activeParent) ||
@@ -590,7 +598,7 @@ export default function App() {
           </Suspense>
         )}
 
-        {guestEntryMode === 'student_auth' && (
+        {(guestEntryMode === 'student_auth' || isStudentForceCodeChange) && (
           <IdentificationView
             schools={data.schools}
             students={data.students}
@@ -599,6 +607,16 @@ export default function App() {
             firestoreWarning={data.firestoreWarning}
             mutationError={data.mutationError}
             onDismissMutationError={data.clearMutationError}
+            forcedCodeChange={
+              isStudentForceCodeChange && studentAuthProfile && studentSessionToken
+                ? {
+                    username: studentAuthProfile.username,
+                    student: studentAuthProfile,
+                    sessionToken: studentSessionToken,
+                  }
+                : null
+            }
+            onCancelForcedCodeChange={handleStudentLogout}
             onBackToPortal={() => navigatePublicRoute('home')}
             onSubmitRequest={async (payload) => {
               setWasRefused(false);
@@ -608,15 +626,18 @@ export default function App() {
               setPendingRequestId(result.requestId);
               return result;
             }}
-            onReconnectValidatedStudent={(existingId) => {
+            onStudentAuthenticated={({ token, student: authProfile, mustChangeCodeSecret }) => {
               clearParentSession();
               clearDemandeRobotixPending();
               setParentId(null);
-              saveStudentId(existingId);
-              setStudentId(existingId);
+              setStudentSessionToken(token);
+              setStudentAuthProfile({ ...authProfile, mustChangeCodeSecret });
+              setStudentId(authProfile.id);
               setPendingRequestId(null);
               setWasRefused(false);
-              setActiveTab('accueil');
+              if (!mustChangeCodeSecret) {
+                setActiveTab('accueil');
+              }
             }}
             onResetPending={() => {
               clearStudentSession();
@@ -1051,11 +1072,17 @@ export default function App() {
           {activeTab === 'profil' && (
             <ProfileView
               student={activeStudent}
+              studentSessionToken={studentSessionToken}
+              studentUsername={studentAuthProfile?.username ?? null}
               results={data.results}
               lessons={data.lessons}
               ateliers={data.ateliers}
               scratchProjects={data.scratchProjects}
               scratchCount={studentScratchCount}
+              onStudentSessionUpdated={(newToken, updatedProfile) => {
+                setStudentSessionToken(newToken);
+                setStudentAuthProfile(updatedProfile);
+              }}
               onOpenScratch={() => setActiveTab('scratch')}
               onSwitchStudent={handleStudentLogout}
             />

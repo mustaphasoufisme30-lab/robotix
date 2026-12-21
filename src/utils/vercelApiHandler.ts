@@ -12,10 +12,20 @@ import {
 } from '../../api/assistant/chat';
 import { createCsrfRateLimiter, handleAuthCsrf } from '../../api/auth/csrf';
 import { createContactRateLimiter, handleContact } from '../../api/contact';
+import {
+  createStudentAuthRateLimiter,
+  handleEleveLogin,
+  handleEleveMesNotes,
+  handleEleveSetCodeSecret,
+  handleProfNotes,
+  handleProfResetCode,
+  type StudentGradesHandlerOptions,
+} from './studentApiHandlers';
 
 export type {
   AssistantHandlerOptions,
   GeminiHandlerOptions as ApiHandlerOptions,
+  StudentGradesHandlerOptions,
   VercelNodeRequest,
 };
 
@@ -24,6 +34,7 @@ export interface ApiRateLimiters {
   assistant: ReturnType<typeof createAssistantRateLimiter>;
   csrf: ReturnType<typeof createCsrfRateLimiter>;
   contact: ReturnType<typeof createContactRateLimiter>;
+  studentAuth: ReturnType<typeof createStudentAuthRateLimiter>;
 }
 
 export function createIsolatedRateLimiters(): ApiRateLimiters {
@@ -32,6 +43,7 @@ export function createIsolatedRateLimiters(): ApiRateLimiters {
     assistant: createAssistantRateLimiter(),
     csrf: createCsrfRateLimiter(),
     contact: createContactRateLimiter(),
+    studentAuth: createStudentAuthRateLimiter(),
   };
 }
 
@@ -39,13 +51,21 @@ export async function handleVercelApiRoute(
   canonicalPath: string,
   req: VercelNodeRequest,
   res: ServerResponse,
-  options: GeminiHandlerOptions & { assistantOptions?: AssistantHandlerOptions } = {},
+  options: GeminiHandlerOptions & {
+    assistantOptions?: AssistantHandlerOptions;
+    studentGradesOptions?: StudentGradesHandlerOptions;
+  } = {},
   limiters: ApiRateLimiters = createIsolatedRateLimiters()
 ): Promise<void> {
   const rawUrl = String(req.url ?? '');
   const qIndex = rawUrl.indexOf('?');
   const querySuffix = qIndex !== -1 ? rawUrl.slice(qIndex) : '';
   req.url = `${canonicalPath}${querySuffix}`;
+
+  const gradesOpts: StudentGradesHandlerOptions = {
+    verifyTokenOptions: options.verifyTokenOptions,
+    ...(options.studentGradesOptions ?? {}),
+  };
 
   switch (canonicalPath) {
     case '/api/gemini/generate':
@@ -59,6 +79,21 @@ export async function handleVercelApiRoute(
       return;
     case '/api/contact':
       await handleContact(req, res, limiters.contact);
+      return;
+    case '/api/auth/eleve/login':
+      await handleEleveLogin(req, res, gradesOpts, limiters.studentAuth);
+      return;
+    case '/api/auth/eleve/set-code-secret':
+      await handleEleveSetCodeSecret(req, res, gradesOpts, limiters.studentAuth);
+      return;
+    case '/api/eleve/mes-notes':
+      await handleEleveMesNotes(req, res, gradesOpts);
+      return;
+    case '/api/prof/notes':
+      await handleProfNotes(req, res, gradesOpts);
+      return;
+    case '/api/prof/eleve/reset-code':
+      await handleProfResetCode(req, res, gradesOpts);
       return;
     default:
       if (!res.headersSent) {

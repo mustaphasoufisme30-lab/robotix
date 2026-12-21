@@ -218,3 +218,61 @@ export interface AiQuotaStatus {
   hasCustomLimit?: boolean;
 }
 
+export type InformatiqueGradeField = 'controle1' | 'controle2';
+
+export interface InformatiqueNoteHistoryEntry {
+  id: string;
+  field: InformatiqueGradeField;
+  oldValue: number | null;
+  newValue: number | null;
+  modifiedBy: string;
+  modifiedAt: string;
+}
+
+export interface InformatiqueSemesterNote {
+  eleveId: string;
+  semestre: 1 | 2;
+  controle1: number | null;
+  controle2: number | null;
+  moyenne: number | null;
+  updatedAt: string | null;
+  updatedBy: string | null;
+  historique: InformatiqueNoteHistoryEntry[];
+}
+
+export interface StudentInformatiqueNoteRow {
+  semestre: 1 | 2;
+  controle1: number | null;
+  controle2: number | null;
+  moyenne: number | null;
+}
+
+export interface StudentAuthProfile {
+  id: string;
+  username: string;
+  nom: string;
+  prenom: string;
+  classe: NiveauClasse;
+  groupe: GroupeClasse;
+  avatar: AvatarKey;
+  mustChangeCodeSecret: boolean;
+}
+
+export interface StudentSecuritySummary {
+  eleveId: string;
+  username: string;
+  nom: string;
+  prenom: string;
+  classe: NiveauClasse;
+  groupe: GroupeClasse;
+  hasCodeSecret: boolean;
+  mustChangeCodeSecret: boolean;
+  failedAttempts: number;
+  isLocked: boolean;
+  lockedUntil: string | null;
+}
+
+export interface ProfInformatiqueStudentRecord {
+  student: StudentSecuritySummary;
+  semesters: [InformatiqueSemesterNote, InformatiqueSemesterNote];
+}

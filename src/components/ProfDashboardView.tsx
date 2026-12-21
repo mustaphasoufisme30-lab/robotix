@@ -24,6 +24,7 @@ import {
   Pencil,
   Plus,
   Bot,
+  GraduationCap,
 } from 'lucide-react';
 import type {
   AiQuotaConfig,
@@ -67,6 +68,7 @@ import {
   getAvatarEmoji,
 } from '../utils/robotixLogic';
 import { ProfScratchSection } from './ProfScratchSection';
+import { ProfInformatiqueNotesSection } from './ProfInformatiqueNotesSection';
 import { useLanguage } from '../context/LanguageContext';
 import { formatLevelForLang, formatTargetGroupForLang } from '../utils/i18n';
 import { sanitizeSafeUrl } from '../utils/security';
@@ -164,6 +166,7 @@ interface ProfDashboardViewProps {
 
 type ProfSection =
   | 'dashboard'
+  | 'notes_informatique'
   | 'results'
   | 'scratch'
   | 'requests'
@@ -456,6 +459,21 @@ export function ProfDashboardView({
         >
           <Users className="w-4 h-4" aria-hidden="true" />
           <span>Élèves ({students.length})</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={section === 'notes_informatique'}
+          data-testid="prof-tab-notes-informatique"
+          onClick={() => setSection('notes_informatique')}
+          className={`px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2 whitespace-nowrap transition-colors ${
+            section === 'notes_informatique'
+              ? 'bg-indigo-600 text-white'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <GraduationCap className="w-4 h-4" aria-hidden="true" />
+          <span>Notes Informatique</span>
         </button>
         <button
           type="button"
@@ -818,6 +836,11 @@ export function ProfDashboardView({
             </div>
           )}
         </section>
+      )}
+
+      {/* SECTION 1A : NOTES INFORMATIQUE (S1 / S2 + HISTORIQUE + RÉINITIALISATION CODE) */}
+      {section === 'notes_informatique' && (
+        <ProfInformatiqueNotesSection students={students} />
       )}
 
       {/* SECTION 1B : RÉSULTATS DES ÉVALUATIONS ET EXERCICES FILTRÉS PAR CLASSE ET GROUPE */}
