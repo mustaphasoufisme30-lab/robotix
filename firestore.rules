@@ -372,6 +372,66 @@ service cloud.firestore {
         (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 40));
     }
 
+    function isValidStudentAuth(data) {
+      return data.keys().hasAll([
+          'eleveId', 'username', 'nom', 'prenom', 'classe', 'groupe', 'avatar',
+          'code_secret_hash', 'must_change_code_secret', 'failed_attempts',
+          'locked_until', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'eleveId', 'username', 'nom', 'prenom', 'classe', 'groupe', 'avatar',
+          'code_secret_hash', 'must_change_code_secret', 'failed_attempts',
+          'locked_until', 'updatedAt'
+        ]) &&
+        isValidId(data.eleveId) &&
+        data.username is string && data.username.size() >= 1 && data.username.size() <= 120 &&
+        data.nom is string && data.nom.size() <= 80 &&
+        data.prenom is string && data.prenom.size() <= 80 &&
+        isValidClasse(data.classe) &&
+        isValidGroupe(data.groupe) &&
+        isValidAvatar(data.avatar) &&
+        (data.code_secret_hash == null || (data.code_secret_hash is string && data.code_secret_hash.size() <= 200)) &&
+        data.must_change_code_secret is bool &&
+        data.failed_attempts is int && data.failed_attempts >= 0 && data.failed_attempts <= 10 &&
+        (data.locked_until == null || (data.locked_until is int && data.locked_until >= 0)) &&
+        data.updatedAt is string && data.updatedAt.size() <= 40;
+    }
+
+    function isValidInformatiqueGradeValue(val) {
+      return val == null || (val is number && val >= 0 && val <= 20);
+    }
+
+    function isValidInformatiqueNote(data) {
+      return data.keys().hasAll([
+          'eleveId', 'semestre', 'controle1', 'controle2',
+          'moyenne', 'updatedAt', 'updatedBy', 'historique'
+        ]) &&
+        data.keys().hasOnly([
+          'eleveId', 'semestre', 'controle1', 'controle2',
+          'moyenne', 'updatedAt', 'updatedBy', 'historique'
+        ]) &&
+        isValidId(data.eleveId) &&
+        data.semestre is int && data.semestre in [1, 2] &&
+        isValidInformatiqueGradeValue(data.controle1) &&
+        isValidInformatiqueGradeValue(data.controle2) &&
+        isValidInformatiqueGradeValue(data.moyenne) &&
+        (data.updatedAt == null || (data.updatedAt is string && data.updatedAt.size() <= 40)) &&
+        (data.updatedBy == null || (data.updatedBy is string && data.updatedBy.size() <= 180)) &&
+        data.historique is list &&
+        data.historique.size() <= 100 &&
+        (data.historique.size() == 0 || (
+          data.historique[0] is map &&
+          data.historique[0].keys().hasAll(['id', 'field', 'oldValue', 'newValue', 'modifiedBy', 'modifiedAt']) &&
+          data.historique[0].keys().hasOnly(['id', 'field', 'oldValue', 'newValue', 'modifiedBy', 'modifiedAt']) &&
+          data.historique[0].id is string && data.historique[0].id.size() <= 80 &&
+          data.historique[0].field in ['controle1', 'controle2'] &&
+          isValidInformatiqueGradeValue(data.historique[0].oldValue) &&
+          isValidInformatiqueGradeValue(data.historique[0].newValue) &&
+          data.historique[0].modifiedBy is string && data.historique[0].modifiedBy.size() <= 180 &&
+          data.historique[0].modifiedAt is string && data.historique[0].modifiedAt.size() <= 40
+        ));
+    }
+
     // --- COLLECTION RULES ---
 
     match /admins/{uid} {
@@ -589,6 +649,26 @@ service cloud.firestore {
       allow get: if isValidId(uid) && (isAdmin() || (isSignedIn() && request.auth.uid == uid));
       allow list: if isAdmin();
       allow create, update, delete: if isValidId(uid) && isAdmin();
+    }
+
+    match /student_auth/{eleveId} {
+      // Strictly restricted to verified Prof/Admin and server service account (never exposed to browser clients/students)
+      allow get: if isValidId(eleveId) && isProf();
+      allow list: if isProf();
+      allow create: if isValidId(eleveId) && isValidStudentAuth(incoming()) && isProf() && incoming().eleveId == eleveId;
+      allow update: if isValidId(eleveId) && isValidStudentAuth(incoming()) && isProf() && incoming().eleveId == existing().eleveId;
+      allow delete: if isValidId(eleveId) && isAdmin();
+    }
+
+    match /notes_informatique/{noteId} {
+      // Strictly read/write for verified Prof/Admin (students read their own notes ONLY via /api/eleve/mes-notes)
+      allow get: if isValidId(noteId) && isProf();
+      allow list: if isProf();
+      allow create: if isValidId(noteId) && isValidInformatiqueNote(incoming()) && isProf() && noteId == (incoming().eleveId + '_S' + string(incoming().semestre));
+      allow update: if isValidId(noteId) && isValidInformatiqueNote(incoming()) && isProf() &&
+        incoming().eleveId == existing().eleveId &&
+        incoming().semestre == existing().semestre;
+      allow delete: if isValidId(noteId) && isAdmin();
     }
   }
 }

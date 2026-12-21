@@ -319,4 +319,86 @@ describe('Firestore Security Rules (ROBOTIX)', async () => {
       })
     );
   });
+
+  it('7. student_auth and notes_informatique are strictly locked to Prof/Admin (zero direct student/public access)', async () => {
+    const anonDb = testEnv.unauthenticatedContext().firestore();
+    const studentDb = testEnv
+      .authenticatedContext('stu_uid_1', {
+        role: 'student',
+        studentId: 'student_1',
+      })
+      .firestore();
+    const profDb = testEnv
+      .authenticatedContext('prof_1', {
+        email: 'prof.test@robotix.ma',
+        email_verified: true,
+        role: 'prof',
+      })
+      .firestore();
+
+    await assertSucceeds(
+      setDoc(doc(profDb, 'student_auth', 'student_1'), {
+        eleveId: 'student_1',
+        username: 'benali.aya',
+        nom: 'BENALI',
+        prenom: 'AYA',
+        classe: 'CM2',
+        groupe: 'Groupe A',
+        avatar: 'fille',
+        code_secret_hash: null,
+        must_change_code_secret: true,
+        failed_attempts: 0,
+        locked_until: null,
+        updatedAt: '2026-12-21T10:00:00.000Z',
+      })
+    );
+
+    await assertSucceeds(
+      setDoc(doc(profDb, 'notes_informatique', 'student_1_S1'), {
+        eleveId: 'student_1',
+        semestre: 1,
+        controle1: 15,
+        controle2: 12.5,
+        moyenne: 13.75,
+        updatedAt: '2026-12-21T10:00:00.000Z',
+        updatedBy: 'prof.test@robotix.ma',
+        historique: [
+          {
+            id: 'h1',
+            field: 'controle1',
+            oldValue: null,
+            newValue: 15,
+            modifiedBy: 'prof.test@robotix.ma',
+            modifiedAt: '2026-12-21T10:00:00.000Z',
+          },
+        ],
+      })
+    );
+
+    // Unauthenticated & student direct reads/writes must be rejected
+    await assertFails(getDoc(doc(anonDb, 'student_auth', 'student_1')));
+    await assertFails(getDoc(doc(studentDb, 'student_auth', 'student_1')));
+    await assertFails(getDocs(collection(studentDb, 'student_auth')));
+    await assertFails(getDoc(doc(anonDb, 'notes_informatique', 'student_1_S1')));
+    await assertFails(getDoc(doc(studentDb, 'notes_informatique', 'student_1_S1')));
+    await assertFails(getDocs(collection(studentDb, 'notes_informatique')));
+    await assertFails(
+      updateDoc(doc(studentDb, 'notes_informatique', 'student_1_S1'), { controle1: 20 })
+    );
+
+    // Out-of-range grade (>20) must be rejected even for Prof
+    await assertFails(
+      setDoc(doc(profDb, 'notes_informatique', 'student_1_S2'), {
+        eleveId: 'student_1',
+        semestre: 2,
+        controle1: 25,
+        controle2: null,
+        moyenne: null,
+        updatedAt: '2026-12-21T10:00:00.000Z',
+        updatedBy: 'prof.test@robotix.ma',
+        historique: [],
+      })
+    );
+  });
 });
+

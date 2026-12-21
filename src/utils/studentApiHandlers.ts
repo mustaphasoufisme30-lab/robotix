@@ -6,24 +6,28 @@ import {
   type VerifyTokenOptions,
 } from './serverSecurity';
 import {
+  FirestoreRequestError,
+  type FirestoreAuthMode,
+} from './firestoreServerClient';
+import {
   LOCKOUT_DURATION_MS,
   MAX_FAILED_LOGIN_ATTEMPTS,
   extractBearerToken,
   generateTemporarySecretCode,
+  getStudentAuthRecord,
   getStudentReadOnlyNotes,
   hashSecretCode,
   isValidSecretCode,
   listProfInformatiqueRecords,
-  readSecureStore,
   resolveOrSeedStudentForLogin,
-  saveInformatiqueNotesInStore,
+  saveInformatiqueNotesInFirestore,
+  saveStudentAuthRecord,
   signInitialSetupToken,
   signStudentSessionToken,
   toPublicStudentProfile,
-  upsertStudentDirectoryInStore,
+  upsertStudentDirectoryInFirestore,
   verifySecretCode,
   verifySignedStudentToken,
-  writeSecureStore,
   type StudentAuthStoreOptions,
   type StudentDirectoryInput,
 } from './studentAuthAndGradesStore';
@@ -40,6 +44,7 @@ export interface StudentGradesHandlerOptions extends StudentAuthStoreOptions {
 }
 
 const MAX_BODY_BYTES = 512 * 1024;
+const SERVICE_ACCOUNT_AUTH: FirestoreAuthMode = { kind: 'service_account' };
 
 function sendJson(
   res: ServerResponse,
@@ -52,6 +57,22 @@ function sendJson(
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
   }
   res.end(JSON.stringify(payload));
+}
+
+function sendFirestoreError(res: ServerResponse, err: unknown, fallbackMessage: string): void {
+  if (err instanceof FirestoreRequestError) {
+    sendJson(res, err.status, {
+      ok: false,
+      errorCode: err.code,
+      error: err.message,
+    });
+    return;
+  }
+  sendJson(res, 500, {
+    ok: false,
+    errorCode: 'SERVER_INTERNAL_ERROR',
+    error: fallbackMessage,
+  });
 }
 
 async function readJsonBody(
@@ -221,124 +242,118 @@ export async function handleEleveLogin(
     return;
   }
 
-  const nowMs = (options.nowMs ?? Date.now)();
-  const student = await resolveOrSeedStudentForLogin(rawUsername, options);
-  if (!student) {
-    sendJson(res, 401, {
-      ok: false,
-      errorCode: 'INVALID_CREDENTIALS',
-      error: "Nom d'utilisateur ou code secret incorrect.",
-    });
-    return;
-  }
-
-  const store = readSecureStore(options.storePath);
-  const record = store.students[student.id];
-  if (!record) {
-    sendJson(res, 401, {
-      ok: false,
-      errorCode: 'INVALID_CREDENTIALS',
-      error: "Nom d'utilisateur ou code secret incorrect.",
-    });
-    return;
-  }
-
-  // Première connexion : aucun code secret encore créé -> forcer la création
-  if (!record.code_secret_hash) {
-    const setupToken = signInitialSetupToken(record, {
-      secret: options.sessionSecret,
-      nowMs,
-    });
-    sendJson(res, 200, {
-      ok: true,
-      needsInitialSetup: true,
-      setupToken,
-      username: record.username,
-      student: toPublicStudentProfile(record),
-    });
-    return;
-  }
-
-  // Vérifier si le compte est bloqué suite à 3 erreurs
-  if (typeof record.locked_until === 'number' && record.locked_until > nowMs) {
-    const remainingMs = record.locked_until - nowMs;
-    const remainingMinutes = Math.max(1, Math.ceil(remainingMs / 60_000));
-    sendJson(res, 423, {
-      ok: false,
-      errorCode: 'ACCOUNT_LOCKED',
-      lockedUntil: new Date(record.locked_until).toISOString(),
-      remainingMinutes,
-      error: `Compte bloqué temporairement après ${MAX_FAILED_LOGIN_ATTEMPTS} erreurs. Réessaie dans ${remainingMinutes} minute${remainingMinutes > 1 ? 's' : ''}.`,
-    });
-    return;
-  }
-
-  // Si la période de blocage est passée, on réinitialise le compteur
-  if (typeof record.locked_until === 'number' && record.locked_until <= nowMs) {
-    record.failed_attempts = 0;
-    record.locked_until = null;
-    writeSecureStore(store, options.storePath);
-  }
-
-  if (!rawCodeSecret) {
-    sendJson(res, 401, {
-      ok: false,
-      errorCode: 'CODE_SECRET_REQUIRED',
-      error: 'Entre ton code secret (4 à 8 chiffres) pour te connecter.',
-    });
-    return;
-  }
-
-  const isMatch = isValidSecretCode(rawCodeSecret)
-    ? await verifySecretCode(rawCodeSecret, record.code_secret_hash)
-    : false;
-
-  if (!isMatch) {
-    const nextAttempts = (record.failed_attempts || 0) + 1;
-    record.failed_attempts = nextAttempts;
-    record.updated_at = new Date(nowMs).toISOString();
-
-    if (nextAttempts >= MAX_FAILED_LOGIN_ATTEMPTS) {
-      record.locked_until = nowMs + LOCKOUT_DURATION_MS;
-      writeSecureStore(store, options.storePath);
-      sendJson(res, 423, {
+  try {
+    const nowMs = (options.nowMs ?? Date.now)();
+    const record = await resolveOrSeedStudentForLogin(rawUsername, options);
+    if (!record) {
+      sendJson(res, 401, {
         ok: false,
-        errorCode: 'ACCOUNT_LOCKED',
-        lockedUntil: new Date(record.locked_until).toISOString(),
-        remainingMinutes: 15,
-        error: 'Trop de codes incorrects (3/3). Ton compte est bloqué pendant 15 minutes.',
+        errorCode: 'INVALID_CREDENTIALS',
+        error: "Nom d'utilisateur ou code secret incorrect.",
       });
       return;
     }
 
-    writeSecureStore(store, options.storePath);
-    const remainingAttempts = MAX_FAILED_LOGIN_ATTEMPTS - nextAttempts;
-    sendJson(res, 401, {
-      ok: false,
-      errorCode: 'INVALID_CREDENTIALS',
-      remainingAttempts,
-      error: `Code secret incorrect. Il te reste ${remainingAttempts} tentative${remainingAttempts > 1 ? 's' : ''} avant blocage.`,
+    // Première connexion : aucun code secret encore créé -> forcer la création
+    if (!record.code_secret_hash) {
+      const setupToken = signInitialSetupToken(record, {
+        secret: options.sessionSecret,
+        nowMs,
+      });
+      sendJson(res, 200, {
+        ok: true,
+        needsInitialSetup: true,
+        setupToken,
+        username: record.username,
+        student: toPublicStudentProfile(record),
+      });
+      return;
+    }
+
+    // Vérifier si le compte est bloqué suite à 3 erreurs
+    if (typeof record.locked_until === 'number' && record.locked_until > nowMs) {
+      const remainingMs = record.locked_until - nowMs;
+      const remainingMinutes = Math.max(1, Math.ceil(remainingMs / 60_000));
+      sendJson(res, 423, {
+        ok: false,
+        errorCode: 'ACCOUNT_LOCKED',
+        lockedUntil: new Date(record.locked_until).toISOString(),
+        remainingMinutes,
+        error: `Compte bloqué temporairement après ${MAX_FAILED_LOGIN_ATTEMPTS} erreurs. Réessaie dans ${remainingMinutes} minute${remainingMinutes > 1 ? 's' : ''}.`,
+      });
+      return;
+    }
+
+    // Si la période de blocage est passée, on réinitialise le compteur
+    if (typeof record.locked_until === 'number' && record.locked_until <= nowMs) {
+      record.failed_attempts = 0;
+      record.locked_until = null;
+      record.updated_at = new Date(nowMs).toISOString();
+      await saveStudentAuthRecord(record, SERVICE_ACCOUNT_AUTH, options);
+    }
+
+    if (!rawCodeSecret) {
+      sendJson(res, 401, {
+        ok: false,
+        errorCode: 'CODE_SECRET_REQUIRED',
+        error: 'Entre ton code secret (4 à 8 chiffres) pour te connecter.',
+      });
+      return;
+    }
+
+    const isMatch = isValidSecretCode(rawCodeSecret)
+      ? await verifySecretCode(rawCodeSecret, record.code_secret_hash)
+      : false;
+
+    if (!isMatch) {
+      const nextAttempts = Math.min(10, (record.failed_attempts || 0) + 1);
+      record.failed_attempts = nextAttempts;
+      record.updated_at = new Date(nowMs).toISOString();
+
+      if (nextAttempts >= MAX_FAILED_LOGIN_ATTEMPTS) {
+        record.locked_until = nowMs + LOCKOUT_DURATION_MS;
+        await saveStudentAuthRecord(record, SERVICE_ACCOUNT_AUTH, options);
+        sendJson(res, 423, {
+          ok: false,
+          errorCode: 'ACCOUNT_LOCKED',
+          lockedUntil: new Date(record.locked_until).toISOString(),
+          remainingMinutes: 15,
+          error: 'Trop de codes incorrects (3/3). Ton compte est bloqué pendant 15 minutes.',
+        });
+        return;
+      }
+
+      await saveStudentAuthRecord(record, SERVICE_ACCOUNT_AUTH, options);
+      const remainingAttempts = MAX_FAILED_LOGIN_ATTEMPTS - nextAttempts;
+      sendJson(res, 401, {
+        ok: false,
+        errorCode: 'INVALID_CREDENTIALS',
+        remainingAttempts,
+        error: `Code secret incorrect. Il te reste ${remainingAttempts} tentative${remainingAttempts > 1 ? 's' : ''} avant blocage.`,
+      });
+      return;
+    }
+
+    // Connexion réussie : reset tentatives et blocage
+    record.failed_attempts = 0;
+    record.locked_until = null;
+    record.updated_at = new Date(nowMs).toISOString();
+    await saveStudentAuthRecord(record, SERVICE_ACCOUNT_AUTH, options);
+
+    const token = signStudentSessionToken(record, {
+      secret: options.sessionSecret,
+      nowMs,
     });
-    return;
+
+    sendJson(res, 200, {
+      ok: true,
+      token,
+      mustChangeCodeSecret: Boolean(record.must_change_code_secret),
+      student: toPublicStudentProfile(record),
+    });
+  } catch (err) {
+    sendFirestoreError(res, err, 'Impossible de vérifier la connexion élève pour le moment.');
   }
-
-  // Connexion réussie : reset tentatives et blocage
-  record.failed_attempts = 0;
-  record.locked_until = null;
-  record.updated_at = new Date(nowMs).toISOString();
-  writeSecureStore(store, options.storePath);
-
-  const token = signStudentSessionToken(record, {
-    secret: options.sessionSecret,
-    nowMs,
-  });
-
-  sendJson(res, 200, {
-    ok: true,
-    token,
-    mustChangeCodeSecret: Boolean(record.must_change_code_secret),
-    student: toPublicStudentProfile(record),
-  });
 }
 
 // POST /api/auth/eleve/set-code-secret
@@ -391,31 +406,101 @@ export async function handleEleveSetCodeSecret(
     return;
   }
 
-  const nowMs = (options.nowMs ?? Date.now)();
-  const store = readSecureStore(options.storePath);
+  try {
+    const nowMs = (options.nowMs ?? Date.now)();
 
-  // Mode 1 : Première création obligatoire (setupToken à usage unique tant que code_secret_hash === null)
-  if (setupToken) {
-    const verifiedSetup = verifySignedStudentToken(setupToken, 'initial_code_setup', {
+    // Mode 1 : Première création obligatoire (setupToken à usage unique tant que code_secret_hash === null)
+    if (setupToken) {
+      const verifiedSetup = verifySignedStudentToken(setupToken, 'initial_code_setup', {
+        secret: options.sessionSecret,
+        nowMs,
+      });
+      if (!verifiedSetup.ok) {
+        sendJson(res, 401, { ok: false, errorCode: 'INVALID_SETUP_TOKEN', error: verifiedSetup.error });
+        return;
+      }
+      const record = await getStudentAuthRecord(
+        verifiedSetup.payload.sub,
+        SERVICE_ACCOUNT_AUTH,
+        options
+      );
+      if (!record) {
+        sendJson(res, 404, { ok: false, error: 'Compte élève introuvable.' });
+        return;
+      }
+      if (record.code_secret_hash) {
+        sendJson(res, 403, {
+          ok: false,
+          errorCode: 'ALREADY_INITIALIZED',
+          error: 'Un code secret existe déjà pour ce compte. Connecte-toi avec ton code.',
+        });
+        return;
+      }
+
+      record.code_secret_hash = await hashSecretCode(newCode);
+      record.must_change_code_secret = false;
+      record.failed_attempts = 0;
+      record.locked_until = null;
+      record.updated_at = new Date(nowMs).toISOString();
+      await saveStudentAuthRecord(record, SERVICE_ACCOUNT_AUTH, options);
+
+      const token = signStudentSessionToken(record, {
+        secret: options.sessionSecret,
+        nowMs,
+      });
+      sendJson(res, 200, {
+        ok: true,
+        token,
+        student: toPublicStudentProfile(record),
+        message: 'Ton code secret a été créé !',
+      });
+      return;
+    }
+
+    // Modes 2 & 3 : Session élève authentifiée (changement forcé après reset Prof OU depuis Mon Profil)
+    const bearerToken = extractBearerToken(req.headers?.authorization);
+    const verifiedSession = verifySignedStudentToken(bearerToken, 'student_session', {
       secret: options.sessionSecret,
       nowMs,
     });
-    if (!verifiedSetup.ok) {
-      sendJson(res, 401, { ok: false, errorCode: 'INVALID_SETUP_TOKEN', error: verifiedSetup.error });
+    if (!verifiedSession.ok) {
+      sendJson(res, 401, {
+        ok: false,
+        errorCode: 'UNAUTHORIZED',
+        error: 'Connecte-toi d’abord avec ton compte élève.',
+      });
       return;
     }
-    const record = store.students[verifiedSetup.payload.sub];
+
+    const record = await getStudentAuthRecord(
+      verifiedSession.payload.sub,
+      SERVICE_ACCOUNT_AUTH,
+      options
+    );
     if (!record) {
       sendJson(res, 404, { ok: false, error: 'Compte élève introuvable.' });
       return;
     }
-    if (record.code_secret_hash) {
-      sendJson(res, 403, {
-        ok: false,
-        errorCode: 'ALREADY_INITIALIZED',
-        error: 'Un code secret existe déjà pour ce compte. Connecte-toi avec ton code.',
-      });
-      return;
+
+    // Changement volontaire depuis Mon Profil -> ancien code OBLIGATOIRE
+    if (!record.must_change_code_secret && record.code_secret_hash) {
+      if (!oldCode) {
+        sendJson(res, 400, {
+          ok: false,
+          errorCode: 'OLD_CODE_REQUIRED',
+          error: 'Entre ton ancien code secret pour le modifier.',
+        });
+        return;
+      }
+      const oldMatches = await verifySecretCode(oldCode, record.code_secret_hash);
+      if (!oldMatches) {
+        sendJson(res, 401, {
+          ok: false,
+          errorCode: 'OLD_CODE_INVALID',
+          error: 'L’ancien code secret est incorrect.',
+        });
+        return;
+      }
     }
 
     record.code_secret_hash = await hashSecretCode(newCode);
@@ -423,7 +508,7 @@ export async function handleEleveSetCodeSecret(
     record.failed_attempts = 0;
     record.locked_until = null;
     record.updated_at = new Date(nowMs).toISOString();
-    writeSecureStore(store, options.storePath);
+    await saveStudentAuthRecord(record, SERVICE_ACCOUNT_AUTH, options);
 
     const token = signStudentSessionToken(record, {
       secret: options.sessionSecret,
@@ -433,70 +518,11 @@ export async function handleEleveSetCodeSecret(
       ok: true,
       token,
       student: toPublicStudentProfile(record),
-      message: 'Ton code secret a été créé !',
+      message: 'Ton code secret a bien été mis à jour !',
     });
-    return;
+  } catch (err) {
+    sendFirestoreError(res, err, 'Impossible de mettre à jour ton code secret pour le moment.');
   }
-
-  // Modes 2 & 3 : Session élève authentifiée (changement forcé après reset Prof OU depuis Mon Profil)
-  const bearerToken = extractBearerToken(req.headers?.authorization);
-  const verifiedSession = verifySignedStudentToken(bearerToken, 'student_session', {
-    secret: options.sessionSecret,
-    nowMs,
-  });
-  if (!verifiedSession.ok) {
-    sendJson(res, 401, {
-      ok: false,
-      errorCode: 'UNAUTHORIZED',
-      error: 'Connecte-toi d’abord avec ton compte élève.',
-    });
-    return;
-  }
-
-  const record = store.students[verifiedSession.payload.sub];
-  if (!record) {
-    sendJson(res, 404, { ok: false, error: 'Compte élève introuvable.' });
-    return;
-  }
-
-  // Changement volontaire depuis Mon Profil -> ancien code OBLIGATOIRE
-  if (!record.must_change_code_secret && record.code_secret_hash) {
-    if (!oldCode) {
-      sendJson(res, 400, {
-        ok: false,
-        errorCode: 'OLD_CODE_REQUIRED',
-        error: 'Entre ton ancien code secret pour le modifier.',
-      });
-      return;
-    }
-    const oldMatches = await verifySecretCode(oldCode, record.code_secret_hash);
-    if (!oldMatches) {
-      sendJson(res, 401, {
-        ok: false,
-        errorCode: 'OLD_CODE_INVALID',
-        error: 'L’ancien code secret est incorrect.',
-      });
-      return;
-    }
-  }
-
-  record.code_secret_hash = await hashSecretCode(newCode);
-  record.must_change_code_secret = false;
-  record.failed_attempts = 0;
-  record.locked_until = null;
-  record.updated_at = new Date(nowMs).toISOString();
-  writeSecureStore(store, options.storePath);
-
-  const token = signStudentSessionToken(record, {
-    secret: options.sessionSecret,
-    nowMs,
-  });
-  sendJson(res, 200, {
-    ok: true,
-    token,
-    student: toPublicStudentProfile(record),
-    message: 'Ton code secret a bien été mis à jour !',
-  });
 }
 
 // GET /api/eleve/mes-notes
@@ -527,35 +553,42 @@ export async function handleEleveMesNotes(
     return;
   }
 
-  const store = readSecureStore(options.storePath);
-  const record = store.students[verified.payload.sub];
-  if (!record) {
-    sendJson(res, 404, { ok: false, error: 'Compte élève introuvable.' });
-    return;
-  }
+  try {
+    const record = await getStudentAuthRecord(
+      verified.payload.sub,
+      SERVICE_ACCOUNT_AUTH,
+      options
+    );
+    if (!record) {
+      sendJson(res, 404, { ok: false, error: 'Compte élève introuvable.' });
+      return;
+    }
 
-  if (record.must_change_code_secret || !record.code_secret_hash) {
-    sendJson(res, 403, {
-      ok: false,
-      errorCode: 'CODE_CHANGE_REQUIRED',
-      error: 'Crée ton nouveau code secret avant de consulter tes notes.',
+    if (record.must_change_code_secret || !record.code_secret_hash) {
+      sendJson(res, 403, {
+        ok: false,
+        errorCode: 'CODE_CHANGE_REQUIRED',
+        error: 'Crée ton nouveau code secret avant de consulter tes notes.',
+      });
+      return;
+    }
+
+    // SÉCURITÉ STRICTE : l'ID élève provient UNIQUEMENT du jeton signé (tout ?eleveId= ou ?id= dans l'URL est ignoré)
+    const semesters = await getStudentReadOnlyNotes(record.id, SERVICE_ACCOUNT_AUTH, options);
+    sendJson(res, 200, {
+      ok: true,
+      eleveId: record.id,
+      username: record.username,
+      nom: record.nom,
+      prenom: record.prenom,
+      classe: record.classe,
+      groupe: record.groupe,
+      readOnly: true,
+      semesters,
     });
-    return;
+  } catch (err) {
+    sendFirestoreError(res, err, 'Impossible de récupérer tes notes pour le moment.');
   }
-
-  // SÉCURITÉ STRICTE : l'ID élève provient UNIQUEMENT du jeton signé (tout ?eleveId= ou ?id= dans l'URL est ignoré)
-  const semesters = getStudentReadOnlyNotes(store, record.id);
-  sendJson(res, 200, {
-    ok: true,
-    eleveId: record.id,
-    username: record.username,
-    nom: record.nom,
-    prenom: record.prenom,
-    classe: record.classe,
-    groupe: record.groupe,
-    readOnly: true,
-    semesters,
-  });
 }
 
 // GET & POST /api/prof/notes
@@ -586,91 +619,107 @@ export async function handleProfNotes(
     return;
   }
 
-  const nowMs = (options.nowMs ?? Date.now)();
-  const nowIso = new Date(nowMs).toISOString();
-  const store = readSecureStore(options.storePath);
-
-  if (method === 'GET') {
-    sendJson(res, 200, {
-      ok: true,
-      records: listProfInformatiqueRecords(store, nowMs),
+  const profBearerToken = extractBearerToken(req.headers?.authorization);
+  if (!profBearerToken) {
+    sendJson(res, 401, {
+      ok: false,
+      errorCode: 'AUTH_ERROR',
+      error: 'Jeton Bearer professeur manquant.',
     });
     return;
   }
 
-  const parsed = await readJsonBody(req);
-  if (!parsed.ok) {
-    sendJson(res, parsed.status, { ok: false, error: parsed.error });
-    return;
-  }
+  // Transmission du jeton Firebase ID du Prof à Firestore : firestore.rules (isProf()) contrôle nativement chaque lecture/écriture.
+  const profAuth: FirestoreAuthMode = { kind: 'bearer', token: profBearerToken };
 
-  // Synchronisation optionnelle de l'annuaire élèves (sans jamais écraser les codes secrets ou blocages)
-  const syncList = sanitizeStudentListFromBody(parsed.body.students);
-  if (syncList.length > 0) {
-    upsertStudentDirectoryInStore(store, syncList, nowIso);
-  }
+  try {
+    const nowMs = (options.nowMs ?? Date.now)();
+    const nowIso = new Date(nowMs).toISOString();
 
-  const rawNotes = parsed.body.notes;
-  const noteUpdates = Array.isArray(rawNotes) ? rawNotes : [];
-
-  if (noteUpdates.length > 0) {
-    const formattedUpdates: Array<{
-      eleveId: string;
-      semestre: 1 | 2;
-      controle1?: unknown;
-      controle2?: unknown;
-    }> = [];
-
-    for (const rawItem of noteUpdates) {
-      if (!rawItem || typeof rawItem !== 'object') {
-        sendJson(res, 400, { ok: false, error: 'Format de note invalide.' });
-        return;
-      }
-      const item = rawItem as Record<string, unknown>;
-      const sem = Number(item.semestre);
-      if (sem !== 1 && sem !== 2) {
-        sendJson(res, 400, { ok: false, error: 'Le semestre doit être 1 ou 2.' });
-        return;
-      }
-      formattedUpdates.push({
-        eleveId: String(item.eleveId ?? ''),
-        semestre: sem as 1 | 2,
-        controle1: item.controle1,
-        controle2: item.controle2,
+    if (method === 'GET') {
+      const records = await listProfInformatiqueRecords(profAuth, nowMs, options);
+      sendJson(res, 200, {
+        ok: true,
+        records,
       });
-    }
-
-    const saveRes = saveInformatiqueNotesInStore(
-      store,
-      formattedUpdates,
-      authResult.user.email,
-      nowIso
-    );
-    if (!saveRes.ok) {
-      sendJson(res, 400, { ok: false, errorCode: 'VALIDATION_ERROR', error: saveRes.error });
       return;
     }
 
-    writeSecureStore(store, options.storePath);
+    const parsed = await readJsonBody(req);
+    if (!parsed.ok) {
+      sendJson(res, parsed.status, { ok: false, error: parsed.error });
+      return;
+    }
+
+    // Synchronisation optionnelle de l'annuaire élèves dans Firestore (sans jamais écraser les codes secrets ou blocages)
+    const syncList = sanitizeStudentListFromBody(parsed.body.students);
+    const studentsMap =
+      syncList.length > 0
+        ? await upsertStudentDirectoryInFirestore(syncList, profAuth, nowIso, options)
+        : undefined;
+
+    const rawNotes = parsed.body.notes;
+    const noteUpdates = Array.isArray(rawNotes) ? rawNotes : [];
+
+    if (noteUpdates.length > 0) {
+      const formattedUpdates: Array<{
+        eleveId: string;
+        semestre: 1 | 2;
+        controle1?: unknown;
+        controle2?: unknown;
+      }> = [];
+
+      for (const rawItem of noteUpdates) {
+        if (!rawItem || typeof rawItem !== 'object') {
+          sendJson(res, 400, { ok: false, error: 'Format de note invalide.' });
+          return;
+        }
+        const item = rawItem as Record<string, unknown>;
+        const sem = Number(item.semestre);
+        if (sem !== 1 && sem !== 2) {
+          sendJson(res, 400, { ok: false, error: 'Le semestre doit être 1 ou 2.' });
+          return;
+        }
+        formattedUpdates.push({
+          eleveId: String(item.eleveId ?? ''),
+          semestre: sem as 1 | 2,
+          controle1: item.controle1,
+          controle2: item.controle2,
+        });
+      }
+
+      const saveRes = await saveInformatiqueNotesInFirestore(
+        formattedUpdates,
+        authResult.user.email,
+        profAuth,
+        nowIso,
+        options
+      );
+      if (!saveRes.ok) {
+        sendJson(res, 400, { ok: false, errorCode: 'VALIDATION_ERROR', error: saveRes.error });
+        return;
+      }
+
+      const records = await listProfInformatiqueRecords(profAuth, nowMs, options, studentsMap);
+      sendJson(res, 200, {
+        ok: true,
+        message: 'Notes enregistrées',
+        updatedCount: saveRes.updatedCount,
+        records,
+      });
+      return;
+    }
+
+    const records = await listProfInformatiqueRecords(profAuth, nowMs, options, studentsMap);
     sendJson(res, 200, {
       ok: true,
-      message: 'Notes enregistrées',
-      updatedCount: saveRes.updatedCount,
-      records: listProfInformatiqueRecords(store, nowMs),
+      message: 'Liste synchronisée',
+      updatedCount: 0,
+      records,
     });
-    return;
+  } catch (err) {
+    sendFirestoreError(res, err, 'Impossible d’accéder aux notes dans Firestore.');
   }
-
-  // Si seule la synchronisation d'annuaire a été demandée
-  if (syncList.length > 0) {
-    writeSecureStore(store, options.storePath);
-  }
-  sendJson(res, 200, {
-    ok: true,
-    message: 'Liste synchronisée',
-    updatedCount: 0,
-    records: listProfInformatiqueRecords(store, nowMs),
-  });
 }
 
 // POST /api/prof/eleve/reset-code
@@ -699,6 +748,18 @@ export async function handleProfResetCode(
     return;
   }
 
+  const profBearerToken = extractBearerToken(req.headers?.authorization);
+  if (!profBearerToken) {
+    sendJson(res, 401, {
+      ok: false,
+      errorCode: 'AUTH_ERROR',
+      error: 'Jeton Bearer professeur manquant.',
+    });
+    return;
+  }
+
+  const profAuth: FirestoreAuthMode = { kind: 'bearer', token: profBearerToken };
+
   const parsed = await readJsonBody(req);
   if (!parsed.ok) {
     sendJson(res, parsed.status, { ok: false, error: parsed.error });
@@ -706,41 +767,44 @@ export async function handleProfResetCode(
   }
 
   const eleveId = String(parsed.body.eleveId ?? '').trim();
-  if (!eleveId || !/^[A-Za-z0-9_-]+$/.test(eleveId)) {
+  if (!eleveId || eleveId.length > 120 || !/^[A-Za-z0-9_-]+$/.test(eleveId)) {
     sendJson(res, 400, { ok: false, error: 'Identifiant élève invalide.' });
     return;
   }
 
-  const nowMs = (options.nowMs ?? Date.now)();
-  const nowIso = new Date(nowMs).toISOString();
-  const store = readSecureStore(options.storePath);
+  try {
+    const nowMs = (options.nowMs ?? Date.now)();
+    const nowIso = new Date(nowMs).toISOString();
 
-  if (parsed.body.student && typeof parsed.body.student === 'object') {
-    const list = sanitizeStudentListFromBody([parsed.body.student]);
-    if (list.length > 0) {
-      upsertStudentDirectoryInStore(store, list, nowIso);
+    if (parsed.body.student && typeof parsed.body.student === 'object') {
+      const list = sanitizeStudentListFromBody([parsed.body.student]);
+      if (list.length > 0) {
+        await upsertStudentDirectoryInFirestore(list, profAuth, nowIso, options);
+      }
     }
+
+    const record = await getStudentAuthRecord(eleveId, profAuth, options);
+    if (!record) {
+      sendJson(res, 404, { ok: false, error: 'Élève introuvable.' });
+      return;
+    }
+
+    const temporaryCode = generateTemporarySecretCode();
+    record.code_secret_hash = await hashSecretCode(temporaryCode);
+    record.must_change_code_secret = true;
+    record.failed_attempts = 0;
+    record.locked_until = null;
+    record.updated_at = nowIso;
+    await saveStudentAuthRecord(record, profAuth, options);
+
+    sendJson(res, 200, {
+      ok: true,
+      eleveId: record.id,
+      username: record.username,
+      temporaryCode,
+      message: "Code secret réinitialisé. L'élève devra choisir un nouveau code à sa prochaine connexion.",
+    });
+  } catch (err) {
+    sendFirestoreError(res, err, 'Impossible de réinitialiser le code secret dans Firestore.');
   }
-
-  const record = store.students[eleveId];
-  if (!record) {
-    sendJson(res, 404, { ok: false, error: 'Élève introuvable.' });
-    return;
-  }
-
-  const temporaryCode = generateTemporarySecretCode();
-  record.code_secret_hash = await hashSecretCode(temporaryCode);
-  record.must_change_code_secret = true;
-  record.failed_attempts = 0;
-  record.locked_until = null;
-  record.updated_at = nowIso;
-  writeSecureStore(store, options.storePath);
-
-  sendJson(res, 200, {
-    ok: true,
-    eleveId: record.id,
-    username: record.username,
-    temporaryCode,
-    message: "Code secret réinitialisé. L'élève devra choisir un nouveau code à sa prochaine connexion.",
-  });
 }

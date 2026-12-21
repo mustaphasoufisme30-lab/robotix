@@ -1,16 +1,22 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import fs from 'node:fs';
 import http from 'node:http';
-import os from 'node:os';
-import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { createApiApp } from '../../server';
 import {
+  clearCachedServiceAccountToken,
+  fromFirestoreFields,
+  toFirestoreFields,
+  type FirestoreAuthMode,
+  type FirestoreDocumentEntry,
+  type FirestoreDocumentRepository,
+} from './firestoreServerClient';
+import {
+  NOTES_INFORMATIQUE_COLLECTION,
+  STUDENT_AUTH_COLLECTION,
   computeSemesterAverage,
   normalizeStudentUsername,
   parseGradeInput,
-  readSecureStore,
 } from './studentAuthAndGradesStore';
 
 function signTestJwt(
@@ -29,20 +35,69 @@ function signTestJwt(
   return `${header}.${body}.${sig}`;
 }
 
-describe('Student Secret-Code Auth & Informatique Grades Security', () => {
+function createInMemoryFirestoreRepository(): {
+  adapter: FirestoreDocumentRepository;
+  collections: Map<string, Map<string, Record<string, unknown>>>;
+  authCalls: Array<{ op: string; collection: string; docId?: string; auth: FirestoreAuthMode }>;
+} {
+  const collections = new Map<string, Map<string, Record<string, unknown>>>();
+  const authCalls: Array<{ op: string; collection: string; docId?: string; auth: FirestoreAuthMode }> = [];
+
+  const ensureCol = (col: string) => {
+    let map = collections.get(col);
+    if (!map) {
+      map = new Map<string, Record<string, unknown>>();
+      collections.set(col, map);
+    }
+    return map;
+  };
+
+  // Clone through Firestore field codec to verify strict Firestore serialization fidelity
+  const roundTrip = (doc: Record<string, unknown>) =>
+    fromFirestoreFields(toFirestoreFields(doc));
+
+  const adapter: FirestoreDocumentRepository = {
+    async getDoc(collection, docId, auth) {
+      authCalls.push({ op: 'getDoc', collection, docId, auth });
+      const data = collections.get(collection)?.get(docId);
+      return data ? roundTrip(data) : null;
+    },
+    async listDocs(collection, auth) {
+      authCalls.push({ op: 'listDocs', collection, auth });
+      const entries: FirestoreDocumentEntry[] = [];
+      for (const [id, data] of collections.get(collection)?.entries() ?? []) {
+        entries.push({ id, data: roundTrip(data) });
+      }
+      return entries;
+    },
+    async setDoc(collection, docId, data, auth) {
+      authCalls.push({ op: 'setDoc', collection, docId, auth });
+      ensureCol(collection).set(docId, roundTrip(data));
+    },
+    async deleteDoc(collection, docId, auth) {
+      authCalls.push({ op: 'deleteDoc', collection, docId, auth });
+      collections.get(collection)?.delete(docId);
+    },
+  };
+
+  return { adapter, collections, authCalls };
+}
+
+describe('Student Secret-Code Auth & Informatique Grades (Firestore-backed)', () => {
   const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', {
     modulusLength: 2048,
   });
   const publicPem = publicKey.export({ type: 'spki', format: 'pem' }).toString();
   const certsOverride = { 'prof-test-key': publicPem };
 
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'robotix-grades-test-'));
-  const storePath = path.join(tempDir, 'secure-store.json');
   const sessionSecret = 'test-session-secret-key-at-least-32-chars-long';
+  const memoryDb = createInMemoryFirestoreRepository();
 
   let currentNowMs = Date.now();
   let server: http.Server;
+  let unconfiguredServer: http.Server;
   let baseUrl = '';
+  let unconfiguredBaseUrl = '';
   let profJwt = '';
 
   const roster = [
@@ -67,6 +122,7 @@ describe('Student Secret-Code Auth & Informatique Grades Security', () => {
   before(async () => {
     process.env.ROBOTIX_SKIP_AUTO_LISTEN = 'true';
     process.env.RATE_LIMIT_STUDENT_AUTH_MAX = '100';
+    clearCachedServiceAccountToken();
 
     const nowSec = Math.floor(currentNowMs / 1000);
     profJwt = signTestJwt(
@@ -85,7 +141,7 @@ describe('Student Secret-Code Auth & Informatique Grades Security', () => {
     const app = createApiApp({
       verifyTokenOptions: { certsOverride, nowSec },
       studentGradesOptions: {
-        storePath,
+        firestoreAdapter: memoryDb.adapter,
         sessionSecret,
         nowMs: () => currentNowMs,
         disableRemoteLookup: true,
@@ -101,14 +157,33 @@ describe('Student Secret-Code Auth & Informatique Grades Security', () => {
         resolve();
       });
     });
+
+    // Separate app instance using the REAL default Firestore REST adapter (no mock injected)
+    const unconfiguredApp = createApiApp({
+      verifyTokenOptions: { certsOverride, nowSec },
+      studentGradesOptions: {
+        sessionSecret,
+        nowMs: () => currentNowMs,
+      },
+    });
+
+    await new Promise<void>((resolve) => {
+      unconfiguredServer = unconfiguredApp.listen(0, '127.0.0.1', () => {
+        const addr = unconfiguredServer.address();
+        if (addr && typeof addr === 'object') {
+          unconfiguredBaseUrl = `http://127.0.0.1:${addr.port}`;
+        }
+        resolve();
+      });
+    });
   });
 
   after(async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
-    fs.rmSync(tempDir, { recursive: true, force: true });
+    await new Promise<void>((resolve) => unconfiguredServer.close(() => resolve()));
   });
 
-  it('Unit helpers normalize usernames, parse grades 0..20 (empty=null), and compute averages', () => {
+  it('Unit helpers normalize usernames, parse grades 0..20 (empty=null), compute averages, and round-trip Firestore fields', () => {
     assert.equal(normalizeStudentUsername('BENALI', 'AYA'), 'benali.aya');
     assert.equal(normalizeStudentUsername('El Fassi', 'Adám'), 'el.fassi.adam');
 
@@ -122,9 +197,55 @@ describe('Student Secret-Code Auth & Informatique Grades Security', () => {
     assert.equal(computeSemesterAverage(15, 12.5), 13.75);
     assert.equal(computeSemesterAverage(15, null), null);
     assert.equal(computeSemesterAverage(null, null), null);
+
+    const payload = {
+      eleveId: 'eleve_aya',
+      semestre: 1,
+      controle1: 15,
+      controle2: 12.5,
+      moyenne: 13.75,
+      updatedAt: '2026-12-21T10:00:00.000Z',
+      updatedBy: 'mustaphasoufisme@gmail.com',
+      historique: [
+        {
+          id: 'h1',
+          field: 'controle1',
+          oldValue: null,
+          newValue: 15,
+          modifiedBy: 'mustaphasoufisme@gmail.com',
+          modifiedAt: '2026-12-21T10:00:00.000Z',
+        },
+      ],
+    };
+    const encoded = toFirestoreFields(payload);
+    assert.deepEqual(encoded.semestre, { integerValue: '1' });
+    assert.deepEqual(encoded.controle2, { doubleValue: 12.5 });
+    assert.deepEqual(fromFirestoreFields(encoded), payload);
   });
 
-  it('Enforces full flow: Prof sync, forced first-time code setup (bcrypt), login, lockout, RBAC, IDOR prevention, history, and reset', async () => {
+  it('Fails cleanly with HTTP 503 CONFIGURATION_REQUIRED on student login if FIREBASE_SERVICE_ACCOUNT_JSON is missing (no local JSON fallback)', async () => {
+    const prevJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+    const prevPath = process.env.GOOGLE_APPLICATION_CREDENTIALS;
+    delete process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+    delete process.env.GOOGLE_APPLICATION_CREDENTIALS;
+    clearCachedServiceAccountToken();
+    try {
+      const res = await fetch(`${unconfiguredBaseUrl}/api/auth/eleve/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'benali.aya' }),
+      });
+      assert.equal(res.status, 503);
+      const body = (await res.json()) as { ok: boolean; errorCode: string };
+      assert.equal(body.ok, false);
+      assert.equal(body.errorCode, 'CONFIGURATION_REQUIRED');
+    } finally {
+      if (prevJson !== undefined) process.env.FIREBASE_SERVICE_ACCOUNT_JSON = prevJson;
+      if (prevPath !== undefined) process.env.GOOGLE_APPLICATION_CREDENTIALS = prevPath;
+    }
+  });
+
+  it('Enforces full Firestore flow: Prof Bearer pass-through, forced first-time code setup (bcrypt), login, lockout, RBAC, IDOR prevention, history, and reset', async () => {
     // 1. Unauthenticated /api/prof/notes is blocked (401)
     const unauthProf = await fetch(`${baseUrl}/api/prof/notes`);
     assert.equal(unauthProf.status, 401);
@@ -155,6 +276,20 @@ describe('Student Secret-Code Auth & Informatique Grades Security', () => {
     assert.equal(saveInitialBody.message, 'Notes enregistrées');
     assert.equal(JSON.stringify(saveInitialBody).includes('code_secret_hash'), false);
 
+    // Confirm Prof writes forwarded Prof's Firebase ID Bearer token directly to Firestore collections
+    const profWriteCalls = memoryDb.authCalls.filter(
+      (c) => c.op === 'setDoc' && c.auth.kind === 'bearer' && c.auth.token === profJwt
+    );
+    assert.ok(profWriteCalls.some((c) => c.collection === STUDENT_AUTH_COLLECTION));
+    assert.ok(profWriteCalls.some((c) => c.collection === NOTES_INFORMATIQUE_COLLECTION));
+
+    // Confirm S2 empty note was NOT saved as 0 (remains absent/null)
+    const storedS1 = memoryDb.collections.get(NOTES_INFORMATIQUE_COLLECTION)?.get('eleve_aya_S1');
+    assert.equal(storedS1?.controle1, 15);
+    assert.equal(storedS1?.controle2, 12.5);
+    assert.equal(storedS1?.moyenne, 13.75);
+    assert.equal(memoryDb.collections.get(NOTES_INFORMATIQUE_COLLECTION)?.get('eleve_aya_S2'), undefined);
+
     // 3. Invalid grade (>20) is rejected by server
     const badGrade = await fetch(`${baseUrl}/api/prof/notes`, {
       method: 'POST',
@@ -168,7 +303,7 @@ describe('Student Secret-Code Auth & Informatique Grades Security', () => {
     });
     assert.equal(badGrade.status, 400);
 
-    // 4. First-time student login returns needsInitialSetup + setupToken (no access yet!)
+    // 4. First-time student login uses service_account auth mode and returns needsInitialSetup + setupToken
     const firstLogin = await fetch(`${baseUrl}/api/auth/eleve/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -184,6 +319,11 @@ describe('Student Secret-Code Auth & Informatique Grades Security', () => {
     assert.equal(firstLoginBody.needsInitialSetup, true);
     assert.equal(firstLoginBody.token, undefined);
     assert.ok(firstLoginBody.setupToken);
+    assert.ok(
+      memoryDb.authCalls.some(
+        (c) => c.collection === STUDENT_AUTH_COLLECTION && c.auth.kind === 'service_account'
+      )
+    );
 
     // Reject non-numeric or too-short secret code
     const weakCode = await fetch(`${baseUrl}/api/auth/eleve/set-code-secret`, {
@@ -212,9 +352,9 @@ describe('Student Secret-Code Auth & Informatique Grades Security', () => {
     assert.equal(setupBody.ok, true);
     const ayaToken = setupBody.token;
 
-    // Verify secret code is stored strictly as bcrypt hash, NEVER plaintext!
-    const storedAfterSetup = readSecureStore(storePath);
-    const ayaHash = storedAfterSetup.students.eleve_aya.code_secret_hash ?? '';
+    // Verify secret code is stored strictly as bcrypt hash in Firestore student_auth, NEVER plaintext!
+    const storedAya = memoryDb.collections.get(STUDENT_AUTH_COLLECTION)?.get('eleve_aya');
+    const ayaHash = String(storedAya?.code_secret_hash ?? '');
     assert.ok(ayaHash.startsWith('$2'));
     assert.equal(ayaHash.includes('2468'), false);
 
@@ -268,7 +408,6 @@ describe('Student Secret-Code Auth & Informatique Grades Security', () => {
         moyenne: number | null;
       }>;
     };
-    // MUST return Aya's own notes (15, 12.5, 13.75), NEVER Youssef's (18, 19)
     assert.equal(idorBody.eleveId, 'eleve_aya');
     assert.equal(idorBody.semesters[0].controle1, 15);
     assert.equal(idorBody.semesters[0].controle2, 12.5);

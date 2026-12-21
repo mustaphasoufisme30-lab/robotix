@@ -1,6 +1,4 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
 import bcrypt from 'bcryptjs';
 import type {
   AvatarKey,
@@ -14,13 +12,22 @@ import type {
   StudentInformatiqueNoteRow,
   StudentSecuritySummary,
 } from '../types';
+import {
+  defaultFirestoreAdapter,
+  type FirestoreAuthMode,
+  type FirestoreDocumentRepository,
+} from './firestoreServerClient';
+
+export const STUDENT_AUTH_COLLECTION = 'student_auth';
+export const NOTES_INFORMATIQUE_COLLECTION = 'notes_informatique';
+export const STUDENTS_DIRECTORY_COLLECTION = 'students';
 
 export const MAX_FAILED_LOGIN_ATTEMPTS = 3;
 export const LOCKOUT_DURATION_MS = 15 * 60 * 1000;
 export const STUDENT_SESSION_TTL_SEC = 8 * 60 * 60;
 export const INITIAL_SETUP_TTL_SEC = 10 * 60;
 const BCRYPT_SALT_ROUNDS = 10;
-const FIREBASE_PROJECT_ID = 'robotix-68abe';
+const MAX_HISTORY_ENTRIES = 100;
 
 export interface StoredStudentAuthRecord {
   id: string;
@@ -47,12 +54,6 @@ export interface StoredInformatiqueNote {
   historique: InformatiqueNoteHistoryEntry[];
 }
 
-export interface RobotixSecureStoreData {
-  version: 1;
-  students: Record<string, StoredStudentAuthRecord>;
-  notes_informatique: Record<string, StoredInformatiqueNote>;
-}
-
 export interface StudentDirectoryInput {
   id: string;
   nom: string;
@@ -72,7 +73,7 @@ export interface StudentTokenPayload {
 }
 
 export interface StudentAuthStoreOptions {
-  storePath?: string;
+  firestoreAdapter?: FirestoreDocumentRepository;
   sessionSecret?: string;
   nowMs?: () => number;
   disableRemoteLookup?: boolean;
@@ -81,6 +82,10 @@ export interface StudentAuthStoreOptions {
 
 const VALID_CLASSES = new Set<NiveauClasse>(['CP', 'CE1', 'CE2', 'CM1', 'CM2', '6ème']);
 const VALID_GROUPES = new Set<GroupeClasse>(['Groupe A', 'Groupe B']);
+
+function getAdapter(options: StudentAuthStoreOptions): FirestoreDocumentRepository {
+  return options.firestoreAdapter ?? defaultFirestoreAdapter;
+}
 
 function getFallbackSessionSecret(): string {
   const g = globalThis as { __robotixSessionSecret?: string };
@@ -111,8 +116,8 @@ export function normalizeStudentUsername(nom: string, prenom: string): string {
 
   const n = cleanPart(nom);
   const p = cleanPart(prenom);
-  if (n && p) return `${n}.${p}`;
-  return n || p || 'eleve';
+  if (n && p) return `${n}.${p}`.slice(0, 120);
+  return (n || p || 'eleve').slice(0, 120);
 }
 
 export function normalizeUsernameInput(raw: string): string {
@@ -122,7 +127,8 @@ export function normalizeUsernameInput(raw: string): string {
     .replace(/[\s_]+/g, '.')
     .replace(/[^a-z0-9.]+/g, '')
     .replace(/\.{2,}/g, '.')
-    .replace(/^\.+|\.+$/g, '');
+    .replace(/^\.+|\.+$/g, '')
+    .slice(0, 120);
 }
 
 export function isValidSecretCode(raw: unknown): raw is string {
@@ -191,54 +197,8 @@ export function formatGradeDisplay(value: number | null | undefined): string {
   return value.toFixed(2);
 }
 
-function createEmptyStore(): RobotixSecureStoreData {
-  return {
-    version: 1,
-    students: {},
-    notes_informatique: {},
-  };
-}
-
-function noteKey(eleveId: string, semestre: 1 | 2): string {
+export function informatiqueNoteDocId(eleveId: string, semestre: 1 | 2): string {
   return `${eleveId}_S${semestre}`;
-}
-
-export function resolveStoreFilePath(override?: string): string {
-  if (override) return path.resolve(override);
-  const envPath = String(process.env.ROBOTIX_SECURE_STORE_PATH ?? '').trim();
-  if (envPath) return path.resolve(envPath);
-  return path.resolve(process.cwd(), 'data', 'robotix-secure-store.json');
-}
-
-export function readSecureStore(storePath?: string): RobotixSecureStoreData {
-  const filePath = resolveStoreFilePath(storePath);
-  try {
-    if (!fs.existsSync(filePath)) {
-      return createEmptyStore();
-    }
-    const raw = fs.readFileSync(filePath, 'utf8');
-    if (!raw.trim()) return createEmptyStore();
-    const parsed = JSON.parse(raw) as Partial<RobotixSecureStoreData>;
-    return {
-      version: 1,
-      students: parsed.students && typeof parsed.students === 'object' ? parsed.students : {},
-      notes_informatique:
-        parsed.notes_informatique && typeof parsed.notes_informatique === 'object'
-          ? parsed.notes_informatique
-          : {},
-    };
-  } catch {
-    return createEmptyStore();
-  }
-}
-
-export function writeSecureStore(data: RobotixSecureStoreData, storePath?: string): void {
-  const filePath = resolveStoreFilePath(storePath);
-  const dir = path.dirname(filePath);
-  fs.mkdirSync(dir, { recursive: true });
-  const tmpFile = `${filePath}.${process.pid}.${Date.now()}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-  fs.writeFileSync(tmpFile, JSON.stringify(data, null, 2), { encoding: 'utf8', mode: 0o600 });
-  fs.renameSync(tmpFile, filePath);
 }
 
 function signTokenPayload(payload: StudentTokenPayload, secretOverride?: string): string {
@@ -357,64 +317,160 @@ function sanitizeDirectoryEntry(input: StudentDirectoryInput): StudentDirectoryI
   };
 }
 
+function toNullableNumber(val: unknown): number | null {
+  if (typeof val === 'number' && Number.isFinite(val)) return val;
+  return null;
+}
+
+function toNullableString(val: unknown, maxLen: number): string | null {
+  if (typeof val !== 'string') return null;
+  const trimmed = val.trim();
+  return trimmed ? trimmed.slice(0, maxLen) : null;
+}
+
+function sanitizeHistoryEntry(raw: unknown): InformatiqueNoteHistoryEntry | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const item = raw as Record<string, unknown>;
+  const field = item.field === 'controle2' ? 'controle2' : item.field === 'controle1' ? 'controle1' : null;
+  if (!field) return null;
+  return {
+    id: String(item.id ?? crypto.randomUUID()).slice(0, 80),
+    field,
+    oldValue: toNullableNumber(item.oldValue),
+    newValue: toNullableNumber(item.newValue),
+    modifiedBy: String(item.modifiedBy ?? '').slice(0, 180),
+    modifiedAt: String(item.modifiedAt ?? '').slice(0, 40),
+  };
+}
+
+export function studentAuthFromFirestoreDoc(
+  docId: string,
+  data: Record<string, unknown>
+): StoredStudentAuthRecord {
+  const nom = String(data.nom ?? '').trim().slice(0, 80);
+  const prenom = String(data.prenom ?? '').trim().slice(0, 80);
+  const rawUsername = String(data.username ?? '').trim();
+  const username = rawUsername
+    ? normalizeUsernameInput(rawUsername)
+    : normalizeStudentUsername(nom, prenom);
+  const rawAttempts = typeof data.failed_attempts === 'number' ? Math.trunc(data.failed_attempts) : 0;
+  const failedAttempts = Math.min(10, Math.max(0, rawAttempts));
+  const lockedUntil =
+    typeof data.locked_until === 'number' && Number.isFinite(data.locked_until)
+      ? Math.trunc(data.locked_until)
+      : null;
+  const hash = toNullableString(data.code_secret_hash, 200);
+
+  return {
+    id: String(data.eleveId ?? docId).trim() || docId,
+    username,
+    nom,
+    prenom,
+    classe: sanitizeClasse(data.classe),
+    groupe: sanitizeGroupe(data.groupe),
+    avatar: sanitizeAvatar(data.avatar),
+    code_secret_hash: hash,
+    must_change_code_secret: Boolean(data.must_change_code_secret ?? !hash),
+    failed_attempts: failedAttempts,
+    locked_until: lockedUntil,
+    updated_at: String(data.updatedAt ?? data.updated_at ?? new Date().toISOString()).slice(0, 40),
+  };
+}
+
+export function studentAuthToFirestoreDoc(
+  record: StoredStudentAuthRecord
+): Record<string, unknown> {
+  return {
+    eleveId: record.id.slice(0, 120),
+    username: record.username.slice(0, 120),
+    nom: record.nom.slice(0, 80),
+    prenom: record.prenom.slice(0, 80),
+    classe: sanitizeClasse(record.classe),
+    groupe: sanitizeGroupe(record.groupe),
+    avatar: sanitizeAvatar(record.avatar),
+    code_secret_hash: record.code_secret_hash ? record.code_secret_hash.slice(0, 200) : null,
+    must_change_code_secret: Boolean(record.must_change_code_secret || !record.code_secret_hash),
+    failed_attempts: Math.min(10, Math.max(0, Math.trunc(record.failed_attempts || 0))),
+    locked_until:
+      typeof record.locked_until === 'number' && Number.isFinite(record.locked_until)
+        ? Math.trunc(record.locked_until)
+        : null,
+    updatedAt: String(record.updated_at || new Date().toISOString()).slice(0, 40),
+  };
+}
+
+export function noteFromFirestoreDoc(
+  eleveId: string,
+  semestre: 1 | 2,
+  data: Record<string, unknown> | null
+): StoredInformatiqueNote {
+  if (!data) {
+    return {
+      eleve_id: eleveId,
+      semestre,
+      controle1: null,
+      controle2: null,
+      updatedAt: null,
+      updatedBy: null,
+      historique: [],
+    };
+  }
+  const rawHistory = Array.isArray(data.historique) ? data.historique : [];
+  const historique = rawHistory
+    .map((entry) => sanitizeHistoryEntry(entry))
+    .filter((entry): entry is InformatiqueNoteHistoryEntry => entry !== null)
+    .slice(0, MAX_HISTORY_ENTRIES);
+
+  return {
+    eleve_id: eleveId,
+    semestre,
+    controle1: toNullableNumber(data.controle1),
+    controle2: toNullableNumber(data.controle2),
+    updatedAt: toNullableString(data.updatedAt, 40),
+    updatedBy: toNullableString(data.updatedBy, 180),
+    historique,
+  };
+}
+
+export function noteToFirestoreDoc(note: StoredInformatiqueNote): Record<string, unknown> {
+  const controle1 = note.controle1 === null ? null : Math.round(note.controle1 * 100) / 100;
+  const controle2 = note.controle2 === null ? null : Math.round(note.controle2 * 100) / 100;
+  return {
+    eleveId: note.eleve_id.slice(0, 120),
+    semestre: note.semestre,
+    controle1,
+    controle2,
+    moyenne: computeSemesterAverage(controle1, controle2),
+    updatedAt: note.updatedAt ? note.updatedAt.slice(0, 40) : null,
+    updatedBy: note.updatedBy ? note.updatedBy.slice(0, 180) : null,
+    historique: (note.historique ?? []).slice(0, MAX_HISTORY_ENTRIES).map((h) => ({
+      id: String(h.id).slice(0, 80),
+      field: h.field,
+      oldValue: toNullableNumber(h.oldValue),
+      newValue: toNullableNumber(h.newValue),
+      modifiedBy: String(h.modifiedBy).slice(0, 180),
+      modifiedAt: String(h.modifiedAt).slice(0, 40),
+    })),
+  };
+}
+
 function ensureUniqueUsername(
-  store: RobotixSecureStoreData,
+  studentsMap: Map<string, StoredStudentAuthRecord>,
   studentId: string,
   baseUsername: string
 ): string {
-  const takenByOther = (candidate: string) =>
-    Object.values(store.students).some(
-      (s) => s.id !== studentId && s.username === candidate
-    );
+  const takenByOther = (candidate: string) => {
+    for (const s of studentsMap.values()) {
+      if (s.id !== studentId && s.username === candidate) return true;
+    }
+    return false;
+  };
   if (!takenByOther(baseUsername)) return baseUsername;
   let suffix = 2;
   while (takenByOther(`${baseUsername}${suffix}`)) {
     suffix += 1;
   }
-  return `${baseUsername}${suffix}`;
-}
-
-export function upsertStudentDirectoryInStore(
-  store: RobotixSecureStoreData,
-  entries: StudentDirectoryInput[],
-  nowIso: string
-): void {
-  for (const rawEntry of entries) {
-    const clean = sanitizeDirectoryEntry(rawEntry);
-    if (!clean) continue;
-    const existing = store.students[clean.id];
-    if (existing) {
-      existing.nom = clean.nom;
-      existing.prenom = clean.prenom;
-      existing.classe = clean.classe;
-      existing.groupe = clean.groupe;
-      existing.avatar = clean.avatar ?? existing.avatar;
-      if (!existing.username) {
-        existing.username = ensureUniqueUsername(
-          store,
-          clean.id,
-          normalizeStudentUsername(clean.nom, clean.prenom)
-        );
-      }
-      existing.updated_at = nowIso;
-    } else {
-      const baseUsername = normalizeStudentUsername(clean.nom, clean.prenom);
-      store.students[clean.id] = {
-        id: clean.id,
-        username: ensureUniqueUsername(store, clean.id, baseUsername),
-        nom: clean.nom,
-        prenom: clean.prenom,
-        classe: clean.classe,
-        groupe: clean.groupe,
-        avatar: clean.avatar ?? 'garcon',
-        code_secret_hash: null,
-        must_change_code_secret: true,
-        failed_attempts: 0,
-        locked_until: null,
-        updated_at: nowIso,
-      };
-    }
-  }
+  return `${baseUsername}${suffix}`.slice(0, 120);
 }
 
 export function toPublicStudentProfile(
@@ -452,32 +508,88 @@ export function toStudentSecuritySummary(
   };
 }
 
-export function getSemesterNoteFromStore(
-  store: RobotixSecureStoreData,
-  eleveId: string,
-  semestre: 1 | 2
+export function toInformatiqueSemesterNote(
+  stored: StoredInformatiqueNote
 ): InformatiqueSemesterNote {
-  const stored = store.notes_informatique[noteKey(eleveId, semestre)];
-  const controle1 = stored?.controle1 ?? null;
-  const controle2 = stored?.controle2 ?? null;
+  const controle1 = stored.controle1 ?? null;
+  const controle2 = stored.controle2 ?? null;
   return {
-    eleveId,
-    semestre,
+    eleveId: stored.eleve_id,
+    semestre: stored.semestre,
     controle1,
     controle2,
     moyenne: computeSemesterAverage(controle1, controle2),
-    updatedAt: stored?.updatedAt ?? null,
-    updatedBy: stored?.updatedBy ?? null,
-    historique: Array.isArray(stored?.historique) ? stored.historique : [],
+    updatedAt: stored.updatedAt ?? null,
+    updatedBy: stored.updatedBy ?? null,
+    historique: Array.isArray(stored.historique) ? stored.historique : [],
   };
 }
 
-export function getStudentReadOnlyNotes(
-  store: RobotixSecureStoreData,
-  eleveId: string
-): [StudentInformatiqueNoteRow, StudentInformatiqueNoteRow] {
-  const s1 = getSemesterNoteFromStore(store, eleveId, 1);
-  const s2 = getSemesterNoteFromStore(store, eleveId, 2);
+export async function getStudentAuthRecord(
+  eleveId: string,
+  auth: FirestoreAuthMode,
+  options: StudentAuthStoreOptions = {}
+): Promise<StoredStudentAuthRecord | null> {
+  const repo = getAdapter(options);
+  const data = await repo.getDoc(STUDENT_AUTH_COLLECTION, eleveId, auth);
+  if (!data) return null;
+  return studentAuthFromFirestoreDoc(eleveId, data);
+}
+
+export async function saveStudentAuthRecord(
+  record: StoredStudentAuthRecord,
+  auth: FirestoreAuthMode,
+  options: StudentAuthStoreOptions = {}
+): Promise<void> {
+  const repo = getAdapter(options);
+  await repo.setDoc(
+    STUDENT_AUTH_COLLECTION,
+    record.id,
+    studentAuthToFirestoreDoc(record),
+    auth
+  );
+}
+
+export async function listStudentAuthRecords(
+  auth: FirestoreAuthMode,
+  options: StudentAuthStoreOptions = {}
+): Promise<Map<string, StoredStudentAuthRecord>> {
+  const repo = getAdapter(options);
+  const entries = await repo.listDocs(STUDENT_AUTH_COLLECTION, auth);
+  const map = new Map<string, StoredStudentAuthRecord>();
+  for (const entry of entries) {
+    const rec = studentAuthFromFirestoreDoc(entry.id, entry.data);
+    map.set(rec.id, rec);
+  }
+  return map;
+}
+
+export async function getSemesterNoteFromFirestore(
+  eleveId: string,
+  semestre: 1 | 2,
+  auth: FirestoreAuthMode,
+  options: StudentAuthStoreOptions = {}
+): Promise<StoredInformatiqueNote> {
+  const repo = getAdapter(options);
+  const data = await repo.getDoc(
+    NOTES_INFORMATIQUE_COLLECTION,
+    informatiqueNoteDocId(eleveId, semestre),
+    auth
+  );
+  return noteFromFirestoreDoc(eleveId, semestre, data);
+}
+
+export async function getStudentReadOnlyNotes(
+  eleveId: string,
+  auth: FirestoreAuthMode,
+  options: StudentAuthStoreOptions = {}
+): Promise<[StudentInformatiqueNoteRow, StudentInformatiqueNoteRow]> {
+  const [s1Raw, s2Raw] = await Promise.all([
+    getSemesterNoteFromFirestore(eleveId, 1, auth, options),
+    getSemesterNoteFromFirestore(eleveId, 2, auth, options),
+  ]);
+  const s1 = toInformatiqueSemesterNote(s1Raw);
+  const s2 = toInformatiqueSemesterNote(s2Raw);
   return [
     {
       semestre: 1,
@@ -494,27 +606,118 @@ export function getStudentReadOnlyNotes(
   ];
 }
 
-export function listProfInformatiqueRecords(
-  store: RobotixSecureStoreData,
-  nowMs: number
-): ProfInformatiqueStudentRecord[] {
-  return Object.values(store.students)
-    .sort((a, b) => {
-      const cls = a.classe.localeCompare(b.classe, 'fr');
-      if (cls !== 0) return cls;
-      return `${a.nom} ${a.prenom}`.localeCompare(`${b.nom} ${b.prenom}`, 'fr');
-    })
-    .map((st) => ({
-      student: toStudentSecuritySummary(st, nowMs),
-      semesters: [
-        getSemesterNoteFromStore(store, st.id, 1),
-        getSemesterNoteFromStore(store, st.id, 2),
-      ],
-    }));
+export async function listAllInformatiqueNotes(
+  auth: FirestoreAuthMode,
+  options: StudentAuthStoreOptions = {}
+): Promise<Map<string, StoredInformatiqueNote>> {
+  const repo = getAdapter(options);
+  const entries = await repo.listDocs(NOTES_INFORMATIQUE_COLLECTION, auth);
+  const map = new Map<string, StoredInformatiqueNote>();
+  for (const entry of entries) {
+    const match = entry.id.match(/^(.+)_S([12])$/);
+    const eleveId = String(entry.data.eleveId ?? match?.[1] ?? '').trim();
+    const semRaw = Number(entry.data.semestre ?? match?.[2] ?? 0);
+    if (!eleveId || (semRaw !== 1 && semRaw !== 2)) continue;
+    const sem = semRaw as 1 | 2;
+    map.set(informatiqueNoteDocId(eleveId, sem), noteFromFirestoreDoc(eleveId, sem, entry.data));
+  }
+  return map;
 }
 
-export function saveInformatiqueNotesInStore(
-  store: RobotixSecureStoreData,
+export async function listProfInformatiqueRecords(
+  auth: FirestoreAuthMode,
+  nowMs: number,
+  options: StudentAuthStoreOptions = {},
+  preloadedStudents?: Map<string, StoredStudentAuthRecord>
+): Promise<ProfInformatiqueStudentRecord[]> {
+  const [studentsMap, notesMap] = await Promise.all([
+    preloadedStudents ? Promise.resolve(preloadedStudents) : listStudentAuthRecords(auth, options),
+    listAllInformatiqueNotes(auth, options),
+  ]);
+
+  const sortedStudents = Array.from(studentsMap.values()).sort((a, b) => {
+    const cls = a.classe.localeCompare(b.classe, 'fr');
+    if (cls !== 0) return cls;
+    return `${a.nom} ${a.prenom}`.localeCompare(`${b.nom} ${b.prenom}`, 'fr');
+  });
+
+  return sortedStudents.map((st) => {
+    const s1 = notesMap.get(informatiqueNoteDocId(st.id, 1)) ?? noteFromFirestoreDoc(st.id, 1, null);
+    const s2 = notesMap.get(informatiqueNoteDocId(st.id, 2)) ?? noteFromFirestoreDoc(st.id, 2, null);
+    return {
+      student: toStudentSecuritySummary(st, nowMs),
+      semesters: [toInformatiqueSemesterNote(s1), toInformatiqueSemesterNote(s2)],
+    };
+  });
+}
+
+export async function upsertStudentDirectoryInFirestore(
+  entries: StudentDirectoryInput[],
+  auth: FirestoreAuthMode,
+  nowIso: string,
+  options: StudentAuthStoreOptions = {},
+  existingMapOverride?: Map<string, StoredStudentAuthRecord>
+): Promise<Map<string, StoredStudentAuthRecord>> {
+  const studentsMap = existingMapOverride ?? (await listStudentAuthRecords(auth, options));
+  const toSave: StoredStudentAuthRecord[] = [];
+
+  for (const rawEntry of entries) {
+    const clean = sanitizeDirectoryEntry(rawEntry);
+    if (!clean) continue;
+    const existing = studentsMap.get(clean.id);
+    if (existing) {
+      const nextAvatar = clean.avatar ?? existing.avatar;
+      const nextUsername = existing.username
+        ? existing.username
+        : ensureUniqueUsername(studentsMap, clean.id, normalizeStudentUsername(clean.nom, clean.prenom));
+
+      const changed =
+        existing.nom !== clean.nom ||
+        existing.prenom !== clean.prenom ||
+        existing.classe !== clean.classe ||
+        existing.groupe !== clean.groupe ||
+        existing.avatar !== nextAvatar ||
+        existing.username !== nextUsername;
+
+      if (changed) {
+        existing.nom = clean.nom;
+        existing.prenom = clean.prenom;
+        existing.classe = clean.classe;
+        existing.groupe = clean.groupe;
+        existing.avatar = nextAvatar;
+        existing.username = nextUsername;
+        existing.updated_at = nowIso;
+        toSave.push(existing);
+      }
+    } else {
+      const baseUsername = normalizeStudentUsername(clean.nom, clean.prenom);
+      const created: StoredStudentAuthRecord = {
+        id: clean.id,
+        username: ensureUniqueUsername(studentsMap, clean.id, baseUsername),
+        nom: clean.nom,
+        prenom: clean.prenom,
+        classe: clean.classe,
+        groupe: clean.groupe,
+        avatar: clean.avatar ?? 'garcon',
+        code_secret_hash: null,
+        must_change_code_secret: true,
+        failed_attempts: 0,
+        locked_until: null,
+        updated_at: nowIso,
+      };
+      studentsMap.set(created.id, created);
+      toSave.push(created);
+    }
+  }
+
+  for (const record of toSave) {
+    await saveStudentAuthRecord(record, auth, options);
+  }
+
+  return studentsMap;
+}
+
+export async function saveInformatiqueNotesInFirestore(
   updates: Array<{
     eleveId: string;
     semestre: 1 | 2;
@@ -522,14 +725,19 @@ export function saveInformatiqueNotesInStore(
     controle2?: unknown;
   }>,
   modifiedBy: string,
-  nowIso: string
-): { ok: true; updatedCount: number; saved: InformatiqueSemesterNote[] } | { ok: false; error: string } {
-  const saved: InformatiqueSemesterNote[] = [];
-  let updatedCount = 0;
+  auth: FirestoreAuthMode,
+  nowIso: string,
+  options: StudentAuthStoreOptions = {}
+): Promise<
+  | { ok: true; updatedCount: number; saved: InformatiqueSemesterNote[] }
+  | { ok: false; error: string }
+> {
+  const repo = getAdapter(options);
+  const prepared: Array<{ docId: string; note: StoredInformatiqueNote; changed: boolean }> = [];
 
   for (const item of updates) {
     const eleveId = String(item.eleveId ?? '').trim();
-    if (!eleveId || !/^[A-Za-z0-9_-]+$/.test(eleveId)) {
+    if (!eleveId || eleveId.length > 120 || !/^[A-Za-z0-9_-]+$/.test(eleveId)) {
       return { ok: false, error: 'Identifiant élève invalide.' };
     }
     const semestre = item.semestre === 2 ? 2 : item.semestre === 1 ? 1 : null;
@@ -537,17 +745,7 @@ export function saveInformatiqueNotesInStore(
       return { ok: false, error: 'Semestre invalide (1 ou 2 attendu).' };
     }
 
-    const key = noteKey(eleveId, semestre);
-    const existing: StoredInformatiqueNote = store.notes_informatique[key] ?? {
-      eleve_id: eleveId,
-      semestre,
-      controle1: null,
-      controle2: null,
-      updatedAt: null,
-      updatedBy: null,
-      historique: [],
-    };
-
+    const existing = await getSemesterNoteFromFirestore(eleveId, semestre, auth, options);
     const nextHistory = [...(existing.historique ?? [])];
     let changed = false;
 
@@ -562,8 +760,8 @@ export function saveInformatiqueNotesInStore(
           field,
           oldValue: oldVal,
           newValue: parsed.value,
-          modifiedBy,
-          modifiedAt: nowIso,
+          modifiedBy: modifiedBy.slice(0, 180),
+          modifiedAt: nowIso.slice(0, 40),
         });
         existing[field] = parsed.value;
         changed = true;
@@ -578,78 +776,75 @@ export function saveInformatiqueNotesInStore(
 
     if (changed) {
       existing.updatedAt = nowIso;
-      existing.updatedBy = modifiedBy;
-      existing.historique = nextHistory.slice(0, 100);
-      store.notes_informatique[key] = existing;
-      updatedCount += 1;
+      existing.updatedBy = modifiedBy.slice(0, 180);
+      existing.historique = nextHistory.slice(0, MAX_HISTORY_ENTRIES);
     }
 
-    saved.push(getSemesterNoteFromStore(store, eleveId, semestre));
+    prepared.push({
+      docId: informatiqueNoteDocId(eleveId, semestre),
+      note: existing,
+      changed,
+    });
+  }
+
+  let updatedCount = 0;
+  const saved: InformatiqueSemesterNote[] = [];
+
+  for (const entry of prepared) {
+    if (entry.changed) {
+      await repo.setDoc(
+        NOTES_INFORMATIQUE_COLLECTION,
+        entry.docId,
+        noteToFirestoreDoc(entry.note),
+        auth
+      );
+      updatedCount += 1;
+    }
+    saved.push(toInformatiqueSemesterNote(entry.note));
   }
 
   return { ok: true, updatedCount, saved };
 }
 
-export function findStudentRecordByUsername(
-  store: RobotixSecureStoreData,
+function findStudentRecordByUsernameInMap(
+  studentsMap: Map<string, StoredStudentAuthRecord>,
   rawUsername: string
 ): StoredStudentAuthRecord | null {
   const target = normalizeUsernameInput(rawUsername);
   if (!target) return null;
 
-  for (const st of Object.values(store.students)) {
+  for (const st of studentsMap.values()) {
     if (st.username === target) return st;
-    // Also support inverted order: prenom.nom
     const inverted = normalizeStudentUsername(st.prenom, st.nom);
     if (inverted === target) return st;
   }
   return null;
 }
 
-interface FirestoreFieldValue {
-  stringValue?: string;
-}
-
-interface FirestoreDocument {
-  name?: string;
-  fields?: Record<string, FirestoreFieldValue | undefined>;
-}
-
-export async function lookupStudentFromFirestoreRest(
-  normalizedUsername: string
+async function lookupStudentFromDirectoryCollection(
+  normalizedUsername: string,
+  auth: FirestoreAuthMode,
+  options: StudentAuthStoreOptions
 ): Promise<StudentDirectoryInput | null> {
-  const url = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/students?pageSize=250`;
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 5000);
-  try {
-    const res = await fetch(url, { signal: controller.signal });
-    if (!res.ok) return null;
-    const json = (await res.json()) as { documents?: FirestoreDocument[] };
-    const docs = Array.isArray(json.documents) ? json.documents : [];
-    for (const doc of docs) {
-      const id = String(doc.name ?? '').split('/').pop() ?? '';
-      const fields = doc.fields ?? {};
-      const nom = String(fields.nom?.stringValue ?? '');
-      const prenom = String(fields.prenom?.stringValue ?? '');
-      const canonical = normalizeStudentUsername(nom, prenom);
-      const inverted = normalizeStudentUsername(prenom, nom);
-      if (id && (canonical === normalizedUsername || inverted === normalizedUsername)) {
-        return {
-          id,
-          nom,
-          prenom,
-          classe: sanitizeClasse(fields.classe?.stringValue),
-          groupe: sanitizeGroupe(fields.groupe?.stringValue),
-          avatar: sanitizeAvatar(fields.avatar?.stringValue),
-        };
-      }
+  const repo = getAdapter(options);
+  const docs = await repo.listDocs(STUDENTS_DIRECTORY_COLLECTION, auth);
+  for (const entry of docs) {
+    const nom = String(entry.data.nom ?? '').trim();
+    const prenom = String(entry.data.prenom ?? '').trim();
+    const canonical = normalizeStudentUsername(nom, prenom);
+    const inverted = normalizeStudentUsername(prenom, nom);
+    if (entry.id && (canonical === normalizedUsername || inverted === normalizedUsername)) {
+      return {
+        id: entry.id,
+        nom,
+        prenom,
+        classe: sanitizeClasse(entry.data.classe),
+        groupe: sanitizeGroupe(entry.data.groupe),
+        avatar: sanitizeAvatar(entry.data.avatar),
+      };
     }
-    return null;
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timeoutId);
   }
+  return null;
 }
 
 export async function resolveOrSeedStudentForLogin(
@@ -659,21 +854,31 @@ export async function resolveOrSeedStudentForLogin(
   const normalized = normalizeUsernameInput(rawUsername);
   if (!normalized) return null;
 
-  const store = readSecureStore(options.storePath);
-  const existing = findStudentRecordByUsername(store, normalized);
+  const serviceAuth: FirestoreAuthMode = { kind: 'service_account' };
+  const studentsMap = await listStudentAuthRecords(serviceAuth, options);
+  const existing = findStudentRecordByUsernameInMap(studentsMap, normalized);
   if (existing) return existing;
 
   let remoteStudent: StudentDirectoryInput | null = null;
   if (options.lookupStudentByUsername) {
     remoteStudent = await options.lookupStudentByUsername(normalized);
   } else if (!options.disableRemoteLookup) {
-    remoteStudent = await lookupStudentFromFirestoreRest(normalized);
+    remoteStudent = await lookupStudentFromDirectoryCollection(
+      normalized,
+      serviceAuth,
+      options
+    );
   }
 
   if (!remoteStudent) return null;
 
   const nowIso = new Date((options.nowMs ?? Date.now)()).toISOString();
-  upsertStudentDirectoryInStore(store, [remoteStudent], nowIso);
-  writeSecureStore(store, options.storePath);
-  return store.students[remoteStudent.id] ?? null;
+  const updatedMap = await upsertStudentDirectoryInFirestore(
+    [remoteStudent],
+    serviceAuth,
+    nowIso,
+    options,
+    studentsMap
+  );
+  return updatedMap.get(remoteStudent.id) ?? null;
 }

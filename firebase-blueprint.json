@@ -280,6 +280,64 @@
         "updatedAt": { "type": "string", "maxLength": 40 }
       },
       "required": ["uid", "studentId"]
+    },
+    "StudentAuth": {
+      "title": "StudentAuth",
+      "description": "Server/Prof-only student secret-code authentication metadata (bcrypt hash, lockout counter, forced reset flag).",
+      "type": "object",
+      "properties": {
+        "eleveId": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "username": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "nom": { "type": "string", "maxLength": 80 },
+        "prenom": { "type": "string", "maxLength": 80 },
+        "classe": { "type": "string", "enum": ["CP", "CE1", "CE2", "CM1", "CM2", "6ème"] },
+        "groupe": { "type": "string", "enum": ["Groupe A", "Groupe B"] },
+        "avatar": { "type": "string", "enum": ["fille", "garcon"] },
+        "code_secret_hash": { "type": ["string", "null"], "maxLength": 200 },
+        "must_change_code_secret": { "type": "boolean" },
+        "failed_attempts": { "type": "integer", "minimum": 0, "maximum": 10 },
+        "locked_until": { "type": ["integer", "null"] },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": [
+        "eleveId",
+        "username",
+        "nom",
+        "prenom",
+        "classe",
+        "groupe",
+        "avatar",
+        "code_secret_hash",
+        "must_change_code_secret",
+        "failed_attempts",
+        "locked_until",
+        "updatedAt"
+      ]
+    },
+    "InformatiqueNote": {
+      "title": "InformatiqueNote",
+      "description": "Informatique semester grades (S1/S2, scale 0..20, null if ungraded) with modification history. Written only by Prof/Admin and read by students solely via /api/eleve/mes-notes.",
+      "type": "object",
+      "properties": {
+        "eleveId": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "semestre": { "type": "integer", "enum": [1, 2] },
+        "controle1": { "type": ["number", "null"] },
+        "controle2": { "type": ["number", "null"] },
+        "moyenne": { "type": ["number", "null"] },
+        "updatedAt": { "type": ["string", "null"], "maxLength": 40 },
+        "updatedBy": { "type": ["string", "null"], "maxLength": 180 },
+        "historique": { "type": "array" }
+      },
+      "required": [
+        "eleveId",
+        "semestre",
+        "controle1",
+        "controle2",
+        "moyenne",
+        "updatedAt",
+        "updatedBy",
+        "historique"
+      ]
     }
   },
   "firestore": {
@@ -346,6 +404,14 @@
     "/ai_quota_uids/{uid}": {
       "schema": { "$ref": "#/entities/AiQuotaUidBinding" },
       "description": "Server-enforced Firebase Auth UID to studentId quota binding."
+    },
+    "/student_auth/{eleveId}": {
+      "schema": { "$ref": "#/entities/StudentAuth" },
+      "description": "Server/Prof-only student secret-code authentication records (never readable by client students)."
+    },
+    "/notes_informatique/{noteId}": {
+      "schema": { "$ref": "#/entities/InformatiqueNote" },
+      "description": "Informatique semester grades (S1/S2) with audit history, strictly accessible only to Prof/Admin and server API."
     }
   }
 }
