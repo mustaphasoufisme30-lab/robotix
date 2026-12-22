@@ -17,7 +17,6 @@ import {
 import { setStudentCodeSecret } from '../utils/studentApi';
 import { useLanguage } from '../context/LanguageContext';
 import { getTranslatedLessonTitle, translateRobotixLevelName } from '../utils/i18n';
-import { StudentInformatiqueNotesCard } from './StudentInformatiqueNotesCard';
 
 interface ProfileViewProps {
   student: Student | null;
@@ -333,13 +332,6 @@ export function ProfileView({
           </div>
         </div>
       </section>
-
-      {/* Mes Notes > Informatique (LECTURE SEULE STRICTE) */}
-      <StudentInformatiqueNotesCard
-        student={student}
-        studentSessionToken={studentSessionToken}
-        title="Mes Notes > Informatique"
-      />
 
       {/* Changer mon code secret */}
       <section className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 space-y-4">
