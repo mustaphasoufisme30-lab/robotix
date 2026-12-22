@@ -966,6 +966,7 @@ export default function App() {
         {activeTab === 'accueil' && (
           <HomeView
             student={activeStudent}
+            studentSessionToken={studentSessionToken}
             school={primarySchool}
             lessons={data.lessons}
             results={data.results}

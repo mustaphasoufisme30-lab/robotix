@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   Award,
   BookOpen,
   Bot,
+  ClipboardList,
   FileText,
   GraduationCap,
   Heart,
@@ -30,9 +31,11 @@ import {
   translateRobotixLevelName,
 } from '../utils/i18n';
 import DateDuJour from './DateDuJour';
+import { StudentInformatiqueNotesCard } from './StudentInformatiqueNotesCard';
 
 interface HomeViewProps {
   student: Student | null;
+  studentSessionToken?: string | null;
   school: School | null;
   lessons: Lesson[];
   results?: Result[];
@@ -49,6 +52,7 @@ function stripLeadingEmoji(text: string): string {
 
 export function HomeView({
   student,
+  studentSessionToken = null,
   school,
   lessons,
   results = [],
@@ -60,6 +64,32 @@ export function HomeView({
 }: HomeViewProps) {
   const { lang, t } = useLanguage();
   const [heroErr, setHeroErr] = useState(false);
+  const [highlightNotes, setHighlightNotes] = useState(false);
+  const highlightTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+    };
+  }, []);
+
+  const showStudentInformatiqueNotes = Boolean(student && studentSessionToken && !isProfMode);
+
+  const handleJumpToNotes = () => {
+    const target = document.getElementById('home-notes-informatique');
+    if (target) {
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    setHighlightNotes(true);
+    if (highlightTimerRef.current !== null) {
+      window.clearTimeout(highlightTimerRef.current);
+    }
+    highlightTimerRef.current = window.setTimeout(() => {
+      setHighlightNotes(false);
+    }, 1800);
+  };
 
   const publishedAteliers = ateliers.filter((a) => a.statut === 'publie');
   const featuredAtelier =
@@ -168,6 +198,17 @@ export function HomeView({
                 <Bot className="w-4 h-4 text-sky-200 shrink-0" aria-hidden="true" />
                 <span>{t.portalCardAiTitle}</span>
               </button>
+              {showStudentInformatiqueNotes && (
+                <button
+                  type="button"
+                  data-testid="home-notes-informatique-btn"
+                  onClick={handleJumpToNotes}
+                  className="px-5 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/25 font-bold text-sm transition-colors flex items-center gap-2 whitespace-nowrap"
+                >
+                  <ClipboardList className="w-4 h-4 text-emerald-200 shrink-0" aria-hidden="true" />
+                  <span>Notes Informatique</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -254,6 +295,18 @@ export function HomeView({
             </div>
           </button>
         </section>
+      )}
+
+      {/* Notes > Informatique (LECTURE SEULE) sur l'accueil élève après connexion */}
+      {showStudentInformatiqueNotes && (
+        <StudentInformatiqueNotesCard
+          id="home-notes-informatique"
+          sectionTestId="home-notes-informatique-section"
+          title="Notes Informatique"
+          student={student}
+          studentSessionToken={studentSessionToken}
+          highlighted={highlightNotes}
+        />
       )}
 
       {/* Section double : Leçons de ma classe + Projet de la semaine */}
