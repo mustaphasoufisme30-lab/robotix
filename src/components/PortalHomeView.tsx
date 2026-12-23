@@ -3,6 +3,7 @@ import {
   ArrowRight,
   BookOpen,
   Bot,
+  Gamepad2,
   GraduationCap,
   Home,
   Play,
@@ -22,6 +23,12 @@ import {
 
 import type { PublicRouteId } from '../utils/seoConfig';
 import { buildPathForRouteAndLang } from '../utils/seoConfig';
+import {
+  PRIMAIRE_JEUX_BANNER_IMAGE,
+  PRIMAIRE_JEUX_PATH,
+  PRIMAIRE_JEUX_SUBTITLE,
+  PRIMAIRE_JEUX_TITLE,
+} from '../utils/primaireJeuxConfig';
 
 interface PortalHomeViewProps {
   school: School | null;
@@ -34,6 +41,7 @@ interface PortalHomeViewProps {
   onOpenConcours: () => void;
   onOpenFormationScratch?: (section: ScratchFormationSection) => void;
   onOpenRobotique?: () => void;
+  onOpenPrimaireJeux?: () => void;
   onOpenPublicRoute?: (routeId: PublicRouteId) => void;
 }
 
@@ -48,6 +56,7 @@ export function PortalHomeView({
   onOpenConcours,
   onOpenFormationScratch,
   onOpenRobotique,
+  onOpenPrimaireJeux,
   onOpenPublicRoute,
 }: PortalHomeViewProps) {
   const { lang, t } = useLanguage();
@@ -453,6 +462,84 @@ export function PortalHomeView({
                 </article>
               );
             })}
+
+            {onOpenPrimaireJeux && (
+              <article
+                data-testid="portal-card-primaire-jeux"
+                className="col-span-2 animate-card-enter animate-card-delay-3 card-interactive group relative overflow-hidden rounded-[22px] sm:rounded-[28px] bg-gradient-to-r from-[#0B63F6] via-[#0B78FA] to-[#0B84FD] text-white shadow-[0_14px_34px_rgba(22,101,232,0.22)] hover:shadow-[0_20px_42px_rgba(22,101,232,0.3)]"
+              >
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -top-16 -start-12 w-56 h-56 rounded-full bg-white/15 blur-2xl"
+                />
+                <div className="relative grid grid-cols-1 md:grid-cols-12 items-stretch">
+                  <div className="md:col-span-7 p-5 sm:p-8 flex flex-col justify-between gap-4 z-10">
+                    <div className="space-y-3">
+                      <div className="flex items-center gap-3">
+                        <span className="w-11 h-11 sm:w-14 sm:h-14 rounded-2xl bg-white/20 border border-white/30 flex items-center justify-center shrink-0">
+                          <Gamepad2 className="w-6 h-6 sm:w-7 sm:h-7 text-white" aria-hidden="true" />
+                        </span>
+                        <span className="w-11 h-11 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-br from-[#FFE259] to-[#F59E0B] text-[#0D2D6B] flex items-center justify-center shadow-sm shrink-0">
+                          <Trophy className="w-6 h-6 sm:w-7 sm:h-7" aria-hidden="true" />
+                        </span>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <h2 className="font-display text-xl sm:text-[1.85rem] font-extrabold text-white leading-tight text-balance">
+                          {PRIMAIRE_JEUX_TITLE}
+                        </h2>
+                        <p className="text-sm sm:text-base font-semibold text-blue-50/95 leading-relaxed max-w-xl">
+                          {PRIMAIRE_JEUX_SUBTITLE}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="pt-1">
+                      <a
+                        href={PRIMAIRE_JEUX_PATH}
+                        data-testid="portal-card-primaire-jeux-btn"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          onOpenPrimaireJeux();
+                        }}
+                        className="inline-flex items-center justify-center gap-2.5 px-6 py-3.5 min-h-[48px] rounded-full bg-gradient-to-b from-[#FFE259] to-[#F7B500] hover:from-[#FFE875] hover:to-[#FFC107] text-[#0D2D6B] text-sm sm:text-base font-extrabold shadow-[0_10px_24px_rgba(247,181,0,0.36)] transition-all duration-200 group-hover:translate-x-0.5 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                      >
+                        <Gamepad2 className="w-5 h-5 shrink-0" aria-hidden="true" />
+                        <span>Découvrir les jeux</span>
+                        <ArrowRight className="w-4 h-4 shrink-0 rtl:rotate-180" aria-hidden="true" />
+                      </a>
+                    </div>
+                  </div>
+
+                  <div className="md:col-span-5 relative h-[180px] sm:h-[220px] md:h-auto overflow-hidden">
+                    {!imgErrors.primaireJeux ? (
+                      <>
+                        <img
+                          src={PRIMAIRE_JEUX_BANNER_IMAGE}
+                          alt="Manette de jeu colorée et coupe dorée — Jeux et défis informatiques"
+                          width={640}
+                          height={360}
+                          loading="lazy"
+                          decoding="async"
+                          referrerPolicy="no-referrer"
+                          onError={() => markImgError('primaireJeux')}
+                          className="w-full h-full object-cover object-center"
+                        />
+                        <div
+                          aria-hidden="true"
+                          className="pointer-events-none hidden md:block absolute inset-y-0 start-0 w-32 bg-gradient-to-r rtl:bg-gradient-to-l from-[#0B7DFB] via-[#0B7DFB]/65 to-transparent"
+                        />
+                      </>
+                    ) : (
+                      <div className="w-full h-full bg-gradient-to-br from-sky-400/25 to-indigo-800/35 flex items-center justify-center gap-4 p-6">
+                        <Gamepad2 className="w-14 h-14 text-white/90" aria-hidden="true" />
+                        <Trophy className="w-14 h-14 text-[#FFD836]" aria-hidden="true" />
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </article>
+            )}
           </div>
         </section>
       </main>

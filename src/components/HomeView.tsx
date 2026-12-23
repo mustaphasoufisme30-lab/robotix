@@ -6,6 +6,7 @@ import {
   Bot,
   ClipboardList,
   FileText,
+  Gamepad2,
   GraduationCap,
   Heart,
   School as SchoolIcon,
@@ -32,6 +33,7 @@ import {
 } from '../utils/i18n';
 import DateDuJour from './DateDuJour';
 import { StudentInformatiqueNotesCard } from './StudentInformatiqueNotesCard';
+import { PRIMAIRE_JEUX_TITLE } from '../utils/primaireJeuxConfig';
 
 interface HomeViewProps {
   student: Student | null;
@@ -44,6 +46,7 @@ interface HomeViewProps {
   isProfMode: boolean;
   onNavigate: (tab: ActiveTab) => void;
   onOpenLessonFromHome: (lesson: Lesson) => void;
+  onOpenPrimaireJeux?: () => void;
 }
 
 function stripLeadingEmoji(text: string): string {
@@ -61,6 +64,7 @@ export function HomeView({
   isProfMode,
   onNavigate,
   onOpenLessonFromHome,
+  onOpenPrimaireJeux,
 }: HomeViewProps) {
   const { lang, t } = useLanguage();
   const [heroErr, setHeroErr] = useState(false);
@@ -198,6 +202,17 @@ export function HomeView({
                 <Bot className="w-4 h-4 text-sky-200 shrink-0" aria-hidden="true" />
                 <span>{t.portalCardAiTitle}</span>
               </button>
+              {onOpenPrimaireJeux && (
+                <button
+                  type="button"
+                  data-testid="home-primaire-jeux-btn"
+                  onClick={onOpenPrimaireJeux}
+                  className="px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0D2D6B] font-extrabold text-sm transition-colors flex items-center gap-2 whitespace-nowrap shadow-xs"
+                >
+                  <Gamepad2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>{PRIMAIRE_JEUX_TITLE}</span>
+                </button>
+              )}
               {showStudentInformatiqueNotes && (
                 <button
                   type="button"

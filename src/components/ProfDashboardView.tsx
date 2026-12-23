@@ -24,6 +24,7 @@ import {
   Pencil,
   Plus,
   Bot,
+  Gamepad2,
   GraduationCap,
   KeyRound,
 } from 'lucide-react';
@@ -70,6 +71,9 @@ import {
 } from '../utils/robotixLogic';
 import { ProfScratchSection } from './ProfScratchSection';
 import { ProfInformatiqueNotesSection } from './ProfInformatiqueNotesSection';
+import { ProfJeuxSection } from './ProfJeuxSection';
+import type { GameSlug, PrimaireJeuSetting } from '../games/engine/types';
+import { createDefaultJeuxSettingsMap } from '../games/engine/unlockLogic';
 import { useLanguage } from '../context/LanguageContext';
 import { formatLevelForLang, formatTargetGroupForLang } from '../utils/i18n';
 import { sanitizeSafeUrl } from '../utils/security';
@@ -164,6 +168,13 @@ interface ProfDashboardViewProps {
   ) => Promise<void>;
   onDeleteScratchProject: (projectId: string) => Promise<void>;
   onPreviewScratchAsStudent?: (classe: NiveauClasse) => void;
+  primaireJeuxSettings?: Record<GameSlug, PrimaireJeuSetting>;
+  onSaveJeuSetting?: (
+    gameId: GameSlug,
+    patch: Partial<Pick<PrimaireJeuSetting, 'locked' | 'xpThreshold'>>
+  ) => Promise<void> | void;
+  onBulkUpdateJeux?: (locked: boolean) => Promise<void> | void;
+  onPreviewJeu?: (gameId: GameSlug) => void;
   onExitProfMode: () => void;
 }
 
@@ -172,6 +183,7 @@ type ProfSection =
   | 'notes_informatique'
   | 'results'
   | 'scratch'
+  | 'jeux'
   | 'requests'
   | 'ateliers'
   | 'ai_quotas'
@@ -209,6 +221,10 @@ export function ProfDashboardView({
   onReviewScratchProject,
   onDeleteScratchProject,
   onPreviewScratchAsStudent,
+  primaireJeuxSettings,
+  onSaveJeuSetting,
+  onBulkUpdateJeux,
+  onPreviewJeu,
   onExitProfMode,
 }: ProfDashboardViewProps) {
   const { lang, t } = useLanguage();
@@ -540,6 +556,21 @@ export function ProfDashboardView({
         >
           <span aria-hidden="true">🐱</span>
           <span>Projets Scratch ({scratchProjects.length})</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={section === 'jeux'}
+          data-testid="prof-tab-jeux"
+          onClick={() => setSection('jeux')}
+          className={`px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2 whitespace-nowrap transition-colors ${
+            section === 'jeux'
+              ? 'bg-indigo-600 text-white'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <Gamepad2 className="w-4 h-4" aria-hidden="true" />
+          <span>Jeux</span>
         </button>
         <button
           type="button"
@@ -1139,6 +1170,20 @@ export function ProfDashboardView({
           onReviewScratchProject={onReviewScratchProject}
           onDeleteScratchProject={onDeleteScratchProject}
           onPreviewAsStudent={onPreviewScratchAsStudent}
+        />
+      )}
+
+      {/* SECTION 1D : CONTRÔLE DES JEUX PRIMAIRE & SEUILS XP */}
+      {section === 'jeux' && (
+        <ProfJeuxSection
+          settings={primaireJeuxSettings ?? createDefaultJeuxSettingsMap()}
+          studentPointsList={students.map(
+            (st) => computeStudentStatsAndBadges(st, results, ateliers, scratchProjects).totalPoints
+          )}
+          totalStudents={students.length}
+          onSaveSetting={onSaveJeuSetting ?? (() => {})}
+          onBulkSetLocked={onBulkUpdateJeux ?? (() => {})}
+          onPreviewGame={(gameId) => onPreviewJeu?.(gameId)}
         />
       )}
 

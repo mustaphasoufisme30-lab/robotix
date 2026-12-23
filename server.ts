@@ -21,6 +21,7 @@ import {
   injectSeoIntoHtml,
   parsePublicRoute,
 } from './src/utils/seoConfig';
+import { isAnyPrimaireJeuxRoute } from './src/utils/primaireJeuxConfig';
 import {
   createStudentAuthRateLimiter,
   handleAdminRobotixResetCode,
@@ -194,10 +195,11 @@ async function startServer() {
       const indexFile = path.join(distPath, 'index.html');
       const baseHtml = fs.readFileSync(indexFile, 'utf8');
       const parsed = parsePublicRoute(req.path);
+      const isValidCustomRoute = isAnyPrimaireJeuxRoute(req.path);
       const html = injectSeoIntoHtml(baseHtml, req.path, resolveRequestOrigin(req));
       res.setHeader('X-Robots-Tag', 'index, follow');
       res
-        .status(parsed.isNotFound ? 404 : 200)
+        .status(parsed.isNotFound && !isValidCustomRoute ? 404 : 200)
         .type('text/html; charset=utf-8')
         .send(html);
     });
@@ -217,10 +219,11 @@ async function startServer() {
         const template = fs.readFileSync(path.resolve(__dirname, 'index.html'), 'utf8');
         const transformed = await vite.transformIndexHtml(req.originalUrl, template);
         const parsed = parsePublicRoute(req.path);
+        const isValidCustomRoute = isAnyPrimaireJeuxRoute(req.path);
         const html = injectSeoIntoHtml(transformed, req.path, resolveRequestOrigin(req));
         res.setHeader('X-Robots-Tag', 'index, follow');
         res
-          .status(parsed.isNotFound ? 404 : 200)
+          .status(parsed.isNotFound && !isValidCustomRoute ? 404 : 200)
           .type('text/html; charset=utf-8')
           .send(html);
       } catch (err) {

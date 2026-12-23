@@ -69,7 +69,18 @@ export default defineConfig(() => {
             injectSeoIntoHtml(baseHtml, '/page-introuvable-404', origin),
             'utf8',
           );
-          for (const priv of ['espace-eleve', 'espace-parent', 'espace-prof']) {
+          for (const priv of [
+            'espace-eleve',
+            'espace-parent',
+            'espace-prof',
+            'robotix/primaire/jeux',
+            'robotix/primaire/jeux/decouvrir-ordinateur',
+            'robotix/primaire/jeux/quiz-informatique',
+            'robotix/primaire/jeux/defis-scratch',
+            'robotix/primaire/jeux/defis-robotique',
+            'robotix/primaire/jeux/dactylographie',
+            'robotix/primaire/jeux/logique-algorithmes',
+          ]) {
             const privDir = path.join(distDir, priv);
             fs.mkdirSync(privDir, {recursive: true});
             fs.writeFileSync(

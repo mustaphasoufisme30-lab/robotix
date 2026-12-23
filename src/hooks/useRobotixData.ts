@@ -59,6 +59,18 @@ import {
   normalizeTargetGroup,
 } from '../utils/robotixLogic';
 import { clampString, sanitizeSafeUrl } from '../utils/security';
+import type { GameSlug, PrimaireJeuSetting } from '../games/engine/types';
+import {
+  GAME_SLUGS,
+  clampXpThreshold,
+  mergeJeuxSettingsMap,
+  normalizeJeuSetting,
+} from '../games/engine/unlockLogic';
+import {
+  JEUX_SETTINGS_LOCAL_KEY,
+  loadLocalJeuxSettings,
+  saveLocalJeuxSettings,
+} from '../games/engine/saveManager';
 
 export interface RobotixDataState {
   schools: School[];
@@ -92,6 +104,9 @@ export function useRobotixData() {
     defaultDailyLimit: DEFAULT_DAILY_AI_QUOTA,
   });
   const [studentAiQuotas, setStudentAiQuotas] = useState<StudentAiQuota[]>([]);
+  const [primaireJeuxSettings, setPrimaireJeuxSettings] = useState<
+    Record<GameSlug, PrimaireJeuSetting>
+  >(() => loadLocalJeuxSettings());
   const [loadedFlags, setLoadedFlags] = useState({
     schools: false,
     students: false,
@@ -529,8 +544,41 @@ export function useRobotixData() {
       }
     );
 
+    const unsubJeuxSettings = onSnapshot(
+      collection(db, 'primaire_jeux_settings'),
+      (snap) => {
+        if (snap.empty) return;
+        const incoming: Partial<Record<string, Partial<PrimaireJeuSetting>>> = {};
+        snap.docs.forEach((d) => {
+          const data = d.data();
+          incoming[d.id] = {
+            id: d.id as GameSlug,
+            locked: typeof data.locked === 'boolean' ? data.locked : undefined,
+            xpThreshold:
+              data.xpThreshold !== undefined ? Number(data.xpThreshold) : undefined,
+            updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : null,
+            updatedBy: typeof data.updatedBy === 'string' ? data.updatedBy : null,
+          };
+        });
+        const merged = mergeJeuxSettingsMap(incoming);
+        setPrimaireJeuxSettings(merged);
+        saveLocalJeuxSettings(merged);
+      },
+      () => {
+        // Fallback silencieux sur localStorage tant que les règles Firestore ne sont pas encore déployées
+      }
+    );
+
+    const handleStorageSync = (e: StorageEvent) => {
+      if (e.key === JEUX_SETTINGS_LOCAL_KEY) {
+        setPrimaireJeuxSettings(loadLocalJeuxSettings());
+      }
+    };
+    window.addEventListener('storage', handleStorageSync);
+
     return () => {
       active = false;
+      window.removeEventListener('storage', handleStorageSync);
       unsubSchools();
       unsubRequests();
       unsubStudents();
@@ -543,6 +591,7 @@ export function useRobotixData() {
       unsubScratchProjects();
       unsubAiSettings();
       unsubAiQuotas();
+      unsubJeuxSettings();
     };
   }, []);
 
@@ -1569,6 +1618,69 @@ export function useRobotixData() {
     []
   );
 
+  const savePrimaireJeuSetting = useCallback(
+    async (
+      gameId: GameSlug,
+      patch: Partial<Pick<PrimaireJeuSetting, 'locked' | 'xpThreshold'>>
+    ) => {
+      const nowIso = new Date().toISOString();
+      const updatedBy = auth.currentUser?.email ?? 'prof';
+      let nextItem: PrimaireJeuSetting | null = null;
+      setPrimaireJeuxSettings((prev) => {
+        const current = prev[gameId] ?? normalizeJeuSetting(gameId, null);
+        nextItem = {
+          id: gameId,
+          locked: typeof patch.locked === 'boolean' ? patch.locked : current.locked,
+          xpThreshold:
+            patch.xpThreshold !== undefined
+              ? clampXpThreshold(patch.xpThreshold)
+              : current.xpThreshold,
+          updatedAt: nowIso,
+          updatedBy,
+        };
+        const nextMap = { ...prev, [gameId]: nextItem };
+        saveLocalJeuxSettings(nextMap);
+        return nextMap;
+      });
+      if (!nextItem) return;
+      try {
+        await setDoc(doc(db, 'primaire_jeux_settings', gameId), nextItem, { merge: true });
+      } catch {
+        // La sauvegarde locale reste active si Firestore n'a pas encore les nouvelles règles déployées
+      }
+    },
+    []
+  );
+
+  const bulkUpdatePrimaireJeuxSettings = useCallback(async (locked: boolean) => {
+    const nowIso = new Date().toISOString();
+    const updatedBy = auth.currentUser?.email ?? 'prof';
+    let nextMapSnapshot: Record<GameSlug, PrimaireJeuSetting> | null = null;
+    setPrimaireJeuxSettings((prev) => {
+      const next = { ...prev };
+      for (const slug of GAME_SLUGS) {
+        const cur = next[slug] ?? normalizeJeuSetting(slug, null);
+        next[slug] = {
+          ...cur,
+          locked,
+          updatedAt: nowIso,
+          updatedBy,
+        };
+      }
+      saveLocalJeuxSettings(next);
+      nextMapSnapshot = next;
+      return next;
+    });
+    if (!nextMapSnapshot) return;
+    await Promise.allSettled(
+      GAME_SLUGS.map((slug) =>
+        setDoc(doc(db, 'primaire_jeux_settings', slug), nextMapSnapshot![slug], {
+          merge: true,
+        })
+      )
+    );
+  }, []);
+
   const loading = !(loadedFlags.schools && loadedFlags.students && loadedFlags.requests);
 
   return {
@@ -1584,6 +1696,7 @@ export function useRobotixData() {
     scratchProjects,
     aiQuotaConfig,
     studentAiQuotas,
+    primaireJeuxSettings,
     loading,
     firestoreWarning,
     mutationError,
@@ -1618,5 +1731,7 @@ export function useRobotixData() {
     saveGlobalAiDailyLimit,
     saveStudentAiCustomLimit,
     recordStudentAiUsage,
+    savePrimaireJeuSetting,
+    bulkUpdatePrimaireJeuxSettings,
   };
 }

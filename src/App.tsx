@@ -19,12 +19,22 @@ import { useSeoMetadata } from './hooks/useSeoMetadata';
 import type { ActiveTab, Lesson, NiveauClasse, StudentAuthProfile } from './types';
 import {
   clearDemandeRobotixPending,
+  computeStudentStatsAndBadges,
   deduplicatePendingRequests,
   filterLessonsForStudent,
   filterScratchExercisesForStudent,
   formatFirebaseAuthError,
   markDemandeRobotixPending,
 } from './utils/robotixLogic';
+import {
+  PRIMAIRE_JEUX_PATH,
+  buildPrimaireJeuPath,
+  extractPrimaireJeuSlug,
+  isAnyPrimaireJeuxRoute,
+  isPrimaireJeuxPath,
+} from './utils/primaireJeuxConfig';
+import type { GameSlug } from './games/engine/types';
+import { computeGameAccess } from './games/engine/unlockLogic';
 import {
   buildPathForRouteAndLang,
   normalizePathname,
@@ -86,6 +96,12 @@ const ContactView = lazy(() =>
 const NotFoundView = lazy(() =>
   import('./components/NotFoundView').then((m) => ({ default: m.NotFoundView }))
 );
+const PrimaireJeuxView = lazy(() =>
+  import('./components/PrimaireJeuxView').then((m) => ({ default: m.PrimaireJeuxView }))
+);
+const PrimaireGameRouter = lazy(() =>
+  import('./games/PrimaireGameRouter').then((m) => ({ default: m.PrimaireGameRouter }))
+);
 
 function RouteLoadingFallback() {
   return (
@@ -137,7 +153,7 @@ export default function App() {
     () => initialParsedRoute.routeId ?? 'home'
   );
   const [isNotFoundRoute, setIsNotFoundRoute] = useState<boolean>(
-    () => initialParsedRoute.isNotFound
+    () => initialParsedRoute.isNotFound && !isAnyPrimaireJeuxRoute(initialPrivatePath)
   );
   const [guestEntryMode, setGuestEntryMode] = useState<
     'portal' | 'student_auth' | 'formation_scratch' | 'robotique' | 'contact'
@@ -151,6 +167,13 @@ export default function App() {
   const [isConcoursRoute, setIsConcoursRoute] = useState<boolean>(
     () => initialParsedRoute.routeId === 'concours'
   );
+  const [isPrimaireJeuxRoute, setIsPrimaireJeuxRoute] = useState<boolean>(() =>
+    isAnyPrimaireJeuxRoute(initialPrivatePath)
+  );
+  const [activeJeuSlug, setActiveJeuSlug] = useState<GameSlug | null>(() =>
+    extractPrimaireJeuSlug(initialPrivatePath)
+  );
+  const [returnToJeuxAfterLogin, setReturnToJeuxAfterLogin] = useState<boolean>(false);
   const [scratchFormationSection, setScratchFormationSection] =
     useState<ScratchFormationSection>(() => initialGuestState.scratchSection ?? 'cours');
   const [robotiqueSection, setRobotiqueSection] = useState<RobotiqueSubView>(
@@ -173,6 +196,8 @@ export default function App() {
       window.history.pushState(null, '', nextPath);
     }
     setIsNotFoundRoute(false);
+    setIsPrimaireJeuxRoute(false);
+    setActiveJeuSlug(null);
     setActivePublicRoute(routeId);
     const resolved = resolveGuestStateForRoute(routeId);
     if (resolved.mode === 'concours') {
@@ -190,9 +215,26 @@ export default function App() {
 
   useEffect(() => {
     const handlePopState = () => {
+      const nextSlug = extractPrimaireJeuSlug(window.location.pathname);
+      if (nextSlug) {
+        setIsNotFoundRoute(false);
+        setIsConcoursRoute(false);
+        setIsPrimaireJeuxRoute(true);
+        setActiveJeuSlug(nextSlug);
+        return;
+      }
+      if (isPrimaireJeuxPath(window.location.pathname)) {
+        setIsNotFoundRoute(false);
+        setIsConcoursRoute(false);
+        setIsPrimaireJeuxRoute(true);
+        setActiveJeuSlug(null);
+        return;
+      }
+
       const parsed = parsePublicRoute(window.location.pathname);
       if (parsed.matched && parsed.routeId) {
         setIsNotFoundRoute(false);
+        setIsPrimaireJeuxRoute(false);
         setActivePublicRoute(parsed.routeId);
         if (parsed.lang !== langRef.current) {
           setLang(parsed.lang);
@@ -212,6 +254,7 @@ export default function App() {
       if (parsed.isPrivateRoute) {
         setIsNotFoundRoute(false);
         setIsConcoursRoute(false);
+        setIsPrimaireJeuxRoute(false);
         const norm = normalizePathname(window.location.pathname);
         if (norm === '/espace-parent') {
           setGuestEntryMode('portal');
@@ -226,6 +269,7 @@ export default function App() {
       }
 
       setIsConcoursRoute(false);
+      setIsPrimaireJeuxRoute(false);
       setIsNotFoundRoute(true);
     };
 
@@ -239,6 +283,70 @@ export default function App() {
 
   const closeConcoursPage = () => {
     navigatePublicRoute('home');
+  };
+
+  const openPrimaireJeuxPage = () => {
+    if (typeof window !== 'undefined' && window.location.pathname !== PRIMAIRE_JEUX_PATH) {
+      window.history.pushState(null, '', PRIMAIRE_JEUX_PATH);
+    }
+    setIsNotFoundRoute(false);
+    setIsConcoursRoute(false);
+    setIsPrimaireJeuxRoute(true);
+    setActiveJeuSlug(null);
+    if (typeof window !== 'undefined') {
+      window.scrollTo(0, 0);
+    }
+  };
+
+  const openPrimaireJeuPlay = (slug: GameSlug) => {
+    const targetPath = buildPrimaireJeuPath(slug);
+    if (typeof window !== 'undefined' && window.location.pathname !== targetPath) {
+      window.history.pushState(null, '', targetPath);
+    }
+    setIsNotFoundRoute(false);
+    setIsConcoursRoute(false);
+    setIsPrimaireJeuxRoute(true);
+    setActiveJeuSlug(slug);
+    if (typeof window !== 'undefined') {
+      window.scrollTo(0, 0);
+    }
+  };
+
+  const closePrimaireJeuxPage = () => {
+    setIsPrimaireJeuxRoute(false);
+    setActiveJeuSlug(null);
+    setReturnToJeuxAfterLogin(false);
+    if (isProfMode) {
+      if (typeof window !== 'undefined' && window.location.pathname !== '/') {
+        window.history.pushState(null, '', '/');
+      }
+      setActiveTab('prof');
+      if (typeof window !== 'undefined') {
+        window.scrollTo(0, 0);
+      }
+      return;
+    }
+    if (activeStudent && studentSessionToken) {
+      if (typeof window !== 'undefined' && window.location.pathname !== '/') {
+        window.history.pushState(null, '', '/');
+      }
+      setActiveTab('accueil');
+      if (typeof window !== 'undefined') {
+        window.scrollTo(0, 0);
+      }
+      return;
+    }
+    navigatePublicRoute('home');
+  };
+
+  const openLoginFromPrimaireJeux = () => {
+    setReturnToJeuxAfterLogin(true);
+    setIsPrimaireJeuxRoute(false);
+    setActiveJeuSlug(null);
+    setGuestEntryMode('student_auth');
+    if (typeof window !== 'undefined') {
+      window.scrollTo(0, 0);
+    }
   };
 
   useEffect(() => {
@@ -466,8 +574,19 @@ export default function App() {
     isAuthenticated ||
     Boolean(activeParent) ||
     guestEntryMode === 'student_auth' ||
+    isPrimaireJeuxRoute ||
     showAuthModal ||
     showParentModal;
+
+  const activeStudentTotalXp = useMemo(() => {
+    if (!activeStudent) return 0;
+    return computeStudentStatsAndBadges(
+      activeStudent,
+      data.results,
+      data.ateliers,
+      data.scratchProjects
+    ).totalPoints;
+  }, [activeStudent, data.results, data.ateliers, data.scratchProjects]);
 
   // Synchronise la langue dans l'URL uniquement lors d'un changement explicite sur les routes publiques
   const isFirstLangSyncRef = useRef(true);
@@ -488,8 +607,8 @@ export default function App() {
   useSeoMetadata({
     routeId: isConcoursRoute ? 'concours' : activePublicRoute,
     lang,
-    isPrivate: isPrivateViewActive && !isConcoursRoute,
-    isNotFound: isNotFoundRoute && !isPrivateViewActive && !isConcoursRoute,
+    isPrivate: isPrivateViewActive && !isConcoursRoute && !isPrimaireJeuxRoute,
+    isNotFound: isNotFoundRoute && !isPrivateViewActive && !isConcoursRoute && !isPrimaireJeuxRoute,
   });
 
   const deduplicatedRequests = useMemo(
@@ -546,6 +665,42 @@ export default function App() {
     );
   }
 
+  if (isPrimaireJeuxRoute && !isStudentForceCodeChange) {
+    const loggedStudent = activeStudent && studentSessionToken ? activeStudent : null;
+    if (activeJeuSlug) {
+      const targetSetting = data.primaireJeuxSettings[activeJeuSlug];
+      const access = computeGameAccess(
+        targetSetting,
+        loggedStudent ? activeStudentTotalXp : null,
+        isProfMode
+      );
+      if (access.unlocked) {
+        return (
+          <Suspense fallback={<RouteLoadingFallback />}>
+            <PrimaireGameRouter
+              gameId={activeJeuSlug}
+              studentId={loggedStudent?.id ?? null}
+              onExitToHub={openPrimaireJeuxPage}
+            />
+          </Suspense>
+        );
+      }
+    }
+    return (
+      <Suspense fallback={<RouteLoadingFallback />}>
+        <PrimaireJeuxView
+          student={loggedStudent}
+          studentTotalXp={activeStudentTotalXp}
+          jeuxSettings={data.primaireJeuxSettings}
+          isProfMode={isProfMode}
+          onPlayGame={openPrimaireJeuPlay}
+          onBackHome={closePrimaireJeuxPage}
+          onRequestLogin={openLoginFromPrimaireJeux}
+        />
+      </Suspense>
+    );
+  }
+
   if (isConcoursRoute) {
     return (
       <Suspense fallback={<RouteLoadingFallback />}>
@@ -588,6 +743,7 @@ export default function App() {
               navigatePublicRoute(section === 'exercices' ? 'exercices_scratch' : 'cours_scratch');
             }}
             onOpenRobotique={() => navigatePublicRoute('robotique_thymio')}
+            onOpenPrimaireJeux={openPrimaireJeuxPage}
             onOpenPublicRoute={(routeId) => navigatePublicRoute(routeId)}
           />
         )}
@@ -639,7 +795,12 @@ export default function App() {
               setPendingRequestId(null);
               setWasRefused(false);
               if (!mustChangeCodeSecret) {
-                setActiveTab('accueil');
+                if (returnToJeuxAfterLogin) {
+                  setReturnToJeuxAfterLogin(false);
+                  openPrimaireJeuxPage();
+                } else {
+                  setActiveTab('accueil');
+                }
               }
             }}
             onResetPending={() => {
@@ -978,6 +1139,7 @@ export default function App() {
             isProfMode={isProfMode}
             onNavigate={(tab) => setActiveTab(tab)}
             onOpenLessonFromHome={handleOpenLessonFromHome}
+            onOpenPrimaireJeux={openPrimaireJeuxPage}
           />
         )}
 
@@ -1138,6 +1300,10 @@ export default function App() {
                 setScratchPreviewClasse(classe);
                 setActiveTab('scratch');
               }}
+              primaireJeuxSettings={data.primaireJeuxSettings}
+              onSaveJeuSetting={data.savePrimaireJeuSetting}
+              onBulkUpdateJeux={data.bulkUpdatePrimaireJeuxSettings}
+              onPreviewJeu={openPrimaireJeuPlay}
               onExitProfMode={handleProfLogout}
             />
           )}

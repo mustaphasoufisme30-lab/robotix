@@ -690,5 +690,22 @@ service cloud.firestore {
       allow create: if isValidId(logId) && isValidCodeResetLog(incoming()) && isAdmin();
       allow update, delete: if false;
     }
+
+    match /primaire_jeux_settings/{gameId} {
+      // Public read (only game lock boolean + XP threshold integer, zero student PII)
+      allow get, list: if true;
+      allow create, update: if isValidId(gameId) &&
+        incoming().keys().hasAll(['id', 'locked', 'xpThreshold']) &&
+        incoming().keys().hasOnly(['id', 'locked', 'xpThreshold', 'updatedAt', 'updatedBy']) &&
+        incoming().id == gameId &&
+        incoming().locked is bool &&
+        incoming().xpThreshold is int &&
+        incoming().xpThreshold >= 0 &&
+        incoming().xpThreshold <= 10000 &&
+        (!('updatedAt' in incoming()) || incoming().updatedAt == null || (incoming().updatedAt is string && incoming().updatedAt.size() <= 40)) &&
+        (!('updatedBy' in incoming()) || incoming().updatedBy == null || (incoming().updatedBy is string && incoming().updatedBy.size() <= 180)) &&
+        isProf();
+      allow delete: if isValidId(gameId) && isAdmin();
+    }
   }
 }
