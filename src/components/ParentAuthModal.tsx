@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { collection, getDocs } from 'firebase/firestore';
+import { collection, getDocs, limit, query, where } from 'firebase/firestore';
 import { KeyRound, LogIn, UserCheck, X } from 'lucide-react';
 import { db } from '../firebase';
 import type {
@@ -59,7 +59,11 @@ export function ParentAuthModal({
     if (localResult.ok) return localResult;
 
     try {
-      const snap = await getDocs(collection(db, 'students'));
+      const cleanCode = codeEleve.trim().toUpperCase();
+      if (!cleanCode) return localResult;
+      const snap = await getDocs(
+        query(collection(db, 'students'), where('codeEleve', '==', cleanCode), limit(1))
+      );
       const freshStudents: Student[] = snap.docs.map((d) => {
         const data = d.data();
         return {

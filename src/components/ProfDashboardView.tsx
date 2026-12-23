@@ -175,6 +175,9 @@ interface ProfDashboardViewProps {
   ) => Promise<void> | void;
   onBulkUpdateJeux?: (locked: boolean) => Promise<void> | void;
   onPreviewJeu?: (gameId: GameSlug) => void;
+  hasMoreStudents?: boolean;
+  loadingMoreStudents?: boolean;
+  onLoadMoreStudents?: () => Promise<void> | void;
   onExitProfMode: () => void;
 }
 
@@ -225,6 +228,9 @@ export function ProfDashboardView({
   onSaveJeuSetting,
   onBulkUpdateJeux,
   onPreviewJeu,
+  hasMoreStudents = false,
+  loadingMoreStudents = false,
+  onLoadMoreStudents,
   onExitProfMode,
 }: ProfDashboardViewProps) {
   const { lang, t } = useLanguage();
@@ -236,6 +242,7 @@ export function ProfDashboardView({
     schools.length === 0 ? 'settings' : uniqueRequests.length > 0 ? 'requests' : 'dashboard'
   );
   const [studentSearch, setStudentSearch] = useState('');
+  const [studentPage, setStudentPage] = useState(1);
   const [filterClasse, setFilterClasse] = useState<'Toutes' | NiveauClasse>('Toutes');
   const [filterGroupe, setFilterGroupe] = useState<'Tous' | GroupeClasse>('Tous');
   const [resultFilterType, setResultFilterType] = useState<'tous' | 'evaluation' | 'exercice'>(
@@ -758,7 +765,9 @@ export function ProfDashboardView({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredStudents.map((st) => {
+                  {filteredStudents
+                    .slice((studentPage - 1) * 20, studentPage * 20)
+                    .map((st) => {
                     const linkedParentName = getLinkedParentName(st);
                     const codeCopied = copiedKey === `code-${st.id}`;
                     const msgCopied = copiedKey === `msg-${st.id}`;
@@ -936,6 +945,48 @@ export function ProfDashboardView({
                   })}
                 </tbody>
               </table>
+
+              {/* Pagination 20 élèves par page */}
+              {(filteredStudents.length > 20 || hasMoreStudents) && (
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-4 mt-3 border-t border-slate-100">
+                  <span className="text-xs font-bold text-slate-500">
+                    Affichage {(studentPage - 1) * 20 + 1}–
+                    {Math.min(studentPage * 20, filteredStudents.length)} sur{' '}
+                    {filteredStudents.length} élèves chargés
+                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={studentPage <= 1}
+                      onClick={() => setStudentPage((p) => Math.max(1, p - 1))}
+                      className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-slate-700 text-xs font-bold"
+                    >
+                      Précédent
+                    </button>
+                    <span className="text-xs font-extrabold text-slate-700 px-1 tabular-nums">
+                      Page {studentPage} / {Math.max(1, Math.ceil(filteredStudents.length / 20))}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={studentPage >= Math.ceil(filteredStudents.length / 20)}
+                      onClick={() => setStudentPage((p) => p + 1)}
+                      className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-slate-700 text-xs font-bold"
+                    >
+                      Suivant
+                    </button>
+                    {hasMoreStudents && onLoadMoreStudents && (
+                      <button
+                        type="button"
+                        disabled={loadingMoreStudents}
+                        onClick={() => void onLoadMoreStudents()}
+                        className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-extrabold"
+                      >
+                        {loadingMoreStudents ? 'Chargement…' : 'Charger 20 élèves suivants'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </section>

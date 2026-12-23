@@ -4,14 +4,18 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocs,
   limit,
   onSnapshot,
   query,
   serverTimestamp,
   setDoc,
+  startAfter,
   updateDoc,
   where,
+  type QueryDocumentSnapshot,
+  type DocumentData,
 } from 'firebase/firestore';
 import {
   auth,
@@ -72,6 +76,17 @@ import {
   saveLocalJeuxSettings,
 } from '../games/engine/saveManager';
 
+export const STUDENTS_PAGE_SIZE = 20;
+
+export interface UseRobotixDataOptions {
+  /** ID de l'élève connecté : seul document autorisé à garder 1 onSnapshot actif. */
+  activeStudentId?: string | null;
+  /** Vrai lorsque le professeur / admin est authentifié. */
+  isProfAuthenticated?: boolean;
+  /** ID d'un parent connecté (déclenche une lecture unique des données élève liées). */
+  activeParentId?: string | null;
+}
+
 export interface RobotixDataState {
   schools: School[];
   requests: StudentRequest[];
@@ -88,10 +103,277 @@ export interface RobotixDataState {
   mutationError: string | null;
 }
 
-export function useRobotixData() {
+function mapSchoolDoc(id: string, data: DocumentData): School {
+  return {
+    id,
+    nomEcole: String(data.nomEcole ?? ''),
+    codeEcole: String(data.codeEcole ?? ''),
+  };
+}
+
+function mapRequestDoc(id: string, data: DocumentData): StudentRequest {
+  return {
+    id,
+    nom: String(data.nom ?? ''),
+    prenom: String(data.prenom ?? ''),
+    nomArabe: typeof data.nomArabe === 'string' && data.nomArabe.trim() ? data.nomArabe.trim() : undefined,
+    prenomArabe:
+      typeof data.prenomArabe === 'string' && data.prenomArabe.trim()
+        ? data.prenomArabe.trim()
+        : undefined,
+    classe: (data.classe as NiveauClasse) ?? 'CP',
+    groupe: (data.groupe as GroupeClasse) ?? 'Groupe A',
+    avatar: (data.avatar === 'fille' ? 'fille' : 'garcon') as AvatarKey,
+    codeEcole: String(data.codeEcole ?? ''),
+    codeEleve:
+      typeof data.codeEleve === 'string' && data.codeEleve.trim()
+        ? data.codeEleve.trim().toUpperCase()
+        : undefined,
+    statut:
+      data.statut === 'accepte' || data.statut === 'refuse' ? data.statut : 'en_attente',
+    dateDemande: data.dateDemande,
+    createdAt: String(data.createdAt ?? new Date().toISOString()),
+  };
+}
+
+function mapStudentDoc(id: string, data: DocumentData): Student {
+  return {
+    id,
+    nom: String(data.nom ?? ''),
+    prenom: String(data.prenom ?? ''),
+    nomArabe: typeof data.nomArabe === 'string' && data.nomArabe.trim() ? data.nomArabe.trim() : undefined,
+    prenomArabe:
+      typeof data.prenomArabe === 'string' && data.prenomArabe.trim()
+        ? data.prenomArabe.trim()
+        : undefined,
+    classe: (data.classe as NiveauClasse) ?? 'CP',
+    groupe: (data.groupe as GroupeClasse) ?? 'Groupe A',
+    codeEcole: String(data.codeEcole ?? ''),
+    codeEleve:
+      typeof data.codeEleve === 'string' && data.codeEleve.trim()
+        ? data.codeEleve.trim().toUpperCase()
+        : undefined,
+    parentId:
+      typeof data.parentId === 'string' && data.parentId.trim() ? data.parentId.trim() : undefined,
+    parentNom:
+      typeof data.parentNom === 'string' && data.parentNom.trim() ? data.parentNom.trim() : undefined,
+    avatar: (data.avatar === 'fille' ? 'fille' : 'garcon') as AvatarKey,
+    points: Number(data.points ?? 0),
+    badges: Array.isArray(data.badges) ? data.badges.map(String) : [],
+    badgeDates:
+      data.badgeDates && typeof data.badgeDates === 'object'
+        ? Object.fromEntries(
+            Object.entries(data.badgeDates as Record<string, unknown>).map(([k, v]) => [
+              k,
+              String(v ?? ''),
+            ])
+          )
+        : undefined,
+    derniereActivite: String(data.derniereActivite ?? ''),
+  };
+}
+
+function mapParentDoc(id: string, data: DocumentData): ParentAccount {
+  return {
+    id,
+    nom: String(data.nom ?? ''),
+    codeEcole: String(data.codeEcole ?? ''),
+    eleveId: String(data.eleveId ?? ''),
+    codeEleve: String(data.codeEleve ?? ''),
+    createdAt: String(data.createdAt ?? ''),
+  };
+}
+
+function mapLessonDoc(id: string, data: DocumentData): Lesson {
+  const classe = ((data.classe ?? data.niveau) as NiveauClasse) ?? 'CP';
+  const resumeText = String(data.resume ?? data.contenu ?? '');
+  return {
+    id,
+    codeEcole: String(data.codeEcole ?? ''),
+    classe,
+    niveau: classe,
+    groupe: normalizeTargetGroup(typeof data.groupe === 'string' ? data.groupe : 'Tous'),
+    titre: String(data.titre ?? ''),
+    contenu: String(data.contenu ?? resumeText),
+    resume: resumeText,
+    resumeBrouillon:
+      typeof data.resumeBrouillon === 'string' ? data.resumeBrouillon : undefined,
+    resumePDF_URL: String(data.resumePDF_URL ?? ''),
+    resumeFileName: typeof data.resumeFileName === 'string' ? data.resumeFileName : '',
+    resumeFileType: (data.resumeFileType as Lesson['resumeFileType']) ?? '',
+    recherche_URL: typeof data.recherche_URL === 'string' ? data.recherche_URL : '',
+    masquee: data.masquee === true,
+    statut: (data.statut as PublicationStatut) ?? 'brouillon',
+    createdAt: String(data.createdAt ?? ''),
+  };
+}
+
+function mapExerciseDoc(id: string, data: DocumentData): Exercise {
+  return {
+    id,
+    lessonId: String(data.lessonId ?? ''),
+    codeEcole: typeof data.codeEcole === 'string' ? data.codeEcole : undefined,
+    classe: (data.classe ?? data.niveau) as NiveauClasse | undefined,
+    groupe:
+      typeof data.groupe === 'string' ? normalizeTargetGroup(data.groupe) : undefined,
+    titre: typeof data.titre === 'string' ? data.titre : undefined,
+    contenu: typeof data.contenu === 'string' ? data.contenu : undefined,
+    type: data.type === 'evaluation' ? 'evaluation' : 'exercice',
+    questions: Array.isArray(data.questions)
+      ? (data.questions as ExerciseQuestion[])
+      : [],
+    fichier_URL: typeof data.fichier_URL === 'string' ? data.fichier_URL : '',
+    fichier_nom: typeof data.fichier_nom === 'string' ? data.fichier_nom : '',
+    fichier_type: (data.fichier_type as Exercise['fichier_type']) ?? '',
+    statut: (data.statut as PublicationStatut) ?? 'brouillon',
+    totalSur20: Number(data.totalSur20 ?? 20),
+    updatedAt: String(data.updatedAt ?? ''),
+  };
+}
+
+function mapResultDoc(id: string, data: DocumentData): Result {
+  return {
+    id,
+    studentId: String(data.studentId ?? ''),
+    lessonId: String(data.lessonId ?? ''),
+    titre: typeof data.titre === 'string' && data.titre.trim() ? data.titre.trim() : undefined,
+    codeEcole: typeof data.codeEcole === 'string' ? data.codeEcole : undefined,
+    classe: (data.classe as NiveauClasse | undefined) ?? undefined,
+    groupe: (data.groupe as GroupeClasse | undefined) ?? undefined,
+    type: data.type === 'evaluation' ? 'evaluation' : 'exercice',
+    score: Number(data.score ?? 0),
+    date: String(data.date ?? ''),
+    badgeGagne: typeof data.badgeGagne === 'string' ? data.badgeGagne : undefined,
+    answers:
+      data.answers && typeof data.answers === 'object'
+        ? (data.answers as Record<string, string>)
+        : undefined,
+  };
+}
+
+function mapAtelierDoc(id: string, data: DocumentData): Atelier {
+  return {
+    id,
+    photo_URL: String(data.photo_URL ?? ''),
+    fichier_URL: typeof data.fichier_URL === 'string' ? data.fichier_URL : '',
+    fichier_nom: typeof data.fichier_nom === 'string' ? data.fichier_nom : '',
+    fichier_taille_ko:
+      typeof data.fichier_taille_ko === 'number' ? data.fichier_taille_ko : undefined,
+    titre: String(data.titre ?? ''),
+    description: String(data.description ?? ''),
+    nom: String(data.nom ?? ''),
+    prenom: String(data.prenom ?? ''),
+    classe: (data.classe as NiveauClasse) ?? 'CP',
+    groupe: (data.groupe as GroupeClasse) ?? 'Groupe A',
+    studentId: String(data.studentId ?? ''),
+    statut: data.statut === 'publie' ? 'publie' : 'en_attente',
+    likes: Number(data.likes ?? 0),
+    likedBy: Array.isArray(data.likedBy) ? data.likedBy.map(String) : [],
+    projetSemaine: Boolean(data.projetSemaine),
+    createdAt: String(data.createdAt ?? ''),
+  };
+}
+
+function mapScratchExerciseDoc(id: string, data: DocumentData): ScratchExercise {
+  const rawNiveau = String(data.niveau ?? 'Facile');
+  const niveau: ScratchDifficulty =
+    rawNiveau === 'Moyen' || rawNiveau === 'Difficile' ? rawNiveau : 'Facile';
+  return {
+    id,
+    titre: String(data.titre ?? ''),
+    consigne: String(data.consigne ?? ''),
+    classe: (data.classe as NiveauClasse) ?? 'CP',
+    groupe: normalizeTargetGroup(typeof data.groupe === 'string' ? data.groupe : 'Tous'),
+    codeEcole: String(data.codeEcole ?? ''),
+    lienExempleScratch: String(data.lienExempleScratch ?? ''),
+    niveau,
+    nomProf:
+      typeof data.nomProf === 'string' && data.nomProf.trim() ? data.nomProf.trim() : undefined,
+    createdAt: String(data.createdAt ?? ''),
+  };
+}
+
+function mapScratchProjectDoc(id: string, data: DocumentData): ScratchProject {
+  const rawStatut = String(data.statutEvaluation ?? '');
+  const statutEvaluation: ScratchFeedbackStatus =
+    rawStatut === 'bravo' || rawStatut === 'a_refaire' ? rawStatut : '';
+  return {
+    id,
+    eleveId: String(data.eleveId ?? ''),
+    elevePrenom: String(data.elevePrenom ?? ''),
+    eleveNom: typeof data.eleveNom === 'string' ? data.eleveNom : '',
+    classe: (data.classe as NiveauClasse) ?? 'CP',
+    groupe: (data.groupe as GroupeClasse | undefined) ?? undefined,
+    codeEcole: String(data.codeEcole ?? ''),
+    titre: String(data.titre ?? ''),
+    fichier_nom: typeof data.fichier_nom === 'string' ? data.fichier_nom : '',
+    fichier_data: typeof data.fichier_data === 'string' ? data.fichier_data : '',
+    fichier_taille_ko:
+      typeof data.fichier_taille_ko === 'number' ? data.fichier_taille_ko : undefined,
+    lienProjet: typeof data.lienProjet === 'string' ? data.lienProjet : '',
+    dateCreation: String(data.dateCreation ?? ''),
+    exerciceId: typeof data.exerciceId === 'string' ? data.exerciceId : undefined,
+    note: typeof data.note === 'string' ? data.note : '',
+    statutEvaluation,
+    commentaireProf:
+      typeof data.commentaireProf === 'string' ? data.commentaireProf : '',
+  };
+}
+
+function mapAiQuotaDoc(id: string, data: DocumentData): StudentAiQuota {
+  const customRaw = data.customLimit;
+  const hasCustom =
+    customRaw !== null && customRaw !== undefined && Number.isFinite(Number(customRaw));
+  return {
+    id,
+    studentId: String(data.studentId ?? id),
+    firebaseUid: typeof data.firebaseUid === 'string' ? data.firebaseUid : undefined,
+    studentName: typeof data.studentName === 'string' ? data.studentName : undefined,
+    dateKey: String(data.dateKey ?? ''),
+    used: Math.max(0, Math.trunc(Number(data.used ?? 0) || 0)),
+    customLimit: hasCustom ? clampDailyQuotaLimit(customRaw) : null,
+    lastUsedAt:
+      typeof data.lastUsedAt === 'string' && data.lastUsedAt.trim()
+        ? data.lastUsedAt
+        : undefined,
+    updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : undefined,
+  };
+}
+
+function sortStudentsDesc(list: Student[]): Student[] {
+  return [...list].sort((a, b) => b.points - a.points);
+}
+
+function sortAteliers(list: Atelier[]): Atelier[] {
+  return [...list].sort((a, b) => {
+    if (a.projetSemaine !== b.projetSemaine) return a.projetSemaine ? -1 : 1;
+    return (b.createdAt ?? '').localeCompare(a.createdAt ?? '');
+  });
+}
+
+function mergeStudentIntoList(list: Student[], next: Student): Student[] {
+  const exists = list.some((s) => s.id === next.id);
+  const updated = exists ? list.map((s) => (s.id === next.id ? next : s)) : [...list, next];
+  return sortStudentsDesc(updated);
+}
+
+export function useRobotixData(options: UseRobotixDataOptions = {}) {
+  const activeStudentId = options.activeStudentId ?? null;
+  const isProfAuthenticated = Boolean(options.isProfAuthenticated);
+  const activeParentId = options.activeParentId ?? null;
+
+  const loadScope: 'public' | 'student' | 'parent' | 'prof' = isProfAuthenticated
+    ? 'prof'
+    : activeStudentId
+      ? 'student'
+      : activeParentId
+        ? 'parent'
+        : 'public';
+
   const [schools, setSchools] = useState<School[]>([]);
   const [requests, setRequests] = useState<StudentRequest[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
+  const [activeStudentProfile, setActiveStudentProfile] = useState<Student | null>(null);
   const [parents, setParents] = useState<ParentAccount[]>([]);
   const [lessons, setLessons] = useState<Lesson[]>([]);
   const [exercises, setExercises] = useState<Exercise[]>([]);
@@ -115,15 +397,22 @@ export function useRobotixData() {
     ateliers: false,
     scratchProjects: false,
   });
+  const [hasMoreStudents, setHasMoreStudents] = useState(false);
+  const [loadingMoreStudents, setLoadingMoreStudents] = useState(false);
   const [firestoreWarning, setFirestoreWarning] = useState<string | null>(null);
   const [mutationError, setMutationError] = useState<string | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
 
   const requestsRef = useRef<StudentRequest[]>([]);
   const studentsRef = useRef<Student[]>([]);
   const resultsRef = useRef<Result[]>([]);
   const ateliersRef = useRef<Atelier[]>([]);
   const scratchProjectsRef = useRef<ScratchProject[]>([]);
+  const lastStudentCursorRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
   const syncedSignatureRef = useRef<Map<string, string>>(new Map());
+  const loadedScopesRef = useRef<Set<string>>(new Set());
+  const connectionCheckedRef = useRef(false);
+  const reconciledProfRef = useRef(false);
 
   requestsRef.current = requests;
   studentsRef.current = students;
@@ -135,427 +424,64 @@ export function useRobotixData() {
     setMutationError(null);
   }, []);
 
-  useEffect(() => {
-    let active = true;
-    testFirestoreConnection().then((res) => {
-      if (active && !res.ok && res.message) {
-        setFirestoreWarning(res.message);
-      }
-    });
+  const refreshData = useCallback(() => {
+    loadedScopesRef.current.clear();
+    lastStudentCursorRef.current = null;
+    reconciledProfRef.current = false;
+    setReloadNonce((n) => n + 1);
+  }, []);
 
-    const handleSnapError = (colName: string) => (err: unknown) => {
+  // --- CHARGEMENT UNIQUE (getDoc / getDocs) : ZERO onSnapshot DE COLLECTION ---
+  useEffect(() => {
+    const scopeKey = `${loadScope}:${activeStudentId ?? ''}:${activeParentId ?? ''}:${reloadNonce}`;
+    if (loadedScopesRef.current.has(scopeKey)) return;
+    loadedScopesRef.current.add(scopeKey);
+
+    let active = true;
+
+    const handleReadError = (colName: string, err: unknown) => {
       const info = handleFirestoreError(err, OperationType.LIST, colName);
-      if (colName === 'requests') {
-        if (active) {
-          setLoadedFlags((prev) => ({ ...prev, requests: true }));
-        }
-        if (!auth.currentUser || auth.currentUser.isAnonymous) {
-          return;
-        }
+      if (colName === 'requests' || colName === 'ai_quotas' || colName === 'ai_settings/assistant_quota') {
+        if (!auth.currentUser || auth.currentUser.isAnonymous) return;
       }
       if (active && info.error.toLowerCase().includes('permission')) {
         setFirestoreWarning(
-          'Accès Firestore refusé par les règles de sécurité du projet robotix-68abe. Active les règles de lecture/écriture Firestore dans ta console Firebase.'
+          'Accès Firestore refusé par les règles de sécurité du projet robotix-68abe. Vérifie les règles Firestore dans la console Firebase.'
         );
       }
     };
 
-    const unsubSchools = onSnapshot(
-      collection(db, 'schools'),
-      (snap) => {
-        setSchools(
-          snap.docs.map((d) => {
-            const data = d.data();
-            return {
-              id: d.id,
-              nomEcole: String(data.nomEcole ?? ''),
-              codeEcole: String(data.codeEcole ?? ''),
-            };
+    const loadOnce = async () => {
+      if (!connectionCheckedRef.current) {
+        connectionCheckedRef.current = true;
+        testFirestoreConnection()
+          .then((res) => {
+            if (active && !res.ok && res.message) setFirestoreWarning(res.message);
           })
-        );
-        setLoadedFlags((prev) => ({ ...prev, schools: true }));
-      },
-      handleSnapError('schools')
-    );
-
-    const unsubRequests = onSnapshot(
-      collection(db, 'requests'),
-      (snap) => {
-        const list: StudentRequest[] = snap.docs.map((d) => {
-          const data = d.data();
-          return {
-            id: d.id,
-            nom: String(data.nom ?? ''),
-            prenom: String(data.prenom ?? ''),
-            nomArabe: typeof data.nomArabe === 'string' && data.nomArabe.trim() ? data.nomArabe.trim() : undefined,
-            prenomArabe:
-              typeof data.prenomArabe === 'string' && data.prenomArabe.trim()
-                ? data.prenomArabe.trim()
-                : undefined,
-            classe: (data.classe as NiveauClasse) ?? 'CP',
-            groupe: (data.groupe as GroupeClasse) ?? 'Groupe A',
-            avatar: (data.avatar === 'fille' ? 'fille' : 'garcon') as AvatarKey,
-            codeEcole: String(data.codeEcole ?? ''),
-            codeEleve:
-              typeof data.codeEleve === 'string' && data.codeEleve.trim()
-                ? data.codeEleve.trim().toUpperCase()
-                : undefined,
-            statut:
-              data.statut === 'accepte' || data.statut === 'refuse'
-                ? data.statut
-                : 'en_attente',
-            dateDemande: data.dateDemande,
-            createdAt: String(data.createdAt ?? new Date().toISOString()),
-          };
-        });
-        list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-        requestsRef.current = list;
-        setRequests(list);
-        setLoadedFlags((prev) => ({ ...prev, requests: true }));
-      },
-      handleSnapError('requests')
-    );
-
-    const unsubStudents = onSnapshot(
-      collection(db, 'students'),
-      (snap) => {
-        const list: Student[] = snap.docs.map((d) => {
-          const data = d.data();
-          return {
-            id: d.id,
-            nom: String(data.nom ?? ''),
-            prenom: String(data.prenom ?? ''),
-            nomArabe: typeof data.nomArabe === 'string' && data.nomArabe.trim() ? data.nomArabe.trim() : undefined,
-            prenomArabe:
-              typeof data.prenomArabe === 'string' && data.prenomArabe.trim()
-                ? data.prenomArabe.trim()
-                : undefined,
-            classe: (data.classe as NiveauClasse) ?? 'CP',
-            groupe: (data.groupe as GroupeClasse) ?? 'Groupe A',
-            codeEcole: String(data.codeEcole ?? ''),
-            codeEleve:
-              typeof data.codeEleve === 'string' && data.codeEleve.trim()
-                ? data.codeEleve.trim().toUpperCase()
-                : undefined,
-            parentId:
-              typeof data.parentId === 'string' && data.parentId.trim()
-                ? data.parentId.trim()
-                : undefined,
-            parentNom:
-              typeof data.parentNom === 'string' && data.parentNom.trim()
-                ? data.parentNom.trim()
-                : undefined,
-            avatar: (data.avatar === 'fille' ? 'fille' : 'garcon') as AvatarKey,
-            points: Number(data.points ?? 0),
-            badges: Array.isArray(data.badges) ? data.badges.map(String) : [],
-            badgeDates:
-              data.badgeDates && typeof data.badgeDates === 'object'
-                ? Object.fromEntries(
-                    Object.entries(data.badgeDates as Record<string, unknown>).map(([k, v]) => [
-                      k,
-                      String(v ?? ''),
-                    ])
-                  )
-                : undefined,
-            derniereActivite: String(data.derniereActivite ?? ''),
-          };
-        });
-        list.sort((a, b) => b.points - a.points);
-        studentsRef.current = list;
-        setStudents(list);
-        setLoadedFlags((prev) => ({ ...prev, students: true }));
-      },
-      handleSnapError('students')
-    );
-
-    const unsubParents = onSnapshot(
-      collection(db, 'parents'),
-      (snap) => {
-        const list: ParentAccount[] = snap.docs.map((d) => {
-          const data = d.data();
-          return {
-            id: d.id,
-            nom: String(data.nom ?? ''),
-            codeEcole: String(data.codeEcole ?? ''),
-            eleveId: String(data.eleveId ?? ''),
-            codeEleve: String(data.codeEleve ?? ''),
-            createdAt: String(data.createdAt ?? ''),
-          };
-        });
-        list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-        setParents(list);
-      },
-      handleSnapError('parents')
-    );
-
-    const unsubLessons = onSnapshot(
-      collection(db, 'lessons'),
-      (snap) => {
-        const list: Lesson[] = snap.docs.map((d) => {
-          const data = d.data();
-          const classe = ((data.classe ?? data.niveau) as NiveauClasse) ?? 'CP';
-          const resumeText = String(data.resume ?? data.contenu ?? '');
-          return {
-            id: d.id,
-            codeEcole: String(data.codeEcole ?? ''),
-            classe,
-            niveau: classe,
-            groupe: normalizeTargetGroup(typeof data.groupe === 'string' ? data.groupe : 'Tous'),
-            titre: String(data.titre ?? ''),
-            contenu: String(data.contenu ?? resumeText),
-            resume: resumeText,
-            resumeBrouillon:
-              typeof data.resumeBrouillon === 'string' ? data.resumeBrouillon : undefined,
-            resumePDF_URL: String(data.resumePDF_URL ?? ''),
-            resumeFileName: typeof data.resumeFileName === 'string' ? data.resumeFileName : '',
-            resumeFileType: (data.resumeFileType as Lesson['resumeFileType']) ?? '',
-            recherche_URL: typeof data.recherche_URL === 'string' ? data.recherche_URL : '',
-            masquee: data.masquee === true,
-            statut: (data.statut as PublicationStatut) ?? 'brouillon',
-            createdAt: String(data.createdAt ?? ''),
-          };
-        });
-        list.sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? ''));
-        setLessons(list);
-      },
-      handleSnapError('lessons')
-    );
-
-    const unsubExercises = onSnapshot(
-      collection(db, 'exercises'),
-      (snap) => {
-        const list: Exercise[] = snap.docs.map((d) => {
-          const data = d.data();
-          return {
-            id: d.id,
-            lessonId: String(data.lessonId ?? ''),
-            codeEcole: typeof data.codeEcole === 'string' ? data.codeEcole : undefined,
-            classe: (data.classe ?? data.niveau) as NiveauClasse | undefined,
-            groupe:
-              typeof data.groupe === 'string' ? normalizeTargetGroup(data.groupe) : undefined,
-            titre: typeof data.titre === 'string' ? data.titre : undefined,
-            contenu: typeof data.contenu === 'string' ? data.contenu : undefined,
-            type: data.type === 'evaluation' ? 'evaluation' : 'exercice',
-            questions: Array.isArray(data.questions)
-              ? (data.questions as ExerciseQuestion[])
-              : [],
-            fichier_URL: typeof data.fichier_URL === 'string' ? data.fichier_URL : '',
-            fichier_nom: typeof data.fichier_nom === 'string' ? data.fichier_nom : '',
-            fichier_type: (data.fichier_type as Exercise['fichier_type']) ?? '',
-            statut: (data.statut as PublicationStatut) ?? 'brouillon',
-            totalSur20: Number(data.totalSur20 ?? 20),
-            updatedAt: String(data.updatedAt ?? ''),
-          };
-        });
-        setExercises(list);
-      },
-      handleSnapError('exercises')
-    );
-
-    const unsubResults = onSnapshot(
-      collection(db, 'results'),
-      (snap) => {
-        const list: Result[] = snap.docs.map((d) => {
-          const data = d.data();
-          return {
-            id: d.id,
-            studentId: String(data.studentId ?? ''),
-            lessonId: String(data.lessonId ?? ''),
-            titre: typeof data.titre === 'string' && data.titre.trim() ? data.titre.trim() : undefined,
-            codeEcole: typeof data.codeEcole === 'string' ? data.codeEcole : undefined,
-            classe: (data.classe as NiveauClasse | undefined) ?? undefined,
-            groupe: (data.groupe as GroupeClasse | undefined) ?? undefined,
-            type: data.type === 'evaluation' ? 'evaluation' : 'exercice',
-            score: Number(data.score ?? 0),
-            date: String(data.date ?? ''),
-            badgeGagne: typeof data.badgeGagne === 'string' ? data.badgeGagne : undefined,
-            answers:
-              data.answers && typeof data.answers === 'object'
-                ? (data.answers as Record<string, string>)
-                : undefined,
-          };
-        });
-        list.sort((a, b) => b.date.localeCompare(a.date));
-        resultsRef.current = list;
-        setResults(list);
-        setLoadedFlags((prev) => ({ ...prev, results: true }));
-      },
-      handleSnapError('results')
-    );
-
-    const unsubAteliers = onSnapshot(
-      collection(db, 'ateliers'),
-      (snap) => {
-        const list: Atelier[] = snap.docs.map((d) => {
-          const data = d.data();
-          return {
-            id: d.id,
-            photo_URL: String(data.photo_URL ?? ''),
-            fichier_URL: typeof data.fichier_URL === 'string' ? data.fichier_URL : '',
-            fichier_nom: typeof data.fichier_nom === 'string' ? data.fichier_nom : '',
-            fichier_taille_ko:
-              typeof data.fichier_taille_ko === 'number' ? data.fichier_taille_ko : undefined,
-            titre: String(data.titre ?? ''),
-            description: String(data.description ?? ''),
-            nom: String(data.nom ?? ''),
-            prenom: String(data.prenom ?? ''),
-            classe: (data.classe as NiveauClasse) ?? 'CP',
-            groupe: (data.groupe as GroupeClasse) ?? 'Groupe A',
-            studentId: String(data.studentId ?? ''),
-            statut: data.statut === 'publie' ? 'publie' : 'en_attente',
-            likes: Number(data.likes ?? 0),
-            likedBy: Array.isArray(data.likedBy) ? data.likedBy.map(String) : [],
-            projetSemaine: Boolean(data.projetSemaine),
-            createdAt: String(data.createdAt ?? ''),
-          };
-        });
-        list.sort((a, b) => {
-          if (a.projetSemaine !== b.projetSemaine) return a.projetSemaine ? -1 : 1;
-          return (b.createdAt ?? '').localeCompare(a.createdAt ?? '');
-        });
-        ateliersRef.current = list;
-        setAteliers(list);
-        setLoadedFlags((prev) => ({ ...prev, ateliers: true }));
-      },
-      handleSnapError('ateliers')
-    );
-
-    const unsubScratchExercises = onSnapshot(
-      collection(db, 'exercices_scratch'),
-      (snap) => {
-        const list: ScratchExercise[] = snap.docs.map((d) => {
-          const data = d.data();
-          const rawNiveau = String(data.niveau ?? 'Facile');
-          const niveau: ScratchDifficulty =
-            rawNiveau === 'Moyen' || rawNiveau === 'Difficile' ? rawNiveau : 'Facile';
-          return {
-            id: d.id,
-            titre: String(data.titre ?? ''),
-            consigne: String(data.consigne ?? ''),
-            classe: (data.classe as NiveauClasse) ?? 'CP',
-            groupe: normalizeTargetGroup(typeof data.groupe === 'string' ? data.groupe : 'Tous'),
-            codeEcole: String(data.codeEcole ?? ''),
-            lienExempleScratch: String(data.lienExempleScratch ?? ''),
-            niveau,
-            nomProf:
-              typeof data.nomProf === 'string' && data.nomProf.trim()
-                ? data.nomProf.trim()
-                : undefined,
-            createdAt: String(data.createdAt ?? ''),
-          };
-        });
-        list.sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
-        setScratchExercises(list);
-      },
-      handleSnapError('exercices_scratch')
-    );
-
-    const unsubScratchProjects = onSnapshot(
-      collection(db, 'projets_scratch'),
-      (snap) => {
-        const list: ScratchProject[] = snap.docs.map((d) => {
-          const data = d.data();
-          const rawStatut = String(data.statutEvaluation ?? '');
-          const statutEvaluation: ScratchFeedbackStatus =
-            rawStatut === 'bravo' || rawStatut === 'a_refaire' ? rawStatut : '';
-          return {
-            id: d.id,
-            eleveId: String(data.eleveId ?? ''),
-            elevePrenom: String(data.elevePrenom ?? ''),
-            eleveNom: typeof data.eleveNom === 'string' ? data.eleveNom : '',
-            classe: (data.classe as NiveauClasse) ?? 'CP',
-            groupe: (data.groupe as GroupeClasse | undefined) ?? undefined,
-            codeEcole: String(data.codeEcole ?? ''),
-            titre: String(data.titre ?? ''),
-            fichier_nom: typeof data.fichier_nom === 'string' ? data.fichier_nom : '',
-            fichier_data: typeof data.fichier_data === 'string' ? data.fichier_data : '',
-            fichier_taille_ko:
-              typeof data.fichier_taille_ko === 'number' ? data.fichier_taille_ko : undefined,
-            lienProjet: typeof data.lienProjet === 'string' ? data.lienProjet : '',
-            dateCreation: String(data.dateCreation ?? ''),
-            exerciceId: typeof data.exerciceId === 'string' ? data.exerciceId : undefined,
-            note: typeof data.note === 'string' ? data.note : '',
-            statutEvaluation,
-            commentaireProf:
-              typeof data.commentaireProf === 'string' ? data.commentaireProf : '',
-          };
-        });
-        list.sort((a, b) => (b.dateCreation ?? '').localeCompare(a.dateCreation ?? ''));
-        scratchProjectsRef.current = list;
-        setScratchProjects(list);
-        setLoadedFlags((prev) => ({ ...prev, scratchProjects: true }));
-      },
-      handleSnapError('projets_scratch')
-    );
-
-    const unsubAiSettings = onSnapshot(
-      doc(db, 'ai_settings', 'assistant_quota'),
-      (snap) => {
-        if (!snap.exists()) {
-          setAiQuotaConfig({
-            id: 'assistant_quota',
-            defaultDailyLimit: DEFAULT_DAILY_AI_QUOTA,
-          });
-          return;
-        }
-        const data = snap.data();
-        setAiQuotaConfig({
-          id: snap.id,
-          defaultDailyLimit: clampDailyQuotaLimit(data.defaultDailyLimit, DEFAULT_DAILY_AI_QUOTA),
-          updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : undefined,
-          updatedBy: typeof data.updatedBy === 'string' ? data.updatedBy : undefined,
-        });
-      },
-      (err) => {
-        if (auth.currentUser && !auth.currentUser.isAnonymous) {
-          handleFirestoreError(err, OperationType.GET, 'ai_settings/assistant_quota');
-        }
+          .catch(() => {});
       }
-    );
 
-    const unsubAiQuotas = onSnapshot(
-      collection(db, 'ai_quotas'),
-      (snap) => {
-        const list: StudentAiQuota[] = snap.docs.map((d) => {
-          const data = d.data();
-          const customRaw = data.customLimit;
-          const hasCustom =
-            customRaw !== null &&
-            customRaw !== undefined &&
-            Number.isFinite(Number(customRaw));
-          return {
-            id: d.id,
-            studentId: String(data.studentId ?? d.id),
-            firebaseUid: typeof data.firebaseUid === 'string' ? data.firebaseUid : undefined,
-            studentName: typeof data.studentName === 'string' ? data.studentName : undefined,
-            dateKey: String(data.dateKey ?? ''),
-            used: Math.max(0, Math.trunc(Number(data.used ?? 0) || 0)),
-            customLimit: hasCustom ? clampDailyQuotaLimit(customRaw) : null,
-            lastUsedAt: typeof data.lastUsedAt === 'string' && data.lastUsedAt.trim() ? data.lastUsedAt : undefined,
-            updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : undefined,
-          };
-        });
-        setStudentAiQuotas(list);
-      },
-      (err) => {
-        if (auth.currentUser && !auth.currentUser.isAnonymous) {
-          handleFirestoreError(err, OperationType.LIST, 'ai_quotas');
-        }
+      // 1. Données publiques légères (chargées une seule fois)
+      const [schoolsRes, jeuxRes] = await Promise.allSettled([
+        getDocs(query(collection(db, 'schools'), limit(5))),
+        getDocs(query(collection(db, 'primaire_jeux_settings'), limit(10))),
+      ]);
+
+      if (!active) return;
+
+      if (schoolsRes.status === 'fulfilled') {
+        setSchools(schoolsRes.value.docs.map((d) => mapSchoolDoc(d.id, d.data())));
+      } else {
+        handleReadError('schools', schoolsRes.reason);
       }
-    );
-
-    const unsubJeuxSettings = onSnapshot(
-      collection(db, 'primaire_jeux_settings'),
-      (snap) => {
-        if (snap.empty) return;
+      if (jeuxRes.status === 'fulfilled' && !jeuxRes.value.empty) {
         const incoming: Partial<Record<string, Partial<PrimaireJeuSetting>>> = {};
-        snap.docs.forEach((d) => {
+        jeuxRes.value.docs.forEach((d) => {
           const data = d.data();
           incoming[d.id] = {
             id: d.id as GameSlug,
             locked: typeof data.locked === 'boolean' ? data.locked : undefined,
-            xpThreshold:
-              data.xpThreshold !== undefined ? Number(data.xpThreshold) : undefined,
+            xpThreshold: data.xpThreshold !== undefined ? Number(data.xpThreshold) : undefined,
             updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : null,
             updatedBy: typeof data.updatedBy === 'string' ? data.updatedBy : null,
           };
@@ -563,11 +489,272 @@ export function useRobotixData() {
         const merged = mergeJeuxSettingsMap(incoming);
         setPrimaireJeuxSettings(merged);
         saveLocalJeuxSettings(merged);
-      },
-      () => {
-        // Fallback silencieux sur localStorage tant que les règles Firestore ne sont pas encore déployées
       }
-    );
+
+      if (loadScope === 'public') {
+        // Sur l'accueil / connexion / jeux : 0 lecture de students, results, requests, parents !
+        const ateliersRes = await Promise.allSettled([
+          getDocs(query(collection(db, 'ateliers'), where('statut', '==', 'publie'), limit(20))),
+        ]);
+        if (!active) return;
+        if (ateliersRes[0].status === 'fulfilled') {
+          const list = sortAteliers(
+            ateliersRes[0].value.docs.map((d) => mapAtelierDoc(d.id, d.data()))
+          );
+          ateliersRef.current = list;
+          setAteliers(list);
+        }
+        setLoadedFlags((prev) => ({
+          ...prev,
+          schools: true,
+          students: true,
+          requests: true,
+          ateliers: true,
+        }));
+        return;
+      }
+
+      // 2. Données élève / parent : lecture UNIQUE bornée (aucun listener temps réel de collection)
+      if (loadScope === 'student' || loadScope === 'parent') {
+        const [
+          studentsRes,
+          lessonsRes,
+          exercisesRes,
+          resultsRes,
+          ateliersRes,
+          scratchExRes,
+          scratchProjRes,
+          aiSettingsRes,
+        ] = await Promise.allSettled([
+          getDocs(query(collection(db, 'students'), limit(STUDENTS_PAGE_SIZE))),
+          getDocs(query(collection(db, 'lessons'), where('statut', '==', 'publie'), limit(80))),
+          getDocs(query(collection(db, 'exercises'), where('statut', '==', 'publie'), limit(120))),
+          getDocs(query(collection(db, 'results'), limit(120))),
+          getDocs(query(collection(db, 'ateliers'), where('statut', '==', 'publie'), limit(40))),
+          getDocs(query(collection(db, 'exercices_scratch'), limit(50))),
+          getDocs(query(collection(db, 'projets_scratch'), limit(80))),
+          getDoc(doc(db, 'ai_settings', 'assistant_quota')),
+        ]);
+
+        if (!active) return;
+
+        if (studentsRes.status === 'fulfilled') {
+          const mapped = sortStudentsDesc(
+            studentsRes.value.docs.map((d) => mapStudentDoc(d.id, d.data()))
+          );
+          studentsRef.current = mapped;
+          setStudents(mapped);
+          lastStudentCursorRef.current =
+            studentsRes.value.docs[studentsRes.value.docs.length - 1] ?? null;
+          setHasMoreStudents(studentsRes.value.docs.length === STUDENTS_PAGE_SIZE);
+        }
+        if (lessonsRes.status === 'fulfilled') {
+          const list = lessonsRes.value.docs
+            .map((d) => mapLessonDoc(d.id, d.data()))
+            .sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? ''));
+          setLessons(list);
+        }
+        if (exercisesRes.status === 'fulfilled') {
+          setExercises(exercisesRes.value.docs.map((d) => mapExerciseDoc(d.id, d.data())));
+        }
+        if (resultsRes.status === 'fulfilled') {
+          const list = resultsRes.value.docs
+            .map((d) => mapResultDoc(d.id, d.data()))
+            .sort((a, b) => b.date.localeCompare(a.date));
+          resultsRef.current = list;
+          setResults(list);
+        }
+        if (ateliersRes.status === 'fulfilled') {
+          const list = sortAteliers(
+            ateliersRes.value.docs.map((d) => mapAtelierDoc(d.id, d.data()))
+          );
+          ateliersRef.current = list;
+          setAteliers(list);
+        }
+        if (scratchExRes.status === 'fulfilled') {
+          const list = scratchExRes.value.docs
+            .map((d) => mapScratchExerciseDoc(d.id, d.data()))
+            .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
+          setScratchExercises(list);
+        }
+        if (scratchProjRes.status === 'fulfilled') {
+          const list = scratchProjRes.value.docs
+            .map((d) => mapScratchProjectDoc(d.id, d.data()))
+            .sort((a, b) => (b.dateCreation ?? '').localeCompare(a.dateCreation ?? ''));
+          scratchProjectsRef.current = list;
+          setScratchProjects(list);
+        }
+        if (aiSettingsRes.status === 'fulfilled' && aiSettingsRes.value.exists()) {
+          const data = aiSettingsRes.value.data();
+          setAiQuotaConfig({
+            id: aiSettingsRes.value.id,
+            defaultDailyLimit: clampDailyQuotaLimit(data.defaultDailyLimit, DEFAULT_DAILY_AI_QUOTA),
+            updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : undefined,
+            updatedBy: typeof data.updatedBy === 'string' ? data.updatedBy : undefined,
+          });
+        }
+        if (loadScope === 'parent' && activeParentId) {
+          try {
+            const pSnap = await getDoc(doc(db, 'parents', activeParentId));
+            if (active && pSnap.exists()) {
+              setParents([mapParentDoc(pSnap.id, pSnap.data())]);
+            }
+          } catch {
+            // ignore silently for guest/parent read limitations
+          }
+        }
+
+        setLoadedFlags({
+          schools: true,
+          students: true,
+          requests: true,
+          results: true,
+          ateliers: true,
+          scratchProjects: true,
+        });
+        return;
+      }
+
+      // 3. Espace Professeur / Admin : lecture UNIQUE avec pagination élèves limit(20)
+      const [
+        requestsRes,
+        studentsRes,
+        parentsRes,
+        lessonsRes,
+        exercisesRes,
+        resultsRes,
+        ateliersRes,
+        scratchExRes,
+        scratchProjRes,
+        aiSettingsRes,
+        aiQuotasRes,
+      ] = await Promise.allSettled([
+        getDocs(query(collection(db, 'requests'), limit(50))),
+        getDocs(query(collection(db, 'students'), limit(STUDENTS_PAGE_SIZE))),
+        getDocs(query(collection(db, 'parents'), limit(100))),
+        getDocs(query(collection(db, 'lessons'), limit(100))),
+        getDocs(query(collection(db, 'exercises'), limit(150))),
+        getDocs(query(collection(db, 'results'), limit(300))),
+        getDocs(query(collection(db, 'ateliers'), limit(100))),
+        getDocs(query(collection(db, 'exercices_scratch'), limit(100))),
+        getDocs(query(collection(db, 'projets_scratch'), limit(150))),
+        getDoc(doc(db, 'ai_settings', 'assistant_quota')),
+        getDocs(query(collection(db, 'ai_quotas'), limit(100))),
+      ]);
+
+      if (!active) return;
+
+      if (requestsRes.status === 'fulfilled') {
+        const list = requestsRes.value.docs
+          .map((d) => mapRequestDoc(d.id, d.data()))
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        requestsRef.current = list;
+        setRequests(list);
+      } else {
+        handleReadError('requests', requestsRes.reason);
+      }
+
+      if (studentsRes.status === 'fulfilled') {
+        const docs = studentsRes.value.docs;
+        const list = sortStudentsDesc(docs.map((d) => mapStudentDoc(d.id, d.data())));
+        studentsRef.current = list;
+        setStudents(list);
+        lastStudentCursorRef.current = docs[docs.length - 1] ?? null;
+        setHasMoreStudents(docs.length === STUDENTS_PAGE_SIZE);
+      } else {
+        handleReadError('students', studentsRes.reason);
+      }
+
+      if (parentsRes.status === 'fulfilled') {
+        const list = parentsRes.value.docs
+          .map((d) => mapParentDoc(d.id, d.data()))
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        setParents(list);
+      } else {
+        handleReadError('parents', parentsRes.reason);
+      }
+
+      if (lessonsRes.status === 'fulfilled') {
+        const list = lessonsRes.value.docs
+          .map((d) => mapLessonDoc(d.id, d.data()))
+          .sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? ''));
+        setLessons(list);
+      } else {
+        handleReadError('lessons', lessonsRes.reason);
+      }
+
+      if (exercisesRes.status === 'fulfilled') {
+        setExercises(exercisesRes.value.docs.map((d) => mapExerciseDoc(d.id, d.data())));
+      } else {
+        handleReadError('exercises', exercisesRes.reason);
+      }
+
+      if (resultsRes.status === 'fulfilled') {
+        const list = resultsRes.value.docs
+          .map((d) => mapResultDoc(d.id, d.data()))
+          .sort((a, b) => b.date.localeCompare(a.date));
+        resultsRef.current = list;
+        setResults(list);
+      } else {
+        handleReadError('results', resultsRes.reason);
+      }
+
+      if (ateliersRes.status === 'fulfilled') {
+        const list = sortAteliers(
+          ateliersRes.value.docs.map((d) => mapAtelierDoc(d.id, d.data()))
+        );
+        ateliersRef.current = list;
+        setAteliers(list);
+      } else {
+        handleReadError('ateliers', ateliersRes.reason);
+      }
+
+      if (scratchExRes.status === 'fulfilled') {
+        const list = scratchExRes.value.docs
+          .map((d) => mapScratchExerciseDoc(d.id, d.data()))
+          .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
+        setScratchExercises(list);
+      } else {
+        handleReadError('exercices_scratch', scratchExRes.reason);
+      }
+
+      if (scratchProjRes.status === 'fulfilled') {
+        const list = scratchProjRes.value.docs
+          .map((d) => mapScratchProjectDoc(d.id, d.data()))
+          .sort((a, b) => (b.dateCreation ?? '').localeCompare(a.dateCreation ?? ''));
+        scratchProjectsRef.current = list;
+        setScratchProjects(list);
+      } else {
+        handleReadError('projets_scratch', scratchProjRes.reason);
+      }
+
+      if (aiSettingsRes.status === 'fulfilled' && aiSettingsRes.value.exists()) {
+        const data = aiSettingsRes.value.data();
+        setAiQuotaConfig({
+          id: aiSettingsRes.value.id,
+          defaultDailyLimit: clampDailyQuotaLimit(data.defaultDailyLimit, DEFAULT_DAILY_AI_QUOTA),
+          updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : undefined,
+          updatedBy: typeof data.updatedBy === 'string' ? data.updatedBy : undefined,
+        });
+      }
+
+      if (aiQuotasRes.status === 'fulfilled') {
+        setStudentAiQuotas(aiQuotasRes.value.docs.map((d) => mapAiQuotaDoc(d.id, d.data())));
+      } else {
+        handleReadError('ai_quotas', aiQuotasRes.reason);
+      }
+
+      setLoadedFlags({
+        schools: true,
+        students: true,
+        requests: true,
+        results: true,
+        ateliers: true,
+        scratchProjects: true,
+      });
+    };
+
+    loadOnce();
 
     const handleStorageSync = (e: StorageEvent) => {
       if (e.key === JEUX_SETTINGS_LOCAL_KEY) {
@@ -579,24 +766,80 @@ export function useRobotixData() {
     return () => {
       active = false;
       window.removeEventListener('storage', handleStorageSync);
-      unsubSchools();
-      unsubRequests();
-      unsubStudents();
-      unsubParents();
-      unsubLessons();
-      unsubExercises();
-      unsubResults();
-      unsubAteliers();
-      unsubScratchExercises();
-      unsubScratchProjects();
-      unsubAiSettings();
-      unsubAiQuotas();
-      unsubJeuxSettings();
     };
-  }, []);
+  }, [loadScope, activeStudentId, activeParentId, reloadNonce]);
 
-  // --- SYNCHRONISATION AUTOMATIQUE POINTS & BADGES ÉLÈVES ---
+  // --- UNIQUE onSnapshot AUTORISÉ : profil de l'élève actuellement connecté ---
+  useEffect(() => {
+    if (!activeStudentId || isProfAuthenticated) {
+      setActiveStudentProfile(null);
+      return;
+    }
 
+    console.log('LISTENER START', activeStudentId);
+    const unsubscribe = onSnapshot(
+      doc(db, 'students', activeStudentId),
+      (snap) => {
+        if (!snap.exists()) {
+          setActiveStudentProfile(null);
+          return;
+        }
+        const profile = mapStudentDoc(snap.id, snap.data());
+        setActiveStudentProfile(profile);
+        setStudents((prev) => {
+          const next = mergeStudentIntoList(prev, profile);
+          studentsRef.current = next;
+          return next;
+        });
+      },
+      (err) => {
+        // Fallback silencieux si les règles restreignent le listener invité
+        if (auth.currentUser && !auth.currentUser.isAnonymous) {
+          handleFirestoreError(err, OperationType.GET, `students/${activeStudentId}`);
+        }
+      }
+    );
+
+    return () => {
+      console.log('LISTENER STOP', activeStudentId);
+      unsubscribe();
+    };
+  }, [activeStudentId, isProfAuthenticated]);
+
+  // --- PAGINATION ÉLÈVES (limit 20 par page) POUR L'ESPACE PROF ---
+  const loadMoreStudents = useCallback(async () => {
+    if (loadingMoreStudents || !hasMoreStudents || !lastStudentCursorRef.current) return;
+    setLoadingMoreStudents(true);
+    try {
+      const nextSnap = await getDocs(
+        query(
+          collection(db, 'students'),
+          startAfter(lastStudentCursorRef.current),
+          limit(STUDENTS_PAGE_SIZE)
+        )
+      );
+      const docs = nextSnap.docs;
+      if (docs.length > 0) {
+        lastStudentCursorRef.current = docs[docs.length - 1];
+        setStudents((prev) => {
+          const map = new Map(prev.map((s) => [s.id, s]));
+          docs.forEach((d) => {
+            map.set(d.id, mapStudentDoc(d.id, d.data()));
+          });
+          const merged = sortStudentsDesc(Array.from(map.values()));
+          studentsRef.current = merged;
+          return merged;
+        });
+      }
+      setHasMoreStudents(docs.length === STUDENTS_PAGE_SIZE);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.LIST, 'students');
+    } finally {
+      setLoadingMoreStudents(false);
+    }
+  }, [loadingMoreStudents, hasMoreStudents]);
+
+  // --- SYNCHRONISATION AUTOMATIQUE POINTS & BADGES (mise à jour locale + 1 seul updateDoc) ---
   const syncStudentDocFromState = useCallback(
     async (
       studentId: string,
@@ -631,14 +874,32 @@ export function useRobotixData() {
         b: summary.unlockedBadgeIds,
       });
       syncedSignatureRef.current.set(student.id, sig);
+
+      // Mise à jour locale immédiate (aucune relecture Firestore)
+      const updatedStudent: Student = {
+        ...student,
+        points: summary.totalPoints,
+        badges: summary.unlockedBadgeIds,
+        badgeDates: summary.badgeDates,
+        derniereActivite: override?.derniereActivite ?? student.derniereActivite,
+      };
+      setStudents((prev) => {
+        const next = mergeStudentIntoList(prev, updatedStudent);
+        studentsRef.current = next;
+        return next;
+      });
+      setActiveStudentProfile((prev) => (prev?.id === student.id ? updatedStudent : prev));
+
       await updateDoc(doc(db, 'students', student.id), payload);
     },
     []
   );
 
-  // Réconcilie les anciens profils désynchronisés dès qu'un Professeur authentifié charge les données
+  // Réconcilie les anciens profils une seule fois à la connexion Prof (pas de boucle)
   useEffect(() => {
     if (
+      !isProfAuthenticated ||
+      reconciledProfRef.current ||
       !auth.currentUser ||
       auth.currentUser.isAnonymous ||
       !auth.currentUser.emailVerified ||
@@ -649,13 +910,14 @@ export function useRobotixData() {
     ) {
       return;
     }
+    reconciledProfRef.current = true;
 
-    for (const student of students) {
+    for (const student of studentsRef.current) {
       const summary = computeStudentStatsAndBadges(
         student,
-        results,
-        ateliers,
-        scratchProjects
+        resultsRef.current,
+        ateliersRef.current,
+        scratchProjectsRef.current
       );
       const storedBadges = [...(student.badges ?? [])].sort().join(',');
       const realBadges = [...summary.unlockedBadgeIds].sort().join(',');
@@ -664,10 +926,7 @@ export function useRobotixData() {
       const badgesMismatch = storedBadges !== realBadges;
       if (!pointsMismatch && !badgesMismatch) continue;
 
-      const sig = JSON.stringify({
-        p: summary.totalPoints,
-        b: summary.unlockedBadgeIds,
-      });
+      const sig = JSON.stringify({ p: summary.totalPoints, b: summary.unlockedBadgeIds });
       if (syncedSignatureRef.current.get(student.id) === sig) continue;
       syncedSignatureRef.current.set(student.id, sig);
 
@@ -680,17 +939,14 @@ export function useRobotixData() {
       });
     }
   }, [
-    students,
-    results,
-    ateliers,
-    scratchProjects,
+    isProfAuthenticated,
     loadedFlags.students,
     loadedFlags.results,
     loadedFlags.ateliers,
     loadedFlags.scratchProjects,
   ]);
 
-  // --- MUTATIONS ---
+  // --- MUTATIONS (avec mise à jour locale setState immédiate, zéro relecture Firestore) ---
 
   const saveSchool = useCallback(
     async (nomEcole: string, codeEcole: string, existingId?: string) => {
@@ -698,11 +954,15 @@ export function useRobotixData() {
       setMutationError(null);
       try {
         requireProfUserForWrite('enregistrement école');
-        const payload: Record<string, unknown> = {
-          nomEcole: clampString(nomEcole, 140),
-          codeEcole: clampString(codeEcole, 40).toUpperCase(),
-        };
-        await setDoc(doc(db, 'schools', id), payload, { merge: true });
+        const cleanNom = clampString(nomEcole, 140);
+        const cleanCode = clampString(codeEcole, 40).toUpperCase();
+        await setDoc(doc(db, 'schools', id), { nomEcole: cleanNom, codeEcole: cleanCode }, { merge: true });
+        setSchools((prev) => {
+          const nextItem: School = { id, nomEcole: cleanNom, codeEcole: cleanCode };
+          return prev.some((s) => s.id === id)
+            ? prev.map((s) => (s.id === id ? nextItem : s))
+            : [...prev, nextItem];
+        });
       } catch (error) {
         handleFirestoreError(error, OperationType.WRITE, `schools/${id}`);
         setMutationError(formatFirestoreMutationError(error, 'enregistrement école'));
@@ -736,11 +996,9 @@ export function useRobotixData() {
         let existingRequestId: string | null = null;
         try {
           const existingSnap = await getDocs(existingQuery);
-          if (!existingSnap.empty) {
-            existingRequestId = existingSnap.docs[0].id;
-          }
+          if (!existingSnap.empty) existingRequestId = existingSnap.docs[0].id;
         } catch {
-          // Si les règles limitent la requête côté invité, on vérifie le cache temps réel ci-dessous
+          // Vérification mémoire si la requête invité est limitée
         }
 
         if (!existingRequestId) {
@@ -749,15 +1007,12 @@ export function useRobotixData() {
             prenom: prenomNormalise,
             classe: payload.classe,
           });
-          if (memoryMatch) {
-            existingRequestId = memoryMatch.id;
-          }
+          if (memoryMatch) existingRequestId = memoryMatch.id;
         }
 
-        if (existingRequestId) {
-          return { requestId: existingRequestId, alreadyPending: true };
-        }
+        if (existingRequestId) return { requestId: existingRequestId, alreadyPending: true };
 
+        const createdAt = new Date().toISOString();
         const autoCode = generateStudentCode(prenomNormalise.toUpperCase(), payload.classe);
         const ref = await addDoc(collection(db, 'requests'), {
           ...payload,
@@ -769,7 +1024,24 @@ export function useRobotixData() {
           codeEleve: autoCode,
           statut: 'en_attente',
           dateDemande: serverTimestamp(),
-          createdAt: new Date().toISOString(),
+          createdAt,
+        });
+        const newReq: StudentRequest = {
+          ...payload,
+          id: ref.id,
+          nom: nomNormalise,
+          prenom: prenomNormalise,
+          nomArabe: cleanNomArabe || undefined,
+          prenomArabe: cleanPrenomArabe || undefined,
+          codeEcole: codeEcoleNormalise,
+          codeEleve: autoCode,
+          statut: 'en_attente',
+          createdAt,
+        };
+        setRequests((prev) => {
+          const next = [newReq, ...prev];
+          requestsRef.current = next;
+          return next;
         });
         return { requestId: ref.id, alreadyPending: false };
       } catch (error) {
@@ -792,10 +1064,10 @@ export function useRobotixData() {
         requireProfUserForWrite('validation élève');
         const cleanNom = request.nom.trim().toUpperCase();
         const cleanPrenom = request.prenom.trim().toUpperCase();
+        const now = new Date().toISOString();
         const codeEleve =
           request.codeEleve?.trim().toUpperCase() ||
           generateStudentCode(cleanPrenom, request.classe, existingCodes);
-        // On réutilise l'ID de la demande comme studentId pour la bascule instantanée côté élève
         await setDoc(doc(db, 'students', request.id), {
           nom: cleanNom,
           prenom: cleanPrenom,
@@ -808,10 +1080,37 @@ export function useRobotixData() {
           points: 0,
           badges: [],
           avatar: request.avatar,
-          derniereActivite: new Date().toISOString(),
+          derniereActivite: now,
         });
         const idsToDelete = Array.from(new Set([request.id, ...duplicateIds])).filter(Boolean);
         await Promise.allSettled(idsToDelete.map((id) => deleteDoc(doc(db, 'requests', id))));
+
+        const newStudent: Student = {
+          id: request.id,
+          nom: cleanNom,
+          prenom: cleanPrenom,
+          nomArabe: request.nomArabe?.trim() || undefined,
+          prenomArabe: request.prenomArabe?.trim() || undefined,
+          classe: request.classe,
+          groupe: request.groupe,
+          codeEcole: request.codeEcole,
+          codeEleve,
+          points: 0,
+          badges: [],
+          avatar: request.avatar,
+          derniereActivite: now,
+        };
+        setStudents((prev) => {
+          const next = mergeStudentIntoList(prev, newStudent);
+          studentsRef.current = next;
+          return next;
+        });
+        const delSet = new Set(idsToDelete);
+        setRequests((prev) => {
+          const next = prev.filter((r) => !delSet.has(r.id));
+          requestsRef.current = next;
+          return next;
+        });
       } catch (error) {
         handleFirestoreError(error, OperationType.WRITE, `students/${request.id}`);
         setMutationError(formatFirestoreMutationError(error, 'validation élève'));
@@ -829,8 +1128,12 @@ export function useRobotixData() {
       requireProfUserForWrite('génération code élève');
       const nextCode = generateStudentCode(student.prenom, student.classe, existingCodes);
       try {
-        await updateDoc(doc(db, 'students', student.id), {
-          codeEleve: nextCode,
+        await updateDoc(doc(db, 'students', student.id), { codeEleve: nextCode });
+        const updated = { ...student, codeEleve: nextCode };
+        setStudents((prev) => {
+          const next = mergeStudentIntoList(prev, updated);
+          studentsRef.current = next;
+          return next;
         });
         return nextCode;
       } catch (error) {
@@ -848,14 +1151,21 @@ export function useRobotixData() {
       setMutationError(null);
       try {
         requireProfUserForWrite('régénération code élève');
-        await updateDoc(doc(db, 'students', student.id), {
-          codeEleve: nextCode,
-        });
+        await updateDoc(doc(db, 'students', student.id), { codeEleve: nextCode });
         if (student.parentId) {
-          await updateDoc(doc(db, 'parents', student.parentId), {
-            codeEleve: nextCode,
-          }).catch(() => {});
+          await updateDoc(doc(db, 'parents', student.parentId), { codeEleve: nextCode }).catch(
+            () => {}
+          );
+          setParents((prev) =>
+            prev.map((p) => (p.id === student.parentId ? { ...p, codeEleve: nextCode } : p))
+          );
         }
+        const updated = { ...student, codeEleve: nextCode };
+        setStudents((prev) => {
+          const next = mergeStudentIntoList(prev, updated);
+          studentsRef.current = next;
+          return next;
+        });
         return nextCode;
       } catch (error) {
         handleFirestoreError(error, OperationType.UPDATE, `students/${student.id}`);
@@ -875,6 +1185,7 @@ export function useRobotixData() {
       const cleanNom = params.parentNom.trim();
       const cleanSchool = params.codeEcole.trim().toUpperCase();
       const cleanCodeEleve = (params.student.codeEleve ?? '').trim().toUpperCase();
+      const createdAt = new Date().toISOString();
       setMutationError(null);
       try {
         const parentRef = await addDoc(collection(db, 'parents'), {
@@ -882,11 +1193,28 @@ export function useRobotixData() {
           codeEcole: cleanSchool,
           eleveId: params.student.id,
           codeEleve: cleanCodeEleve,
-          createdAt: new Date().toISOString(),
+          createdAt,
         });
         await updateDoc(doc(db, 'students', params.student.id), {
           parentId: parentRef.id,
           parentNom: cleanNom,
+        });
+        setParents((prev) => [
+          {
+            id: parentRef.id,
+            nom: cleanNom,
+            codeEcole: cleanSchool,
+            eleveId: params.student.id,
+            codeEleve: cleanCodeEleve,
+            createdAt,
+          },
+          ...prev,
+        ]);
+        const updated = { ...params.student, parentId: parentRef.id, parentNom: cleanNom };
+        setStudents((prev) => {
+          const next = mergeStudentIntoList(prev, updated);
+          studentsRef.current = next;
+          return next;
         });
         return parentRef.id;
       } catch (error) {
@@ -905,6 +1233,12 @@ export function useRobotixData() {
         requireProfUserForWrite('refus demande élève');
         const idsToDelete = Array.from(new Set([requestId, ...duplicateIds])).filter(Boolean);
         await Promise.all(idsToDelete.map((id) => deleteDoc(doc(db, 'requests', id))));
+        const delSet = new Set(idsToDelete);
+        setRequests((prev) => {
+          const next = prev.filter((r) => !delSet.has(r.id));
+          requestsRef.current = next;
+          return next;
+        });
       } catch (error) {
         handleFirestoreError(error, OperationType.DELETE, `requests/${requestId}`);
         setMutationError(formatFirestoreMutationError(error, 'refus demande élève'));
@@ -919,6 +1253,11 @@ export function useRobotixData() {
     try {
       requireProfUserForWrite('suppression élève');
       await deleteDoc(doc(db, 'students', studentId));
+      setStudents((prev) => {
+        const next = prev.filter((s) => s.id !== studentId);
+        studentsRef.current = next;
+        return next;
+      });
     } catch (error) {
       handleFirestoreError(error, OperationType.DELETE, `students/${studentId}`);
       setMutationError(formatFirestoreMutationError(error, 'suppression élève'));
@@ -936,7 +1275,8 @@ export function useRobotixData() {
       setMutationError(null);
       try {
         requireProfUserForWrite('création leçon');
-        const ref = await addDoc(collection(db, 'lessons'), {
+        const createdAt = new Date().toISOString();
+        const payload = {
           codeEcole: codeEcole.trim().toUpperCase(),
           classe,
           niveau: classe,
@@ -947,12 +1287,14 @@ export function useRobotixData() {
           resumeBrouillon: '',
           resumePDF_URL: '',
           resumeFileName: '',
-          resumeFileType: '',
+          resumeFileType: '' as const,
           recherche_URL: '',
           masquee: false,
-          statut: 'brouillon',
-          createdAt: new Date().toISOString(),
-        });
+          statut: 'brouillon' as PublicationStatut,
+          createdAt,
+        };
+        const ref = await addDoc(collection(db, 'lessons'), payload);
+        setLessons((prev) => [...prev, { id: ref.id, ...payload }]);
         return ref.id;
       } catch (error) {
         handleFirestoreError(error, OperationType.CREATE, 'lessons');
@@ -969,22 +1311,17 @@ export function useRobotixData() {
       requireProfUserForWrite('mise à jour leçon');
       const cleanPatch: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(patch)) {
-        if (v !== undefined && k !== 'id') {
-          cleanPatch[k] = v;
-        }
+        if (v !== undefined && k !== 'id') cleanPatch[k] = v;
       }
       if (patch.classe && !patch.niveau) cleanPatch.niveau = patch.classe;
       if (patch.niveau && !patch.classe) cleanPatch.classe = patch.niveau;
-      if (patch.resume !== undefined && patch.contenu === undefined) {
-        cleanPatch.contenu = patch.resume;
-      }
-      if (patch.contenu !== undefined && patch.resume === undefined) {
-        cleanPatch.resume = patch.contenu;
-      }
-      if (patch.groupe) {
-        cleanPatch.groupe = normalizeTargetGroup(patch.groupe);
-      }
+      if (patch.resume !== undefined && patch.contenu === undefined) cleanPatch.contenu = patch.resume;
+      if (patch.contenu !== undefined && patch.resume === undefined) cleanPatch.resume = patch.contenu;
+      if (patch.groupe) cleanPatch.groupe = normalizeTargetGroup(patch.groupe);
       await updateDoc(doc(db, 'lessons', lessonId), cleanPatch);
+      setLessons((prev) =>
+        prev.map((l) => (l.id === lessonId ? { ...l, ...(cleanPatch as Partial<Lesson>) } : l))
+      );
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `lessons/${lessonId}`);
       setMutationError(formatFirestoreMutationError(error, 'mise à jour leçon'));
@@ -1001,6 +1338,8 @@ export function useRobotixData() {
         deleteDoc(doc(db, 'exercises', `${lessonId}_exercice`)),
         deleteDoc(doc(db, 'exercises', `${lessonId}_evaluation`)),
       ]);
+      setLessons((prev) => prev.filter((l) => l.id !== lessonId));
+      setExercises((prev) => prev.filter((e) => e.lessonId !== lessonId));
     } catch (error) {
       handleFirestoreError(error, OperationType.DELETE, `lessons/${lessonId}`);
       setMutationError(formatFirestoreMutationError(error, 'suppression leçon'));
@@ -1029,7 +1368,7 @@ export function useRobotixData() {
       setMutationError(null);
       try {
         requireProfUserForWrite(`enregistrement ${type}`);
-        await setDoc(doc(db, 'exercises', docId), {
+        const payload = {
           lessonId,
           codeEcole: meta.codeEcole.trim().toUpperCase(),
           classe: meta.classe,
@@ -1048,6 +1387,13 @@ export function useRobotixData() {
           statut,
           totalSur20: 20,
           updatedAt: new Date().toISOString(),
+        };
+        await setDoc(doc(db, 'exercises', docId), payload);
+        setExercises((prev) => {
+          const item: Exercise = { id: docId, ...payload };
+          return prev.some((e) => e.id === docId)
+            ? prev.map((e) => (e.id === docId ? item : e))
+            : [...prev, item];
         });
       } catch (error) {
         handleFirestoreError(error, OperationType.WRITE, `exercises/${docId}`);
@@ -1065,6 +1411,7 @@ export function useRobotixData() {
       try {
         requireProfUserForWrite(`suppression ${type}`);
         await deleteDoc(doc(db, 'exercises', docId));
+        setExercises((prev) => prev.filter((e) => e.id !== docId));
       } catch (error) {
         handleFirestoreError(error, OperationType.DELETE, `exercises/${docId}`);
         setMutationError(formatFirestoreMutationError(error, `suppression ${type}`));
@@ -1101,23 +1448,22 @@ export function useRobotixData() {
           badgeGagne: params.medalLabel ?? '',
           answers: params.answers ?? {},
         });
-
-        const nextResults: Result[] = [
-          {
-            id: docRef.id,
-            studentId: params.student.id,
-            lessonId: params.lessonId,
-            codeEcole: params.student.codeEcole ?? '',
-            classe: params.student.classe,
-            groupe: params.student.groupe,
-            type: params.type,
-            score: safeScore,
-            date: now,
-            badgeGagne: params.medalLabel ?? '',
-            answers: params.answers ?? {},
-          },
-          ...resultsRef.current,
-        ];
+        const newResult: Result = {
+          id: docRef.id,
+          studentId: params.student.id,
+          lessonId: params.lessonId,
+          codeEcole: params.student.codeEcole ?? '',
+          classe: params.student.classe,
+          groupe: params.student.groupe,
+          type: params.type,
+          score: safeScore,
+          date: now,
+          badgeGagne: params.medalLabel ?? '',
+          answers: params.answers ?? {},
+        };
+        const nextResults = [newResult, ...resultsRef.current];
+        resultsRef.current = nextResults;
+        setResults(nextResults);
         await syncStudentDocFromState(params.student.id, {
           results: nextResults,
           derniereActivite: now,
@@ -1156,22 +1502,21 @@ export function useRobotixData() {
           score: safeScore,
           date: now,
         });
-
-        const nextResults: Result[] = [
-          {
-            id: docRef.id,
-            studentId: params.student.id,
-            lessonId: params.lessonId ?? '',
-            titre: cleanTitle,
-            codeEcole: params.student.codeEcole ?? '',
-            classe: params.student.classe,
-            groupe: params.student.groupe,
-            type: params.type,
-            score: safeScore,
-            date: now,
-          },
-          ...resultsRef.current,
-        ];
+        const newResult: Result = {
+          id: docRef.id,
+          studentId: params.student.id,
+          lessonId: params.lessonId ?? '',
+          titre: cleanTitle,
+          codeEcole: params.student.codeEcole ?? '',
+          classe: params.student.classe,
+          groupe: params.student.groupe,
+          type: params.type,
+          score: safeScore,
+          date: now,
+        };
+        const nextResults = [newResult, ...resultsRef.current];
+        resultsRef.current = nextResults;
+        setResults(nextResults);
         await syncStudentDocFromState(params.student.id, {
           results: nextResults,
           derniereActivite: now,
@@ -1198,24 +1543,22 @@ export function useRobotixData() {
       try {
         requireProfUserForWrite('modification note');
         const patch: Record<string, unknown> = { score: safeScore };
-        if (params.titre !== undefined) {
-          patch.titre = params.titre.trim();
-        }
-        if (params.type !== undefined) {
-          patch.type = params.type;
-        }
+        if (params.titre !== undefined) patch.titre = params.titre.trim();
+        if (params.type !== undefined) patch.type = params.type;
         await updateDoc(doc(db, 'results', params.resultId), patch);
+        const nextResults = resultsRef.current.map((r) =>
+          r.id === params.resultId
+            ? {
+                ...r,
+                score: safeScore,
+                titre: params.titre !== undefined ? params.titre.trim() : r.titre,
+                type: params.type ?? r.type,
+              }
+            : r
+        );
+        resultsRef.current = nextResults;
+        setResults(nextResults);
         if (target?.studentId) {
-          const nextResults = resultsRef.current.map((r) =>
-            r.id === params.resultId
-              ? {
-                  ...r,
-                  score: safeScore,
-                  titre: params.titre !== undefined ? params.titre.trim() : r.titre,
-                  type: params.type ?? r.type,
-                }
-              : r
-          );
           await syncStudentDocFromState(target.studentId, { results: nextResults });
         }
       } catch (error) {
@@ -1234,8 +1577,10 @@ export function useRobotixData() {
       try {
         requireProfUserForWrite('suppression résultat');
         await deleteDoc(doc(db, 'results', resultId));
+        const nextResults = resultsRef.current.filter((r) => r.id !== resultId);
+        resultsRef.current = nextResults;
+        setResults(nextResults);
         if (target?.studentId) {
-          const nextResults = resultsRef.current.filter((r) => r.id !== resultId);
           await syncStudentDocFromState(target.studentId, { results: nextResults });
         }
       } catch (error) {
@@ -1268,7 +1613,8 @@ export function useRobotixData() {
           allowBinaryDownloadDataUrl: true,
           allowRelativePath: false,
         });
-        await addDoc(collection(db, 'ateliers'), {
+        const createdAt = new Date().toISOString();
+        const docPayload = {
           photo_URL: safePhoto,
           fichier_URL: safeFile,
           fichier_nom: clampString(payload.fichier_nom ?? '', 180),
@@ -1280,12 +1626,16 @@ export function useRobotixData() {
           classe: payload.student.classe,
           groupe: payload.student.groupe,
           studentId: payload.student.id,
-          statut: 'en_attente',
+          statut: 'en_attente' as const,
           likes: 0,
-          likedBy: [],
+          likedBy: [] as string[],
           projetSemaine: false,
-          createdAt: new Date().toISOString(),
-        });
+          createdAt,
+        };
+        const ref = await addDoc(collection(db, 'ateliers'), docPayload);
+        const nextList = sortAteliers([{ id: ref.id, ...docPayload }, ...ateliersRef.current]);
+        ateliersRef.current = nextList;
+        setAteliers(nextList);
       } catch (error) {
         handleFirestoreError(error, OperationType.CREATE, 'ateliers');
         setMutationError(formatFirestoreMutationError(error, 'envoi atelier'));
@@ -1304,6 +1654,8 @@ export function useRobotixData() {
         const nextAteliers = ateliersRef.current.map((a) =>
           a.id === atelier.id ? { ...a, statut: 'publie' as const } : a
         );
+        ateliersRef.current = nextAteliers;
+        setAteliers(nextAteliers);
         await syncStudentDocFromState(atelier.studentId, {
           ateliers: nextAteliers,
           derniereActivite: new Date().toISOString(),
@@ -1324,8 +1676,10 @@ export function useRobotixData() {
       try {
         requireProfUserForWrite('suppression atelier');
         await deleteDoc(doc(db, 'ateliers', atelierId));
+        const nextAteliers = ateliersRef.current.filter((a) => a.id !== atelierId);
+        ateliersRef.current = nextAteliers;
+        setAteliers(nextAteliers);
         if (target?.studentId) {
-          const nextAteliers = ateliersRef.current.filter((a) => a.id !== atelierId);
           await syncStudentDocFromState(target.studentId, { ateliers: nextAteliers });
         }
       } catch (error) {
@@ -1350,6 +1704,11 @@ export function useRobotixData() {
         likes: nextLikes,
         likedBy: nextLikedBy,
       });
+      const nextAteliers = ateliersRef.current.map((a) =>
+        a.id === atelier.id ? { ...a, likes: nextLikes, likedBy: nextLikedBy } : a
+      );
+      ateliersRef.current = nextAteliers;
+      setAteliers(nextAteliers);
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `ateliers/${atelier.id}`);
       setMutationError(formatFirestoreMutationError(error, 'mention J’aime atelier'));
@@ -1363,12 +1722,14 @@ export function useRobotixData() {
       try {
         requireProfUserForWrite('projet de la semaine');
         const nextValue = !atelier.projetSemaine;
-        await updateDoc(doc(db, 'ateliers', atelier.id), {
-          projetSemaine: nextValue,
-        });
-        const nextAteliers = ateliersRef.current.map((a) =>
-          a.id === atelier.id ? { ...a, projetSemaine: nextValue } : a
+        await updateDoc(doc(db, 'ateliers', atelier.id), { projetSemaine: nextValue });
+        const nextAteliers = sortAteliers(
+          ateliersRef.current.map((a) =>
+            a.id === atelier.id ? { ...a, projetSemaine: nextValue } : a
+          )
         );
+        ateliersRef.current = nextAteliers;
+        setAteliers(nextAteliers);
         await syncStudentDocFromState(atelier.studentId, {
           ateliers: nextAteliers,
           derniereActivite: nextValue ? new Date().toISOString() : undefined,
@@ -1396,7 +1757,7 @@ export function useRobotixData() {
       setMutationError(null);
       try {
         requireProfUserForWrite('création exercice Scratch');
-        await addDoc(collection(db, 'exercices_scratch'), {
+        const docPayload = {
           titre: payload.titre.trim(),
           consigne: payload.consigne.trim(),
           classe: payload.classe,
@@ -1406,7 +1767,9 @@ export function useRobotixData() {
           niveau: payload.niveau,
           nomProf: payload.nomProf?.trim() || 'Prof. Mahfoud',
           createdAt: new Date().toISOString(),
-        });
+        };
+        const ref = await addDoc(collection(db, 'exercices_scratch'), docPayload);
+        setScratchExercises((prev) => [{ id: ref.id, ...docPayload }, ...prev]);
       } catch (error) {
         handleFirestoreError(error, OperationType.CREATE, 'exercices_scratch');
         setMutationError(formatFirestoreMutationError(error, 'création exercice Scratch'));
@@ -1421,6 +1784,7 @@ export function useRobotixData() {
     try {
       requireProfUserForWrite('suppression exercice Scratch');
       await deleteDoc(doc(db, 'exercices_scratch', exerciseId));
+      setScratchExercises((prev) => prev.filter((e) => e.id !== exerciseId));
     } catch (error) {
       handleFirestoreError(error, OperationType.DELETE, `exercices_scratch/${exerciseId}`);
       setMutationError(formatFirestoreMutationError(error, 'suppression exercice Scratch'));
@@ -1440,7 +1804,7 @@ export function useRobotixData() {
     }) => {
       setMutationError(null);
       try {
-        await addDoc(collection(db, 'projets_scratch'), {
+        const docPayload = {
           eleveId: payload.student.id,
           elevePrenom: clampString(payload.student.prenom, 80),
           eleveNom: clampString(payload.student.nom, 80),
@@ -1458,9 +1822,13 @@ export function useRobotixData() {
           dateCreation: new Date().toISOString(),
           exerciceId: clampString(payload.exerciceId ?? '', 128),
           note: '',
-          statutEvaluation: '',
+          statutEvaluation: '' as ScratchFeedbackStatus,
           commentaireProf: '',
-        });
+        };
+        const ref = await addDoc(collection(db, 'projets_scratch'), docPayload);
+        const nextList = [{ id: ref.id, ...docPayload }, ...scratchProjectsRef.current];
+        scratchProjectsRef.current = nextList;
+        setScratchProjects(nextList);
       } catch (error) {
         handleFirestoreError(error, OperationType.CREATE, 'projets_scratch');
         setMutationError(formatFirestoreMutationError(error, 'envoi fichier .sb3'));
@@ -1483,22 +1851,26 @@ export function useRobotixData() {
       setMutationError(null);
       try {
         requireProfUserForWrite('correction projet Scratch');
+        const cleanNote = review.note.trim();
+        const cleanComment = review.commentaireProf.trim();
         await updateDoc(doc(db, 'projets_scratch', projectId), {
-          note: review.note.trim(),
+          note: cleanNote,
           statutEvaluation: review.statutEvaluation,
-          commentaireProf: review.commentaireProf.trim(),
+          commentaireProf: cleanComment,
         });
+        const nextScratch = scratchProjectsRef.current.map((p) =>
+          p.id === projectId
+            ? {
+                ...p,
+                note: cleanNote,
+                statutEvaluation: review.statutEvaluation,
+                commentaireProf: cleanComment,
+              }
+            : p
+        );
+        scratchProjectsRef.current = nextScratch;
+        setScratchProjects(nextScratch);
         if (target?.eleveId) {
-          const nextScratch = scratchProjectsRef.current.map((p) =>
-            p.id === projectId
-              ? {
-                  ...p,
-                  note: review.note.trim(),
-                  statutEvaluation: review.statutEvaluation,
-                  commentaireProf: review.commentaireProf.trim(),
-                }
-              : p
-          );
           await syncStudentDocFromState(target.eleveId, {
             scratchProjects: nextScratch,
             derniereActivite:
@@ -1521,8 +1893,10 @@ export function useRobotixData() {
       try {
         requireProfUserForWrite('suppression projet Scratch');
         await deleteDoc(doc(db, 'projets_scratch', projectId));
+        const nextScratch = scratchProjectsRef.current.filter((p) => p.id !== projectId);
+        scratchProjectsRef.current = nextScratch;
+        setScratchProjects(nextScratch);
         if (target?.eleveId) {
-          const nextScratch = scratchProjectsRef.current.filter((p) => p.id !== projectId);
           await syncStudentDocFromState(target.eleveId, { scratchProjects: nextScratch });
         }
       } catch (error) {
@@ -1543,15 +1917,18 @@ export function useRobotixData() {
         throw new Error("Seul l'Administrateur peut modifier le quota journalier de l'Assistant IA.");
       }
       const clamped = clampDailyQuotaLimit(newLimit, DEFAULT_DAILY_AI_QUOTA);
+      const updatedAt = new Date().toISOString();
       await setDoc(
         doc(db, 'ai_settings', 'assistant_quota'),
-        {
-          defaultDailyLimit: clamped,
-          updatedAt: new Date().toISOString(),
-          updatedBy: prof.email,
-        },
+        { defaultDailyLimit: clamped, updatedAt, updatedBy: prof.email },
         { merge: true }
       );
+      setAiQuotaConfig({
+        id: 'assistant_quota',
+        defaultDailyLimit: clamped,
+        updatedAt,
+        updatedBy: prof.email,
+      });
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, 'ai_settings/assistant_quota');
       setMutationError(formatFirestoreMutationError(error, 'modification du quota journalier IA'));
@@ -1571,11 +1948,12 @@ export function useRobotixData() {
         const student = studentsRef.current.find((s) => s.id === studentId);
         const nowIso = new Date().toISOString();
         const todayKey = getCasablancaDateKey();
+        const nextCustom =
+          customLimit === null ? null : clampDailyQuotaLimit(customLimit, DEFAULT_DAILY_AI_QUOTA);
         const payload: Record<string, unknown> = {
           studentId,
           studentName: student ? `${student.prenom} ${student.nom}`.trim() : studentId,
-          customLimit:
-            customLimit === null ? null : clampDailyQuotaLimit(customLimit, DEFAULT_DAILY_AI_QUOTA),
+          customLimit: nextCustom,
           updatedAt: nowIso,
         };
         const existingQuota = studentAiQuotas.find((q) => q.studentId === studentId || q.id === studentId);
@@ -1584,6 +1962,22 @@ export function useRobotixData() {
           payload.used = 0;
         }
         await setDoc(doc(db, 'ai_quotas', studentId), payload, { merge: true });
+        setStudentAiQuotas((prev) => {
+          const item: StudentAiQuota = existingQuota
+            ? { ...existingQuota, customLimit: nextCustom, updatedAt: nowIso }
+            : {
+                id: studentId,
+                studentId,
+                studentName: String(payload.studentName),
+                dateKey: todayKey,
+                used: 0,
+                customLimit: nextCustom,
+                updatedAt: nowIso,
+              };
+          return existingQuota
+            ? prev.map((q) => (q.id === existingQuota.id ? item : q))
+            : [...prev, item];
+        });
       } catch (error) {
         handleFirestoreError(error, OperationType.WRITE, `ai_quotas/${studentId}`);
         setMutationError(formatFirestoreMutationError(error, 'modification du quota IA élève'));
@@ -1611,6 +2005,29 @@ export function useRobotixData() {
           },
           { merge: true }
         );
+        setStudentAiQuotas((prev) => {
+          const existing = prev.find((q) => q.id === student.id || q.studentId === student.id);
+          if (existing) {
+            return prev.map((q) =>
+              q.id === existing.id
+                ? { ...q, dateKey: todayKey, used: cleanUsed, lastUsedAt: nowIso, updatedAt: nowIso }
+                : q
+            );
+          }
+          return [
+            ...prev,
+            {
+              id: student.id,
+              studentId: student.id,
+              studentName: `${student.prenom} ${student.nom}`.trim() || student.id,
+              dateKey: todayKey,
+              used: cleanUsed,
+              customLimit: null,
+              lastUsedAt: nowIso,
+              updatedAt: nowIso,
+            },
+          ];
+        });
       } catch {
         // Fallback silencieux : le quota localStorage reste actif sans bloquer l'élève
       }
@@ -1646,7 +2063,7 @@ export function useRobotixData() {
       try {
         await setDoc(doc(db, 'primaire_jeux_settings', gameId), nextItem, { merge: true });
       } catch {
-        // La sauvegarde locale reste active si Firestore n'a pas encore les nouvelles règles déployées
+        // Fallback localStorage actif
       }
     },
     []
@@ -1660,12 +2077,7 @@ export function useRobotixData() {
       const next = { ...prev };
       for (const slug of GAME_SLUGS) {
         const cur = next[slug] ?? normalizeJeuSetting(slug, null);
-        next[slug] = {
-          ...cur,
-          locked,
-          updatedAt: nowIso,
-          updatedBy,
-        };
+        next[slug] = { ...cur, locked, updatedAt: nowIso, updatedBy };
       }
       saveLocalJeuxSettings(next);
       nextMapSnapshot = next;
@@ -1674,9 +2086,7 @@ export function useRobotixData() {
     if (!nextMapSnapshot) return;
     await Promise.allSettled(
       GAME_SLUGS.map((slug) =>
-        setDoc(doc(db, 'primaire_jeux_settings', slug), nextMapSnapshot![slug], {
-          merge: true,
-        })
+        setDoc(doc(db, 'primaire_jeux_settings', slug), nextMapSnapshot![slug], { merge: true })
       )
     );
   }, []);
@@ -1687,6 +2097,7 @@ export function useRobotixData() {
     schools,
     requests,
     students,
+    activeStudentProfile,
     parents,
     lessons,
     exercises,
@@ -1698,6 +2109,10 @@ export function useRobotixData() {
     studentAiQuotas,
     primaireJeuxSettings,
     loading,
+    hasMoreStudents,
+    loadingMoreStudents,
+    loadMoreStudents,
+    refreshData,
     firestoreWarning,
     mutationError,
     clearMutationError,

@@ -114,7 +114,6 @@ function RouteLoadingFallback() {
 
 export default function App() {
   const { lang, setLang, t } = useLanguage();
-  const data = useRobotixData();
 
   const initialParsedRoute = useMemo(() => {
     if (typeof window === 'undefined') return parsePublicRoute('/');
@@ -141,6 +140,12 @@ export default function App() {
   const [profUser, setProfUser] = useState<User | null>(null);
   const [profRole, setProfRole] = useState<'admin' | 'prof' | null>(null);
   const [isProfMode, setIsProfMode] = useState<boolean>(false);
+
+  const data = useRobotixData({
+    activeStudentId: studentId,
+    isProfAuthenticated: isProfMode,
+    activeParentId: parentId,
+  });
   const [showAuthModal, setShowAuthModal] = useState<boolean>(
     () => initialPrivatePath === '/espace-prof' || initialPrivatePath === '/admin'
   );
@@ -442,7 +447,12 @@ export default function App() {
     };
   }, []);
 
-  const activeStudent = data.students.find((s) => s.id === studentId) ?? null;
+  const activeStudent =
+    (data.activeStudentProfile && data.activeStudentProfile.id === studentId
+      ? data.activeStudentProfile
+      : null) ??
+    data.students.find((s) => s.id === studentId) ??
+    null;
   const activeParent = data.parents.find((p) => p.id === parentId) ?? null;
   const pendingRequest =
     data.requests.find((r) => r.id === pendingRequestId) ?? null;
@@ -459,39 +469,34 @@ export default function App() {
         ).length
       : 0;
 
-  // Synchronisation temps réel : dès que le Prof accepte la demande dans Firestore,
-  // l'élève est dirigé vers l'écran de connexion pour créer son code secret obligatoire.
+  // Vérification ponctuelle si une demande en attente a été acceptée ou refusée (sans onSnapshot global)
   useEffect(() => {
-    if (!pendingRequestId || data.loading) return;
-
-    const acceptedStudent = data.students.find((s) => s.id === pendingRequestId);
-    if (acceptedStudent) {
+    if (!pendingRequestId || data.loading || isProfMode) return;
+    if (data.students.some((s) => s.id === pendingRequestId)) {
       clearStudentSession();
       clearDemandeRobotixPending();
       setPendingRequestId(null);
       setWasRefused(false);
       setGuestEntryMode('student_auth');
-      return;
     }
+  }, [pendingRequestId, data.students, data.loading, isProfMode]);
 
-    const stillPending = data.requests.some((r) => r.id === pendingRequestId);
-    if (!stillPending) {
-      clearStudentSession();
-      clearDemandeRobotixPending();
-      setPendingRequestId(null);
-      setWasRefused(true);
-    }
-  }, [pendingRequestId, data.students, data.requests, data.loading]);
-
-  // Si un élève connecté est supprimé dans Firestore (une fois chargé), retour à l'identification
+  // Si un élève connecté n'existe plus dans le profil live/chargé, retour à l'identification
   useEffect(() => {
-    if (studentId && !data.loading && !data.students.some((s) => s.id === studentId)) {
+    if (
+      studentId &&
+      !data.loading &&
+      !isProfMode &&
+      data.students.length > 0 &&
+      !data.activeStudentProfile &&
+      !data.students.some((s) => s.id === studentId)
+    ) {
       clearStudentSession();
       setStudentId(null);
       setStudentSessionToken(null);
       setStudentAuthProfile(null);
     }
-  }, [studentId, data.students, data.loading]);
+  }, [studentId, data.students, data.activeStudentProfile, data.loading, isProfMode]);
 
   // Génération sécurisée de codeEleve uniquement lorsqu'un Professeur authentifié est actif
   useEffect(() => {
@@ -1304,6 +1309,9 @@ export default function App() {
               onSaveJeuSetting={data.savePrimaireJeuSetting}
               onBulkUpdateJeux={data.bulkUpdatePrimaireJeuxSettings}
               onPreviewJeu={openPrimaireJeuPlay}
+              hasMoreStudents={data.hasMoreStudents}
+              loadingMoreStudents={data.loadingMoreStudents}
+              onLoadMoreStudents={data.loadMoreStudents}
               onExitProfMode={handleProfLogout}
             />
           )}

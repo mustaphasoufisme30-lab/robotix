@@ -53,40 +53,20 @@ service cloud.firestore {
       );
     }
 
-    function hasUserRoleDoc() {
-      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
-    }
-
-    function userRoleDoc() {
-      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
-    }
-
     function isStudent() {
-      return isSignedIn() && (
-        request.auth.token.role == 'student' ||
-        (hasUserRoleDoc() && userRoleDoc().role == 'student')
-      );
+      return isSignedIn() && request.auth.token.role == 'student';
     }
 
     function isParent() {
-      return isSignedIn() && (
-        request.auth.token.role == 'parent' ||
-        (hasUserRoleDoc() && userRoleDoc().role == 'parent')
-      );
+      return isSignedIn() && request.auth.token.role == 'parent';
     }
 
     function isOwnerStudent(studentId) {
-      return isStudent() && (
-        request.auth.token.studentId == studentId ||
-        (hasUserRoleDoc() && userRoleDoc().studentId == studentId)
-      );
+      return isStudent() && request.auth.token.studentId == studentId;
     }
 
     function isLinkedParentOfStudent(studentId) {
-      return isParent() && (
-        request.auth.token.eleveId == studentId ||
-        (hasUserRoleDoc() && userRoleDoc().eleveId == studentId)
-      );
+      return isParent() && request.auth.token.eleveId == studentId;
     }
 
     function isValidClasse(val) {
@@ -561,11 +541,7 @@ service cloud.firestore {
         (isParent() && isLinkedParentOfStudent(resource.data.studentId));
       // Students can only submit their own quiz result once; they cannot modify or delete grades
       allow create: if isValidId(resultId) && isValidResult(incoming()) && (
-        isProf() ||
-        (
-          isOwnerStudent(incoming().studentId) &&
-          exists(/databases/$(database)/documents/students/$(incoming().studentId))
-        )
+        isProf() || isOwnerStudent(incoming().studentId)
       );
       allow update: if isValidId(resultId) && isValidResult(incoming()) && isProf();
       allow delete: if isValidId(resultId) && isProf();
