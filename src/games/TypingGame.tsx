@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Keyboard, Sparkles } from 'lucide-react';
+import { Flag, Keyboard, Sparkles } from 'lucide-react';
 import type { DifficultyLevel, GamePlayProps } from './engine/types';
 import {
   playCorrect,
@@ -8,10 +8,49 @@ import {
   playPop,
 } from './engine/audio';
 
+type TypingMode = 'balloons' | 'race';
+
+// Progression : Rangée de base (AZERTY) -> Mots info français -> Courtes phrases joyeuses
 const TARGETS_BY_LEVEL: Record<DifficultyLevel, string[]> = {
-  debutant: ['A', 'S', 'D', 'F', 'E', 'R', 'T', 'L', 'M', 'O', 'P', 'C'],
-  explorateur: ['CLIC', 'CODE', 'ROBOT', 'ECRAN', 'JEUX', 'SOURIS', 'WIFI', 'PILE'],
-  champion: ['CLAVIER', 'LOGIQUE', 'SCRATCH', 'CAPTEUR', 'BOUCLE', 'RESEAU', 'FICHIER', 'ALGO'],
+  debutant: ['Q', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L', 'M'],
+  explorateur: ['CLAVIER', 'SOURIS', 'ECRAN', 'ROBOT', 'CODE', 'WIFI'],
+  champion: ['LE ROBOT AVANCE', 'VIVE LE CODE', 'BRAVO CHAMPION'],
+};
+
+const AZERTY_ROWS = [
+  ['A', 'Z', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P'],
+  ['Q', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L', 'M'],
+  ['W', 'X', 'C', 'V', 'B', 'N'],
+];
+
+// Zones de doigts colorées (AZERTY)
+const FINGER_ZONE: Record<string, { bg: string; border: string; text: string; finger: string }> = {
+  A: { bg: 'bg-pink-100', border: 'border-pink-300', text: 'text-pink-950', finger: 'Auriculaire gauche' },
+  Q: { bg: 'bg-pink-100', border: 'border-pink-300', text: 'text-pink-950', finger: 'Auriculaire gauche' },
+  W: { bg: 'bg-pink-100', border: 'border-pink-300', text: 'text-pink-950', finger: 'Auriculaire gauche' },
+  Z: { bg: 'bg-orange-100', border: 'border-orange-300', text: 'text-orange-950', finger: 'Annulaire gauche' },
+  S: { bg: 'bg-orange-100', border: 'border-orange-300', text: 'text-orange-950', finger: 'Annulaire gauche' },
+  X: { bg: 'bg-orange-100', border: 'border-orange-300', text: 'text-orange-950', finger: 'Annulaire gauche' },
+  E: { bg: 'bg-emerald-100', border: 'border-emerald-300', text: 'text-emerald-950', finger: 'Majeur gauche' },
+  D: { bg: 'bg-emerald-100', border: 'border-emerald-300', text: 'text-emerald-950', finger: 'Majeur gauche' },
+  C: { bg: 'bg-emerald-100', border: 'border-emerald-300', text: 'text-emerald-950', finger: 'Majeur gauche' },
+  R: { bg: 'bg-sky-100', border: 'border-sky-300', text: 'text-sky-950', finger: 'Index gauche' },
+  T: { bg: 'bg-sky-100', border: 'border-sky-300', text: 'text-sky-950', finger: 'Index gauche' },
+  F: { bg: 'bg-sky-100', border: 'border-sky-300', text: 'text-sky-950', finger: 'Index gauche' },
+  G: { bg: 'bg-sky-100', border: 'border-sky-300', text: 'text-sky-950', finger: 'Index gauche' },
+  V: { bg: 'bg-sky-100', border: 'border-sky-300', text: 'text-sky-950', finger: 'Index gauche' },
+  B: { bg: 'bg-sky-100', border: 'border-sky-300', text: 'text-sky-950', finger: 'Index gauche' },
+  Y: { bg: 'bg-indigo-100', border: 'border-indigo-300', text: 'text-indigo-950', finger: 'Index droit' },
+  U: { bg: 'bg-indigo-100', border: 'border-indigo-300', text: 'text-indigo-950', finger: 'Index droit' },
+  H: { bg: 'bg-indigo-100', border: 'border-indigo-300', text: 'text-indigo-950', finger: 'Index droit' },
+  J: { bg: 'bg-indigo-100', border: 'border-indigo-300', text: 'text-indigo-950', finger: 'Index droit' },
+  N: { bg: 'bg-indigo-100', border: 'border-indigo-300', text: 'text-indigo-950', finger: 'Index droit' },
+  I: { bg: 'bg-purple-100', border: 'border-purple-300', text: 'text-purple-950', finger: 'Majeur droit' },
+  K: { bg: 'bg-purple-100', border: 'border-purple-300', text: 'text-purple-950', finger: 'Majeur droit' },
+  O: { bg: 'bg-teal-100', border: 'border-teal-300', text: 'text-teal-950', finger: 'Annulaire droit' },
+  L: { bg: 'bg-teal-100', border: 'border-teal-300', text: 'text-teal-950', finger: 'Annulaire droit' },
+  P: { bg: 'bg-rose-100', border: 'border-rose-300', text: 'text-rose-950', finger: 'Auriculaire droit' },
+  M: { bg: 'bg-rose-100', border: 'border-rose-300', text: 'text-rose-950', finger: 'Auriculaire droit' },
 };
 
 const BALLOON_COLORS = [
@@ -20,13 +59,6 @@ const BALLOON_COLORS = [
   { body: '#F97316', shade: '#C2410C', light: '#FDBA74' },
   { body: '#8B5CF6', shade: '#6D28D9', light: '#DDD6FE' },
   { body: '#EC4899', shade: '#BE185D', light: '#FBCFE8' },
-  { body: '#10B981', shade: '#047857', light: '#A7F3D0' },
-];
-
-const AZERTY_ROWS = [
-  ['A', 'Z', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P'],
-  ['Q', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L', 'M'],
-  ['W', 'X', 'C', 'V', 'B', 'N'],
 ];
 
 interface PopParticle {
@@ -50,7 +82,8 @@ export function TypingGame({
   registerHint,
   runKey,
 }: GamePlayProps) {
-  const words = TARGETS_BY_LEVEL[difficulty];
+  const targets = TARGETS_BY_LEVEL[difficulty];
+  const [mode, setMode] = useState<TypingMode>('balloons');
   const [targetIdx, setTargetIdx] = useState(0);
   const [typedLen, setTypedLen] = useState(0);
   const [score, setScore] = useState(0);
@@ -58,32 +91,32 @@ export function TypingGame({
   const [totalKeystrokes, setTotalKeystrokes] = useState(0);
   const [correctKeystrokes, setCorrectKeystrokes] = useState(0);
   const [pulseHint, setPulseHint] = useState(false);
-  const [message, setMessage] = useState('Tape la lettre sur le clavier ou touche les bulles !');
+  const [message, setMessage] = useState('Tape la lettre colorée sur ton clavier !');
   const [showKeyboard, setShowKeyboard] = useState(true);
-  const startedAtRef = useRef<number>(Date.now());
+  const startedAtRef = useRef(Date.now());
   const finishedRef = useRef(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
-  const animRef = useRef<{
-    text: string;
-    typed: number;
-    colorIdx: number;
-    bobPhase: number;
-    balloonY: number; // normalized 0..1 (0.5 center)
-    popScale: number;
-    gentleShake: number;
-    particles: PopParticle[];
-  }>({
-    text: words[0],
+  const totalCharsAll = targets.reduce((acc, w) => acc + w.length, 0);
+  const typedCharsAll =
+    targets.slice(0, targetIdx).reduce((acc, w) => acc + w.length, 0) + typedLen;
+  const raceProgress = Math.min(1, typedCharsAll / Math.max(1, totalCharsAll));
+
+  const animRef = useRef({
+    mode: 'balloons' as TypingMode,
+    text: targets[0],
     typed: 0,
     colorIdx: 0,
     bobPhase: 0,
-    balloonY: 0.62,
+    balloonY: 0.43,
     popScale: 1,
     gentleShake: 0,
-    particles: Array.from({ length: POOL_SIZE }, () => ({
+    racerProgress: 0,
+    displayRacerProgress: 0,
+    boostPulse: 0,
+    particles: Array.from({ length: POOL_SIZE }, (): PopParticle => ({
       active: false,
       x: 0,
       y: 0,
@@ -96,23 +129,24 @@ export function TypingGame({
     })),
   });
 
-  const currentWord = words[Math.min(targetIdx, words.length - 1)];
-  const nextChar = currentWord[typedLen] ?? '';
+  const currentText = targets[Math.min(targetIdx, targets.length - 1)];
+  const nextChar = currentText[typedLen] ?? '';
+  const fingerInfo = nextChar === ' ' ? { finger: 'Pouces (Espace)' } : FINGER_ZONE[nextChar];
 
-  const triggerPopBurst = useCallback((normX: number, normY: number, color: string) => {
+  const triggerBurst = useCallback((normX: number, normY: number, color: string) => {
     const pool = animRef.current.particles;
     let count = 0;
     for (let i = 0; i < pool.length && count < 18; i++) {
       if (!pool[i].active) {
         const ang = (Math.PI * 2 * count) / 18 + Math.random() * 0.2;
-        const speed = 120 + Math.random() * 140;
+        const speed = 110 + Math.random() * 140;
         pool[i].active = true;
         pool[i].x = normX;
         pool[i].y = normY;
         pool[i].vx = Math.cos(ang) * speed;
         pool[i].vy = Math.sin(ang) * speed - 40;
         pool[i].life = 0;
-        pool[i].maxLife = 0.55 + Math.random() * 0.25;
+        pool[i].maxLife = 0.5 + Math.random() * 0.25;
         pool[i].size = 5 + Math.random() * 5;
         pool[i].color = count % 3 === 0 ? '#FDE047' : color;
         count++;
@@ -120,7 +154,6 @@ export function TypingGame({
     }
   }, []);
 
-  // Reset on run change
   useEffect(() => {
     const first = TARGETS_BY_LEVEL[difficulty][0];
     setTargetIdx(0);
@@ -130,70 +163,80 @@ export function TypingGame({
     setTotalKeystrokes(0);
     setCorrectKeystrokes(0);
     setPulseHint(false);
-    setMessage('Tape la lettre qui brille sur le ballon !');
+    setMessage('Appuie sur la touche qui brille (sans chrono stressant) !');
     startedAtRef.current = Date.now();
     finishedRef.current = false;
     animRef.current.text = first;
     animRef.current.typed = 0;
     animRef.current.colorIdx = 0;
-    animRef.current.balloonY = 0.6;
-    animRef.current.popScale = 1;
-    animRef.current.gentleShake = 0;
-    onScoreChange?.(0, 'Ballons');
+    animRef.current.balloonY = 0.43;
+    animRef.current.racerProgress = 0;
+    animRef.current.displayRacerProgress = 0;
+    onScoreChange?.(0, 'Score');
   }, [difficulty, runKey, onScoreChange]);
 
   useEffect(() => {
-    animRef.current.text = currentWord;
+    animRef.current.mode = mode;
+    animRef.current.text = currentText;
     animRef.current.typed = typedLen;
-  }, [currentWord, typedLen]);
+    animRef.current.racerProgress = raceProgress;
+  }, [mode, currentText, typedLen, raceProgress]);
 
-  // Register GameShell hint button
   useEffect(() => {
     if (!registerHint) return;
     registerHint(() => {
       playGentleHint();
       setPulseHint(true);
       setShowKeyboard(true);
-      setMessage(`Indice : cherche la touche « ${nextChar} » qui clignote !`);
+      setMessage(
+        `Indice : appuie sur « ${nextChar === ' ' ? 'Espace' : nextChar} » avec le doigt : ${
+          fingerInfo?.finger ?? 'ton doigt'
+        }`
+      );
     });
     return () => registerHint(null);
-  }, [registerHint, nextChar]);
+  }, [registerHint, nextChar, fingerInfo]);
 
-  const handleLetter = useCallback(
-    (rawLetter: string) => {
+  const handleChar = useCallback(
+    (rawKey: string) => {
       if (finishedRef.current) return;
-      const letter = rawLetter.toUpperCase();
-      if (!/^[A-Z]$/.test(letter)) return;
+      const char = rawKey === ' ' ? ' ' : rawKey.toUpperCase();
+      if (char !== ' ' && !/^[A-Z]$/.test(char)) return;
 
-      const word = words[Math.min(targetIdx, words.length - 1)];
+      const word = targets[Math.min(targetIdx, targets.length - 1)];
       const expected = word[typedLen];
       setTotalKeystrokes((t) => t + 1);
 
-      if (letter === expected) {
+      if (char === expected) {
         const nextTyped = typedLen + 1;
         const nextStreak = streak + 1;
         setCorrectKeystrokes((c) => c + 1);
         setStreak(nextStreak);
         setPulseHint(false);
         playKeyTick(nextStreak);
-        animRef.current.popScale = 1.16;
+        animRef.current.popScale = 1.15;
+        animRef.current.boostPulse = 1;
+
+        if (mode === 'race') {
+          triggerBurst(0.12 + raceProgress * 0.72, 0.62, '#38BDF8');
+        }
 
         if (nextTyped >= word.length) {
-          // Pop balloon!
           const col = BALLOON_COLORS[targetIdx % BALLOON_COLORS.length].body;
-          triggerPopBurst(0.5, animRef.current.balloonY, col);
+          if (mode === 'balloons') {
+            triggerBurst(0.5, animRef.current.balloonY, col);
+          }
           playPop(Math.min(nextStreak, 6));
           const nextScore = score + 10 + Math.min(nextStreak, 5) * 2;
           const nextIdx = targetIdx + 1;
           setScore(nextScore);
           onScoreChange?.(nextScore, 'Score');
 
-          if (nextIdx >= words.length) {
+          if (nextIdx >= targets.length) {
             finishedRef.current = true;
             playCorrect();
             const elapsedMin = Math.max(0.15, (Date.now() - startedAtRef.current) / 60000);
-            const totalChars = words.reduce((acc, w) => acc + w.length, 0);
-            const wpm = Math.round(totalChars / 5 / elapsedMin);
+            const wpm = Math.round(totalCharsAll / 5 / elapsedMin);
             const acc = Math.round(
               ((correctKeystrokes + 1) / Math.max(1, totalKeystrokes + 1)) * 100
             );
@@ -204,57 +247,71 @@ export function TypingGame({
                 score: nextScore,
                 accuracy: acc,
                 label: 'Score',
-                summaryText: `Super rythme ! Précision : ${acc}% · Vitesse : ~${wpm} mots/min.`,
+                summaryText:
+                  difficulty === 'champion'
+                    ? `Vitesse : ~${wpm} mots/min · Précision : ${acc}% !`
+                    : `Super travail ! Précision : ${acc}% !`,
               });
-            }, 380);
+            }, 420);
           } else {
             setTargetIdx(nextIdx);
             setTypedLen(0);
             animRef.current.colorIdx = nextIdx % BALLOON_COLORS.length;
-            animRef.current.balloonY = 0.72;
-            animRef.current.text = words[nextIdx];
-            animRef.current.typed = 0;
-            setMessage(`Bravo ! Ballon éclaté ! Nouveau défi : ${words[nextIdx]}`);
+            setMessage(
+              mode === 'race'
+                ? `Turbo ! En avant pour « ${targets[nextIdx]} » !`
+                : `Bravo ! Ballon éclaté ! Nouveau : ${targets[nextIdx]}`
+            );
           }
         } else {
           setTypedLen(nextTyped);
-          setMessage(`Super ! Continue avec la lettre « ${word[nextTyped]} »`);
+          const nextExp = word[nextTyped];
+          setMessage(
+            nextExp === ' '
+              ? 'Super ! Appuie sur la grande barre Espace !'
+              : `Continue avec « ${nextExp} » !`
+          );
         }
       } else {
         setStreak(0);
         animRef.current.gentleShake = 1;
         playGentleHint();
-        setMessage(`Presque ! Essaie plutôt la touche « ${expected} » !`);
+        setMessage(
+          `Presque ! Essaie « ${expected === ' ' ? 'Espace' : expected} » !`
+        );
       }
     },
     [
-      words,
+      targets,
       targetIdx,
       typedLen,
       streak,
       score,
+      mode,
+      raceProgress,
+      totalCharsAll,
       correctKeystrokes,
       totalKeystrokes,
+      difficulty,
       onComplete,
       onScoreChange,
-      triggerPopBurst,
+      triggerBurst,
     ]
   );
 
-  // Physical keyboard support
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.key.length === 1 && /^[a-zA-Z]$/.test(e.key)) {
+      if (e.key === ' ' || (e.key.length === 1 && /^[a-zA-Z]$/.test(e.key))) {
         e.preventDefault();
-        handleLetter(e.key);
+        handleChar(e.key);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleLetter]);
+  }, [handleChar]);
 
-  // Canvas floating balloon animation loop
+  // Canvas loop handling both "Bulles de Lettres" and "Course du Robot"
   useEffect(() => {
     const canvas = canvasRef.current;
     const container = containerRef.current;
@@ -279,117 +336,131 @@ export function TypingGame({
     const draw = (now: number) => {
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
-
       const s = animRef.current;
       s.bobPhase += dt * 1.9;
       s.popScale += (1 - s.popScale) * (1 - Math.exp(-10 * dt));
       s.gentleShake = Math.max(0, s.gentleShake - dt * 3.8);
-
-      // Gentle upward drift that softly bounces back instead of punishing game-over
-      const targetFloatY = 0.43 + Math.sin(s.bobPhase * 0.9) * 0.04;
-      s.balloonY += (targetFloatY - s.balloonY) * (1 - Math.exp(-2.2 * dt));
+      s.boostPulse = Math.max(0, s.boostPulse - dt * 2.5);
+      s.displayRacerProgress += (s.racerProgress - s.displayRacerProgress) * (1 - Math.exp(-6 * dt));
 
       const cw = container.getBoundingClientRect().width;
       const ch = container.getBoundingClientRect().height;
       ctx.clearRect(0, 0, cw, ch);
 
-      // Bright cheerful sky gradient
       const sky = ctx.createLinearGradient(0, 0, 0, ch);
       sky.addColorStop(0, '#CCFBF1');
-      sky.addColorStop(0.55, '#E0F2FE');
+      sky.addColorStop(0.6, '#E0F2FE');
       sky.addColorStop(1, '#F0FDFA');
       ctx.fillStyle = sky;
       ctx.fillRect(0, 0, cw, ch);
 
-      // Soft clouds drifting gently
+      // Soft drifting clouds
       ctx.fillStyle = 'rgba(255,255,255,0.82)';
-      const drawCloud = (cx: number, cy: number, scale: number) => {
+      const drawCloud = (cx: number, cy: number, sc: number) => {
         ctx.beginPath();
-        ctx.arc(cx, cy, 22 * scale, 0, Math.PI * 2);
-        ctx.arc(cx + 22 * scale, cy - 8 * scale, 26 * scale, 0, Math.PI * 2);
-        ctx.arc(cx + 46 * scale, cy, 20 * scale, 0, Math.PI * 2);
+        ctx.arc(cx, cy, 20 * sc, 0, Math.PI * 2);
+        ctx.arc(cx + 20 * sc, cy - 7 * sc, 24 * sc, 0, Math.PI * 2);
+        ctx.arc(cx + 42 * sc, cy, 18 * sc, 0, Math.PI * 2);
         ctx.fill();
       };
-      drawCloud(((s.bobPhase * 12) % (cw + 120)) - 60, 44, 1);
-      drawCloud(((s.bobPhase * 8 + 260) % (cw + 140)) - 70, 92, 0.75);
+      drawCloud(((s.bobPhase * 12) % (cw + 120)) - 60, 42, 0.95);
+      drawCloud(((s.bobPhase * 8 + 260) % (cw + 140)) - 70, 86, 0.7);
 
-      // Main big balloon
-      const shakeX = Math.sin(s.gentleShake * 28) * s.gentleShake * 10;
-      const bx = cw * 0.5 + shakeX;
-      const by = ch * s.balloonY + Math.sin(s.bobPhase * 1.4) * 5;
-      const word = s.text;
-      const radX = Math.max(66, Math.min(cw * 0.42, 34 + word.length * 16));
-      const radY = Math.max(60, Math.min(ch * 0.34, 74));
-      const pal = BALLOON_COLORS[s.colorIdx % BALLOON_COLORS.length];
+      if (s.mode === 'balloons') {
+        const targetFloatY = 0.43 + Math.sin(s.bobPhase * 0.9) * 0.04;
+        s.balloonY += (targetFloatY - s.balloonY) * (1 - Math.exp(-2.4 * dt));
+        const shakeX = Math.sin(s.gentleShake * 28) * s.gentleShake * 10;
+        const bx = cw * 0.5 + shakeX;
+        const by = ch * s.balloonY;
+        const word = s.text;
+        const radX = Math.max(66, Math.min(cw * 0.44, 34 + word.length * 14));
+        const radY = Math.max(54, Math.min(ch * 0.34, 70));
+        const pal = BALLOON_COLORS[s.colorIdx % BALLOON_COLORS.length];
 
-      // String
-      ctx.save();
-      ctx.strokeStyle = '#64748B';
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.moveTo(bx, by + radY * s.popScale);
-      ctx.quadraticCurveTo(bx + Math.sin(s.bobPhase) * 14, by + radY + 26, bx, by + radY + 54);
-      ctx.stroke();
+        ctx.save();
+        ctx.strokeStyle = '#64748B';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(bx, by + radY * s.popScale);
+        ctx.quadraticCurveTo(bx + Math.sin(s.bobPhase) * 12, by + radY + 22, bx, by + radY + 46);
+        ctx.stroke();
 
-      // Balloon body
-      ctx.translate(bx, by);
-      ctx.scale(s.popScale, s.popScale);
+        ctx.translate(bx, by);
+        ctx.scale(s.popScale, s.popScale);
+        const bg = ctx.createRadialGradient(-radX * 0.3, -radY * 0.35, 8, 0, 0, Math.max(radX, radY));
+        bg.addColorStop(0, pal.light);
+        bg.addColorStop(0.45, pal.body);
+        bg.addColorStop(1, pal.shade);
+        ctx.fillStyle = bg;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, radX, radY, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 4;
+        ctx.stroke();
 
-      const bGrad = ctx.createRadialGradient(-radX * 0.3, -radY * 0.35, 8, 0, 0, Math.max(radX, radY));
-      bGrad.addColorStop(0, pal.light);
-      bGrad.addColorStop(0.45, pal.body);
-      bGrad.addColorStop(1, pal.shade);
-      ctx.fillStyle = bGrad;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, radX, radY, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 4;
-      ctx.stroke();
+        ctx.fillStyle = 'rgba(255,255,255,0.4)';
+        ctx.beginPath();
+        ctx.ellipse(-radX * 0.42, -radY * 0.36, radX * 0.16, radY * 0.24, -0.45, 0, Math.PI * 2);
+        ctx.fill();
 
-      // Glossy reflection highlight
-      ctx.fillStyle = 'rgba(255,255,255,0.42)';
-      ctx.beginPath();
-      ctx.ellipse(-radX * 0.42, -radY * 0.36, radX * 0.16, radY * 0.24, -0.45, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Balloon knot
-      ctx.fillStyle = pal.shade;
-      ctx.beginPath();
-      ctx.moveTo(-9, radY - 2);
-      ctx.lineTo(9, radY - 2);
-      ctx.lineTo(0, radY + 12);
-      ctx.closePath();
-      ctx.fill();
-
-      // Big bold word letters inside balloon (completed letters glow golden!)
-      const fontSize = Math.max(24, Math.min(54, word.length <= 1 ? 58 : Math.floor((radX * 1.55) / Math.max(1, word.length * 0.65))));
-      ctx.font = `900 ${fontSize}px system-ui, -apple-system, sans-serif`;
-      ctx.textBaseline = 'middle';
-      ctx.textAlign = 'center';
-
-      const totalW = ctx.measureText(word).width + Math.max(0, word.length - 1) * 4;
-      let cursorX = -totalW / 2;
-      for (let i = 0; i < word.length; i++) {
-        const chText = word[i];
-        const chW = ctx.measureText(chText).width;
-        const centerX = cursorX + chW / 2;
-        if (i < s.typed) {
-          ctx.fillStyle = '#FDE047';
-        } else if (i === s.typed) {
-          ctx.fillStyle = '#FFFFFF';
-          // Subtle underline on active character
-          ctx.fillRect(cursorX - 2, fontSize * 0.46, chW + 4, 4);
-        } else {
-          ctx.fillStyle = 'rgba(255,255,255,0.72)';
+        const fontSize = Math.max(
+          18,
+          Math.min(52, word.length <= 1 ? 54 : Math.floor((radX * 1.5) / Math.max(1, word.length * 0.65)))
+        );
+        ctx.font = `900 ${fontSize}px system-ui, -apple-system, sans-serif`;
+        ctx.textBaseline = 'middle';
+        ctx.textAlign = 'center';
+        const totalW = ctx.measureText(word).width + Math.max(0, word.length - 1) * 3;
+        let cxCursor = -totalW / 2;
+        for (let i = 0; i < word.length; i++) {
+          const ch = word[i];
+          const w = ctx.measureText(ch).width;
+          if (i < s.typed) ctx.fillStyle = '#FDE047';
+          else if (i === s.typed) {
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(cxCursor - 1, fontSize * 0.45, Math.max(8, w + 2), 4);
+          } else ctx.fillStyle = 'rgba(255,255,255,0.72)';
+          ctx.fillText(ch, cxCursor + w / 2, 2);
+          cxCursor += w + 3;
         }
-        ctx.fillText(chText, centerX, 2);
-        cursorX += chW + 4;
+        ctx.restore();
+      } else {
+        // Mini-game 2 : "Course du Robot"
+        const trackY = ch * 0.66;
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(0, trackY, cw, ch - trackY);
+        ctx.fillStyle = '#FACC15';
+        for (let dx = -((s.bobPhase * 40) % 60); dx < cw + 60; dx += 60) {
+          ctx.fillRect(dx, trackY + 26, 32, 6);
+        }
+
+        // Finish flag on the right
+        ctx.font = '44px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('🏁', cw - 42, trackY - 6);
+
+        // Big target text above the race track
+        ctx.font = `900 ${Math.min(34, Math.max(20, cw * 0.04))}px system-ui, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#0F766E';
+        ctx.fillText(s.text, cw / 2, ch * 0.25);
+
+        // Racer robot
+        const rx = 56 + s.displayRacerProgress * Math.max(100, cw - 130);
+        const ry = trackY - 22 + Math.sin(s.bobPhase * 5) * 2;
+        if (s.boostPulse > 0.05) {
+          ctx.fillStyle = `rgba(251, 191, 36, ${s.boostPulse * 0.7})`;
+          ctx.beginPath();
+          ctx.ellipse(rx - 30, ry + 6, 22 * s.boostPulse, 10, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.font = '48px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('🤖', rx, ry + 8);
       }
 
-      ctx.restore();
-
-      // Particles
+      // Pooled particles
       for (let i = 0; i < s.particles.length; i++) {
         const p = s.particles[i];
         if (!p.active) continue;
@@ -398,7 +469,7 @@ export function TypingGame({
           p.active = false;
           continue;
         }
-        p.vy += 260 * dt;
+        p.vy += 240 * dt;
         const px = p.x * cw + p.vx * p.life;
         const py = p.y * ch + p.vy * p.life;
         const alpha = 1 - p.life / p.maxLife;
@@ -420,23 +491,38 @@ export function TypingGame({
     };
   }, []);
 
-  const progressPct = Math.round((targetIdx / words.length) * 100);
-
   return (
-    <div className="flex-1 flex flex-col gap-3 sm:gap-4 max-w-4xl mx-auto w-full">
-      {/* Barre progression & série */}
-      <div className="bg-white rounded-3xl border-2 border-teal-200 px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3 flex-1 min-w-[180px]">
-          <span className="text-xs sm:text-sm font-extrabold text-teal-900 whitespace-nowrap">
-            Ballon {Math.min(targetIdx + 1, words.length)} / {words.length}
-          </span>
-          <div className="flex-1 h-3 rounded-full bg-teal-100 overflow-hidden max-w-[200px]">
-            <div
-              className="h-full rounded-full bg-gradient-to-r from-teal-400 to-cyan-500 transition-all duration-300"
-              style={{ width: `${progressPct}%` }}
-            />
-          </div>
+    <div className="flex-1 flex flex-col gap-3 max-w-4xl mx-auto w-full">
+      {/* Sélecteur des 2 mini-jeux + série */}
+      <div className="bg-white rounded-3xl border-2 border-teal-200 px-3 sm:px-4 py-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            data-testid="typing-mode-balloons"
+            onClick={() => setMode('balloons')}
+            className={`min-h-[42px] px-4 rounded-2xl text-xs sm:text-sm font-extrabold transition-colors ${
+              mode === 'balloons'
+                ? 'bg-teal-600 text-white'
+                : 'bg-teal-50 text-teal-900 hover:bg-teal-100'
+            }`}
+          >
+            🎈 Bulles de Lettres
+          </button>
+          <button
+            type="button"
+            data-testid="typing-mode-race"
+            onClick={() => setMode('race')}
+            className={`min-h-[42px] px-4 rounded-2xl text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 transition-colors ${
+              mode === 'race'
+                ? 'bg-sky-600 text-white'
+                : 'bg-sky-50 text-sky-900 hover:bg-sky-100'
+            }`}
+          >
+            <Flag className="w-4 h-4" aria-hidden="true" />
+            <span>Course du Robot</span>
+          </button>
         </div>
+
         <div className="flex items-center gap-2">
           <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-amber-50 border border-amber-200 text-xs sm:text-sm font-extrabold text-amber-900">
             <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
@@ -446,35 +532,41 @@ export function TypingGame({
             type="button"
             aria-label={showKeyboard ? 'Masquer le clavier tactile' : 'Afficher le clavier tactile'}
             onClick={() => setShowKeyboard((k) => !k)}
-            className="inline-flex items-center gap-1.5 px-3 min-h-[36px] rounded-full bg-teal-50 hover:bg-teal-100 border border-teal-200 text-xs font-extrabold text-teal-900"
+            className="inline-flex items-center gap-1.5 px-3 min-h-[38px] rounded-full bg-teal-50 hover:bg-teal-100 border border-teal-200 text-xs font-extrabold text-teal-900"
           >
             <Keyboard className="w-3.5 h-3.5" aria-hidden="true" />
-            <span className="hidden sm:inline">{showKeyboard ? 'Masquer clavier' : 'Clavier tactile'}</span>
           </button>
         </div>
       </div>
 
-      {/* Scène des ballons */}
+      {/* Canvas des ballons ou course du robot */}
       <div
         ref={containerRef}
-        className="w-full h-[220px] sm:h-[260px] rounded-[28px] overflow-hidden border-4 border-teal-300 shadow-[0_14px_34px_rgba(13,148,136,0.16)] bg-cyan-50"
+        className="w-full h-[215px] sm:h-[245px] rounded-[28px] overflow-hidden border-4 border-teal-300 shadow-[0_14px_34px_rgba(13,148,136,0.16)] bg-cyan-50"
       >
         <canvas
           ref={canvasRef}
           data-testid="typing-canvas"
           className="w-full h-full block"
-          aria-label={`Ballon à taper : ${currentWord}`}
+          aria-label={`Dactylographie : ${currentText}`}
         />
       </div>
 
-      {/* Consigne douce & mot guidé */}
+      {/* Consigne + guide doigt coloré */}
       <div className="bg-white rounded-2xl border-2 border-teal-100 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 shadow-sm">
-        <p className="text-sm font-extrabold text-teal-950">{message}</p>
-        <div className="flex items-center gap-1" aria-label={`Lettre suivante : ${nextChar}`}>
-          {currentWord.split('').map((ch, idx) => (
+        <div className="space-y-0.5">
+          <p className="text-sm font-extrabold text-teal-950">{message}</p>
+          {fingerInfo && (
+            <p className="text-xs font-bold text-teal-700">
+              Doigt conseillé : <strong>{fingerInfo.finger}</strong>
+            </p>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-1">
+          {currentText.split('').map((ch, idx) => (
             <span
-              key={`${currentWord}-${idx}`}
-              className={`w-8 h-9 rounded-xl font-display text-base font-extrabold flex items-center justify-center border-2 transition-all ${
+              key={`${currentText}-${idx}`}
+              className={`min-w-[26px] h-8 px-1.5 rounded-lg font-display text-sm font-extrabold flex items-center justify-center border-2 transition-all ${
                 idx < typedLen
                   ? 'bg-emerald-500 border-emerald-600 text-white'
                   : idx === typedLen
@@ -482,13 +574,13 @@ export function TypingGame({
                     : 'bg-slate-50 border-slate-200 text-slate-500'
               }`}
             >
-              {ch}
+              {ch === ' ' ? '␣' : ch}
             </span>
           ))}
         </div>
       </div>
 
-      {/* Clavier tactile AZERTY adapté enfants */}
+      {/* Clavier AZERTY coloré par zone de doigts */}
       {showKeyboard && (
         <div
           data-testid="typing-virtual-keyboard"
@@ -497,17 +589,23 @@ export function TypingGame({
           {AZERTY_ROWS.map((row, rIdx) => (
             <div key={rIdx} className="flex justify-center gap-1 sm:gap-1.5">
               {row.map((key) => {
+                const zone = FINGER_ZONE[key] ?? {
+                  bg: 'bg-teal-50',
+                  border: 'border-teal-200',
+                  text: 'text-teal-950',
+                  finger: '',
+                };
                 const isNext = key === nextChar && (difficulty !== 'champion' || pulseHint);
                 return (
                   <button
                     key={key}
                     type="button"
                     data-testid={`typing-key-${key}`}
-                    onClick={() => handleLetter(key)}
-                    className={`min-w-[29px] sm:min-w-[44px] min-h-[46px] sm:min-h-[50px] px-1 sm:px-2 rounded-xl border-b-4 font-display text-sm sm:text-lg font-extrabold transition-all active:translate-y-0.5 ${
+                    onClick={() => handleChar(key)}
+                    className={`min-w-[29px] sm:min-w-[44px] min-h-[45px] sm:min-h-[48px] px-1 sm:px-2 rounded-xl border-b-4 font-display text-sm sm:text-lg font-extrabold transition-all active:translate-y-0.5 ${
                       isNext
-                        ? 'bg-amber-400 border-amber-600 text-slate-950 ring-2 ring-amber-300 animate-pulse'
-                        : 'bg-teal-50 hover:bg-teal-100 border-teal-200 text-teal-950'
+                        ? 'bg-amber-400 border-amber-600 text-slate-950 ring-2 ring-amber-300 animate-pulse scale-105'
+                        : `${zone.bg} ${zone.border} ${zone.text}`
                     }`}
                   >
                     {key}
@@ -516,6 +614,21 @@ export function TypingGame({
               })}
             </div>
           ))}
+          {currentText.includes(' ') && (
+            <div className="flex justify-center pt-0.5">
+              <button
+                type="button"
+                onClick={() => handleChar(' ')}
+                className={`w-56 min-h-[44px] rounded-xl border-b-4 font-display text-sm font-extrabold transition-all ${
+                  nextChar === ' '
+                    ? 'bg-amber-400 border-amber-600 text-slate-950 ring-2 ring-amber-300 animate-pulse'
+                    : 'bg-slate-100 border-slate-300 text-slate-700'
+                }`}
+              >
+                ESPACE
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

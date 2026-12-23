@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, RotateCcw, Sparkles, Volume2 } from 'lucide-react';
+import { CheckCircle2, Puzzle, RotateCcw, Sparkles, Volume2 } from 'lucide-react';
 import type { DifficultyLevel, GamePlayProps } from './engine/types';
 import {
   playClick,
@@ -8,9 +8,10 @@ import {
   playSnap,
   speakFrench,
 } from './engine/audio';
+import { ConfettiBurst } from './engine/confetti';
 
-interface PatternPuzzle {
-  type: 'pattern';
+interface SequencePuzzle {
+  type: 'suite';
   id: string;
   prompt: string;
   sequence: string[];
@@ -19,180 +20,175 @@ interface PatternPuzzle {
   hint: string;
 }
 
-interface OrderPuzzle {
-  type: 'order';
+interface JigsawPuzzle {
+  type: 'puzzle';
   id: string;
   prompt: string;
-  steps: string[]; // shuffled pool shown to child
-  correctOrder: string[];
-  hint: string;
-}
-
-interface ConditionPuzzle {
-  type: 'condition';
-  id: string;
-  prompt: string;
-  conditionText: string;
-  choices: { label: string; emoji: string }[];
+  diagramTitle: string;
+  cells: { label: string; emoji: string; missing?: boolean }[];
+  pieces: { label: string; emoji: string }[];
   answerLabel: string;
   hint: string;
 }
 
-type LogicPuzzle = PatternPuzzle | OrderPuzzle | ConditionPuzzle;
+interface RoutinePuzzle {
+  type: 'chemin';
+  id: string;
+  prompt: string;
+  steps: string[];
+  correctOrder: string[];
+  hint: string;
+}
 
-const PUZZLES_BY_LEVEL: Record<DifficultyLevel, LogicPuzzle[]> = {
+type LogicChallenge = SequencePuzzle | JigsawPuzzle | RoutinePuzzle;
+
+const CHALLENGES_BY_LEVEL: Record<DifficultyLevel, LogicChallenge[]> = {
   debutant: [
     {
-      type: 'pattern',
-      id: 'l-d1',
-      prompt: 'Quelle image complète la suite ?',
+      type: 'suite',
+      id: 'lg-d1',
+      prompt: 'Trouve la suite de couleurs :',
       sequence: ['🔴', '🔵', '🔴', '🔵', '❓'],
       choices: ['🔴', '🟢', '⭐', '🟣'],
       answer: '🔴',
-      hint: 'Regarde : rouge, bleu, rouge, bleu... ensuite vient le rouge !',
+      hint: 'Rouge, bleu, rouge, bleu… puis rouge !',
     },
     {
-      type: 'condition',
-      id: 'l-d2',
-      prompt: 'Choisis la bonne action logique :',
-      conditionText: 'SI il pleut dehors 🌧️ ALORS...',
-      choices: [
-        { label: 'Prendre un parapluie', emoji: '☂️' },
-        { label: 'Mettre des lunettes de soleil', emoji: '🕶️' },
-        { label: 'Arroser les fleurs', emoji: '🚿' },
+      type: 'puzzle',
+      id: 'lg-d2',
+      prompt: 'Puzzle Express : répare le schéma du robot !',
+      diagramTitle: 'Comment marche un robot ?',
+      cells: [
+        { label: 'Capteur (Yeux)', emoji: '👀' },
+        { label: '?', emoji: '❓', missing: true },
+        { label: 'Roues (Bouger)', emoji: '🛞' },
       ],
-      answerLabel: 'Prendre un parapluie',
-      hint: 'Pour ne pas être mouillé quand il pleut, on prend un parapluie.',
+      pieces: [
+        { label: 'Cerveau (CPU)', emoji: '🧠' },
+        { label: 'Parapluie', emoji: '☂️' },
+        { label: 'Oreiller', emoji: '🛏️' },
+      ],
+      answerLabel: 'Cerveau (CPU)',
+      hint: 'Entre les yeux et les roues, le robot réfléchit grâce à son cerveau !',
     },
     {
-      type: 'order',
-      id: 'l-d3',
-      prompt: 'Remets les étapes dans le bon ordre pour allumer l’ordinateur :',
-      steps: ['Attendre le bureau', 'Appuyer sur Marche', 'Cliquer sur le jeu'],
-      correctOrder: ['Appuyer sur Marche', 'Attendre le bureau', 'Cliquer sur le jeu'],
-      hint: 'On commence toujours par appuyer sur le bouton Marche !',
-    },
-    {
-      type: 'pattern',
-      id: 'l-d4',
-      prompt: 'Trouve le prochain symbole :',
-      sequence: ['⭐', '⭐', '🌙', '⭐', '⭐', '❓'],
-      choices: ['⭐', '🌙', '☀️', '❤️'],
-      answer: '🌙',
-      hint: 'Deux étoiles, une lune, deux étoiles, puis une...',
+      type: 'chemin',
+      id: 'lg-d3',
+      prompt: 'Le Chemin Logique : remets le matin dans le bon ordre !',
+      steps: ['Aller à l’école 🎒', 'Se réveiller ⏰', 'Petit-déjeuner 🥣'],
+      correctOrder: ['Se réveiller ⏰', 'Petit-déjeuner 🥣', 'Aller à l’école 🎒'],
+      hint: 'Tout commence quand le réveil sonne !',
     },
   ],
   explorateur: [
     {
-      type: 'pattern',
-      id: 'l-e1',
-      prompt: 'Observe bien le rythme des formes :',
-      sequence: ['🤖', '⚡', '🔋', '🤖', '⚡', '❓'],
-      choices: ['🤖', '⚡', '🔋', '🚀'],
-      answer: '🔋',
-      hint: 'Le motif se répète par groupe de 3 images.',
-    },
-    {
-      type: 'order',
-      id: 'l-e2',
-      prompt: 'Ordonne l’algorithme pour envoyer un dessin au prof :',
-      steps: ['Cliquer sur Envoyer', 'Dessiner ton image', 'Enregistrer le fichier'],
-      correctOrder: ['Dessiner ton image', 'Enregistrer le fichier', 'Cliquer sur Envoyer'],
-      hint: 'Avant d’envoyer ton travail, il faut le créer puis l’enregistrer !',
-    },
-    {
-      type: 'condition',
-      id: 'l-e3',
-      prompt: 'Aide le robot à réfléchir :',
-      conditionText: 'SI un mur est devant le robot 🧱 ALORS...',
-      choices: [
-        { label: 'Tourner pour éviter', emoji: '↩️' },
-        { label: 'Fonce tout droit', emoji: '💥' },
-        { label: 'S’endormir', emoji: '😴' },
-      ],
-      answerLabel: 'Tourner pour éviter',
-      hint: 'Un robot malin détecte l’obstacle et change de direction !',
-    },
-    {
-      type: 'pattern',
-      id: 'l-e4',
+      type: 'suite',
+      id: 'lg-e1',
       prompt: 'Complète la suite de nombres :',
       sequence: ['2', '4', '6', '8', '❓'],
       choices: ['9', '10', '12', '7'],
       answer: '10',
-      hint: 'On ajoute 2 à chaque pas : 8 + 2 = ...',
+      hint: 'On avance de +2 à chaque case : 8 + 2 = 10 !',
     },
     {
-      type: 'order',
-      id: 'l-e5',
-      prompt: 'Comment fabriquer un sandwich logique ?',
-      steps: ['Refermer avec le pain', 'Poser le fromage', 'Prendre une tranche de pain'],
-      correctOrder: ['Prendre une tranche de pain', 'Poser le fromage', 'Refermer avec le pain'],
-      hint: 'Commence par la base du sandwich.',
+      type: 'puzzle',
+      id: 'lg-e2',
+      prompt: 'Puzzle Express : complète l’organigramme SI / ALORS !',
+      diagramTitle: 'Règle de pluie',
+      cells: [
+        { label: 'SI il pleut', emoji: '🌧️' },
+        { label: 'ALORS', emoji: '➡️' },
+        { label: '?', emoji: '❓', missing: true },
+      ],
+      pieces: [
+        { label: 'Prendre un parapluie', emoji: '☂️' },
+        { label: 'Mettre un maillot', emoji: '🩳' },
+        { label: 'Manger une glace', emoji: '🍦' },
+      ],
+      answerLabel: 'Prendre un parapluie',
+      hint: 'Pour rester au sec sous la pluie, on choisit le parapluie !',
+    },
+    {
+      type: 'chemin',
+      id: 'lg-e3',
+      prompt: 'Le Chemin Logique : comment envoyer un dessin au prof ?',
+      steps: ['Cliquer sur Envoyer 📨', 'Dessiner l’image 🎨', 'Enregistrer le fichier 💾'],
+      correctOrder: ['Dessiner l’image 🎨', 'Enregistrer le fichier 💾', 'Cliquer sur Envoyer 📨'],
+      hint: 'Il faut d’abord créer son dessin avant de l’enregistrer et l’envoyer !',
+    },
+    {
+      type: 'suite',
+      id: 'lg-e4',
+      prompt: 'Trouve la suite d’icônes informatiques :',
+      sequence: ['🤖', '⚡', '🔋', '🤖', '⚡', '❓'],
+      choices: ['🔋', '🤖', '🚀', '💻'],
+      answer: '🔋',
+      hint: 'Le motif se répète par groupe de 3 !',
     },
   ],
   champion: [
     {
-      type: 'pattern',
-      id: 'l-c1',
-      prompt: 'Défi numérique : quel nombre vient ensuite ?',
+      type: 'suite',
+      id: 'lg-c1',
+      prompt: 'Défi nombres : trouve la case mystère !',
       sequence: ['1', '3', '6', '10', '❓'],
       choices: ['13', '14', '15', '16'],
       answer: '15',
-      hint: 'Regarde les sauts : +2, +3, +4... donc ensuite +5 !',
+      hint: 'Les sauts augmentent : +2, +3, +4… donc +5 !',
     },
     {
-      type: 'condition',
-      id: 'l-c2',
-      prompt: 'Double condition logique :',
-      conditionText: 'SI score ≥ 100 ET vies > 0 ALORS...',
-      choices: [
-        { label: 'Passer au niveau suivant', emoji: '🏆' },
-        { label: 'Tout effacer', emoji: '🗑️' },
-        { label: 'Éteindre la tablette', emoji: '🔌' },
+      type: 'puzzle',
+      id: 'lg-c2',
+      prompt: 'Puzzle Express : répare le programme Scratch !',
+      diagramTitle: 'Boucle gagnante',
+      cells: [
+        { label: 'Drapeau vert', emoji: '🚩' },
+        { label: '?', emoji: '❓', missing: true },
+        { label: 'Dire Bravo !', emoji: '💬' },
       ],
-      answerLabel: 'Passer au niveau suivant',
-      hint: 'Les deux conditions sont vraies, le joueur gagne le niveau !',
+      pieces: [
+        { label: 'Répéter 3× Avancer', emoji: '🔁' },
+        { label: 'Éteindre l’écran', emoji: '🔌' },
+        { label: 'Effacer le jeu', emoji: '🗑️' },
+      ],
+      answerLabel: 'Répéter 3× Avancer',
+      hint: 'Une boucle fait avancer le lutin avant qu’il dise Bravo !',
     },
     {
-      type: 'order',
-      id: 'l-c3',
-      prompt: 'Ordonne les 4 étapes d’un programme Scratch :',
+      type: 'chemin',
+      id: 'lg-c3',
+      prompt: 'Le Chemin Logique : programme ton robot en 4 étapes !',
       steps: [
-        'Déplacer le lutin',
-        'Drapeau vert cliqué',
-        'Dire « Bravo ! »',
-        'Répéter 3 fois',
+        'Lancer le programme ▶️',
+        'Observer le chemin 👀',
+        'Placer les blocs 🧩',
+        'Fêter la victoire 🎉',
       ],
       correctOrder: [
-        'Drapeau vert cliqué',
-        'Répéter 3 fois',
-        'Déplacer le lutin',
-        'Dire « Bravo ! »',
+        'Observer le chemin 👀',
+        'Placer les blocs 🧩',
+        'Lancer le programme ▶️',
+        'Fêter la victoire 🎉',
       ],
-      hint: 'Un programme Scratch démarre presque toujours par « Drapeau vert cliqué ».',
+      hint: 'On observe toujours le chemin avant de placer ses blocs !',
     },
     {
-      type: 'pattern',
-      id: 'l-c4',
-      prompt: 'Trouve le code secret manquant :',
-      sequence: ['⬆️', '➡️', '⬇️', '⬅️', '⬆️', '❓'],
-      choices: ['⬅️', '⬇️', '➡️', '⬆️'],
-      answer: '➡️',
-      hint: 'La flèche tourne dans le sens des aiguilles d’une montre !',
-    },
-    {
-      type: 'condition',
-      id: 'l-c5',
-      prompt: 'Logique de sécurité informatique :',
-      conditionText: 'SI un inconnu demande ton mot de passe 🔒 ALORS...',
-      choices: [
-        { label: 'Ne rien dire et prévenir un adulte', emoji: '🛡️' },
-        { label: 'Le partager avec tout le monde', emoji: '📢' },
-        { label: 'L’écrire sur le tableau', emoji: '📝' },
+      type: 'puzzle',
+      id: 'lg-c4',
+      prompt: 'Puzzle Express : sécurité sur Internet !',
+      diagramTitle: 'Règle mot de passe',
+      cells: [
+        { label: 'Inconnu en ligne', emoji: '👤' },
+        { label: 'Demande mon code', emoji: '🔑' },
+        { label: '?', emoji: '❓', missing: true },
       ],
-      answerLabel: 'Ne rien dire et prévenir un adulte',
-      hint: 'Un mot de passe reste toujours secret !',
+      pieces: [
+        { label: 'Prévenir un adulte', emoji: '🛡️' },
+        { label: 'Lui donner le code', emoji: '📢' },
+        { label: 'L’écrire partout', emoji: '📝' },
+      ],
+      answerLabel: 'Prévenir un adulte',
+      hint: 'Un mot de passe reste secret : on prévient toujours un adulte de confiance !',
     },
   ],
 };
@@ -204,7 +200,7 @@ export function LogicAlgoGame({
   registerHint,
   runKey,
 }: GamePlayProps) {
-  const puzzles = PUZZLES_BY_LEVEL[difficulty];
+  const challenges = CHALLENGES_BY_LEVEL[difficulty];
   const [idx, setIdx] = useState(0);
   const [score, setScore] = useState(0);
   const [mistakes, setMistakes] = useState(0);
@@ -213,8 +209,9 @@ export function LogicAlgoGame({
   const [feedbackTone, setFeedbackTone] = useState<'good' | 'gentle'>('good');
   const [hintText, setHintText] = useState<string | null>(null);
   const [lockedNext, setLockedNext] = useState(false);
+  const [burst, setBurst] = useState(0);
 
-  const puzzle = puzzles[Math.min(idx, puzzles.length - 1)];
+  const challenge = challenges[Math.min(idx, challenges.length - 1)];
 
   useEffect(() => {
     setIdx(0);
@@ -224,36 +221,37 @@ export function LogicAlgoGame({
     setFeedback(null);
     setHintText(null);
     setLockedNext(false);
-    onScoreChange?.(0, 'Énigmes');
+    onScoreChange?.(0, 'Score');
   }, [difficulty, runKey, onScoreChange]);
 
   useEffect(() => {
     if (!registerHint) return;
     registerHint(() => {
       playGentleHint();
-      setHintText(puzzle.hint);
-      speakFrench(puzzle.hint);
+      setHintText(challenge.hint);
+      speakFrench(challenge.hint);
     });
     return () => registerHint(null);
-  }, [registerHint, puzzle.hint]);
+  }, [registerHint, challenge.hint]);
 
-  const advancePuzzle = (nextScore: number) => {
+  const advance = (nextScore: number) => {
     setLockedNext(true);
+    setBurst((b) => b + 1);
     playCorrect();
-    setFeedback('Bravo, logique parfaite !');
+    setFeedback('Bravo ! Étincelle de génie !');
     setFeedbackTone('good');
     setScore(nextScore);
     onScoreChange?.(nextScore, 'Score');
 
     window.setTimeout(() => {
-      if (idx + 1 >= puzzles.length) {
+      if (idx + 1 >= challenges.length) {
         const stars: 1 | 2 | 3 = mistakes <= 1 ? 3 : mistakes <= 3 ? 2 : 1;
         onComplete({
           stars,
           score: nextScore,
-          maxScore: puzzles.length * 100,
+          maxScore: challenges.length * 100,
           label: 'Score',
-          summaryText: `Tu as résolu les ${puzzles.length} défis de logique et d’algorithmes !`,
+          summaryText: `Génial ! Tu as réussi les ${challenges.length} défis (Suites, Puzzle Express & Chemin Logique) !`,
         });
       } else {
         setIdx((i) => i + 1);
@@ -268,12 +266,12 @@ export function LogicAlgoGame({
   const handleWrong = () => {
     playGentleHint();
     setMistakes((m) => m + 1);
-    setFeedback('Presque ! Réfléchis calmement et essaie encore.');
+    setFeedback('Presque ! Observe bien et essaie une autre carte.');
     setFeedbackTone('gentle');
   };
 
   const handlePickOrder = (step: string) => {
-    if (lockedNext || puzzle.type !== 'order') return;
+    if (lockedNext || challenge.type !== 'chemin') return;
     if (orderedPicks.includes(step)) {
       playClick();
       setOrderedPicks((prev) => prev.filter((s) => s !== step));
@@ -282,74 +280,61 @@ export function LogicAlgoGame({
     playSnap();
     const next = [...orderedPicks, step];
     setOrderedPicks(next);
-    if (next.length === puzzle.correctOrder.length) {
-      const ok = next.every((val, i) => val === puzzle.correctOrder[i]);
-      if (ok) {
-        advancePuzzle(score + 100);
-      } else {
-        handleWrong();
-      }
+    if (next.length === challenge.correctOrder.length) {
+      const ok = next.every((val, i) => val === challenge.correctOrder[i]);
+      if (ok) advance(score + 100);
+      else handleWrong();
     }
   };
 
+  const modeBadge =
+    challenge.type === 'suite'
+      ? { label: '1. Trouve la suite', emoji: '🔢', cls: 'bg-indigo-100 text-indigo-900' }
+      : challenge.type === 'puzzle'
+        ? { label: '2. Puzzle Express', emoji: '🧩', cls: 'bg-violet-100 text-violet-900' }
+        : { label: '3. Le Chemin Logique', emoji: '🧭', cls: 'bg-fuchsia-100 text-fuchsia-900' };
+
   return (
     <div className="flex-1 flex flex-col gap-4 max-w-3xl mx-auto w-full">
-      {/* Progression */}
-      <div className="bg-white rounded-3xl border-2 border-indigo-200 px-4 py-3 shadow-sm flex items-center justify-between gap-3">
-        <span className="px-3 py-1 rounded-full bg-indigo-100 text-indigo-900 text-xs sm:text-sm font-extrabold whitespace-nowrap">
-          Défi {idx + 1} / {puzzles.length}
+      <ConfettiBurst trigger={burst} intensity="small" />
+
+      {/* Barre de rotation des 3 mini-puzzles */}
+      <div className="bg-white rounded-3xl border-2 border-indigo-200 px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-2">
+        <span className={`px-3 py-1 rounded-full text-xs sm:text-sm font-extrabold ${modeBadge.cls}`}>
+          {modeBadge.emoji} {modeBadge.label}
         </span>
-        <div className="flex-1 h-3 rounded-full bg-indigo-100 overflow-hidden max-w-[260px]">
-          <div
-            className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-violet-500 transition-all duration-300"
-            style={{ width: `${Math.round((idx / puzzles.length) * 100)}%` }}
-          />
+        <div className="flex items-center gap-2 flex-1 max-w-[220px]">
+          <div className="flex-1 h-3 rounded-full bg-indigo-100 overflow-hidden">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-fuchsia-500 transition-all duration-300"
+              style={{ width: `${Math.round((idx / challenges.length) * 100)}%` }}
+            />
+          </div>
+          <span className="text-xs font-extrabold text-indigo-900 tabular-nums">
+            {idx + 1}/{challenges.length}
+          </span>
         </div>
         <button
           type="button"
-          aria-label="Écouter l’énigme"
-          onClick={() => {
-            playClick();
-            speakFrench(
-              puzzle.type === 'condition'
-                ? `${puzzle.prompt} ${puzzle.conditionText}`
-                : puzzle.prompt
-            );
-          }}
+          aria-label="Écouter le défi"
+          onClick={() => speakFrench(challenge.prompt)}
           className="w-10 h-10 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 flex items-center justify-center"
         >
           <Volume2 className="w-5 h-5" aria-hidden="true" />
         </button>
       </div>
 
-      {/* Carte d'énigme */}
-      <div className="bg-white rounded-[32px] border-2 border-indigo-200 shadow-[0_16px_40px_rgba(67,56,202,0.12)] p-5 sm:p-8 space-y-6">
-        <div className="flex items-start gap-3">
-          <span
-            aria-hidden="true"
-            className="w-12 h-12 rounded-2xl bg-indigo-100 text-2xl flex items-center justify-center shrink-0"
-          >
-            {puzzle.type === 'pattern' ? '🧩' : puzzle.type === 'order' ? '📋' : '🚦'}
-          </span>
-          <div className="space-y-1">
-            <span className="text-xs font-extrabold uppercase tracking-wide text-indigo-600">
-              {puzzle.type === 'pattern'
-                ? 'Suite logique'
-                : puzzle.type === 'order'
-                  ? 'Algorithme à ordonner'
-                  : 'Règle SI / ALORS'}
-            </span>
-            <h2 className="font-display text-xl sm:text-2xl font-extrabold text-indigo-950 leading-snug">
-              {puzzle.prompt}
-            </h2>
-          </div>
-        </div>
+      {/* Carte du défi */}
+      <div className="bg-white rounded-[32px] border-2 border-indigo-200 shadow-[0_16px_40px_rgba(67,56,202,0.14)] p-5 sm:p-8 space-y-6">
+        <h2 className="font-display text-xl sm:text-2xl font-extrabold text-indigo-950 leading-snug">
+          {challenge.prompt}
+        </h2>
 
-        {/* Type 1 : Suite logique */}
-        {puzzle.type === 'pattern' && (
+        {/* MINI-PUZZLE 1 : TROUVE LA SUITE */}
+        {challenge.type === 'suite' && (
           <div className="space-y-6">
             <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3 bg-indigo-50/70 rounded-3xl p-4 sm:p-6 border-2 border-indigo-100">
-              {puzzle.sequence.map((item, i) => (
+              {challenge.sequence.map((item, i) => (
                 <div
                   key={i}
                   className={`w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex items-center justify-center font-display text-2xl sm:text-3xl font-extrabold shadow-sm border-2 ${
@@ -362,77 +347,83 @@ export function LogicAlgoGame({
                 </div>
               ))}
             </div>
-
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              {puzzle.choices.map((choice) => (
+              {challenge.choices.map((c) => (
                 <button
-                  key={choice}
+                  key={c}
                   type="button"
                   disabled={lockedNext}
-                  data-testid={`logic-choice-${choice}`}
-                  onClick={() => {
-                    if (choice === puzzle.answer) {
-                      advancePuzzle(score + 100);
-                    } else {
-                      handleWrong();
-                    }
-                  }}
-                  className="min-h-[68px] rounded-2xl bg-white hover:bg-indigo-50 border-2 border-indigo-200 border-b-4 hover:border-indigo-400 font-display text-3xl font-extrabold text-indigo-950 flex items-center justify-center transition-transform active:translate-y-0.5"
+                  onClick={() => (c === challenge.answer ? advance(score + 100) : handleWrong())}
+                  className="min-h-[68px] rounded-2xl bg-white hover:bg-indigo-50 border-2 border-indigo-200 border-b-4 font-display text-3xl font-extrabold text-indigo-950 flex items-center justify-center active:translate-y-0.5"
                 >
-                  {choice}
+                  {c}
                 </button>
               ))}
             </div>
           </div>
         )}
 
-        {/* Type 2 : Règle SI... ALORS... */}
-        {puzzle.type === 'condition' && (
-          <div className="space-y-5">
-            <div className="rounded-3xl bg-gradient-to-r from-indigo-600 to-violet-600 text-white p-5 text-center shadow-md">
-              <p className="font-display text-lg sm:text-2xl font-extrabold">
-                {puzzle.conditionText}
+        {/* MINI-PUZZLE 2 : PUZZLE EXPRESS (RÉPARER UN ORGANIGRAMME / SCHÉMA) */}
+        {challenge.type === 'puzzle' && (
+          <div className="space-y-6">
+            <div className="rounded-3xl bg-gradient-to-br from-violet-50 to-indigo-50 border-2 border-violet-200 p-4 sm:p-6 space-y-4">
+              <p className="text-center text-xs font-extrabold uppercase tracking-wide text-violet-700 flex items-center justify-center gap-1.5">
+                <Puzzle className="w-4 h-4" aria-hidden="true" />
+                {challenge.diagramTitle}
               </p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
+                {challenge.cells.map((cell, i) => (
+                  <div
+                    key={i}
+                    className={`rounded-2xl border-2 p-4 text-center flex flex-col items-center justify-center gap-1.5 min-h-[104px] ${
+                      cell.missing
+                        ? 'bg-amber-100 border-amber-400 border-dashed ring-2 ring-amber-300 animate-pulse'
+                        : 'bg-white border-violet-200 shadow-sm'
+                    }`}
+                  >
+                    <span className="text-3xl" aria-hidden="true">
+                      {cell.emoji}
+                    </span>
+                    <span className="font-display text-sm font-extrabold text-indigo-950">
+                      {cell.missing ? 'Pièce manquante' : cell.label}
+                    </span>
+                  </div>
+                ))}
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-3">
-              {puzzle.choices.map((c) => (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {challenge.pieces.map((p) => (
                 <button
-                  key={c.label}
+                  key={p.label}
                   type="button"
                   disabled={lockedNext}
-                  onClick={() => {
-                    if (c.label === puzzle.answerLabel) {
-                      advancePuzzle(score + 100);
-                    } else {
-                      handleWrong();
-                    }
-                  }}
-                  className="min-h-[62px] px-5 py-3 rounded-2xl bg-indigo-50/70 hover:bg-indigo-100 border-2 border-indigo-200 border-b-4 text-left flex items-center gap-3.5 transition-transform active:translate-y-0.5"
+                  onClick={() =>
+                    p.label === challenge.answerLabel ? advance(score + 100) : handleWrong()
+                  }
+                  className="min-h-[68px] px-4 py-3 rounded-2xl bg-violet-600 hover:bg-violet-500 border-b-4 border-violet-800 text-white font-display text-sm sm:text-base font-extrabold flex items-center justify-center gap-2 active:translate-y-0.5"
                 >
-                  <span aria-hidden="true" className="text-3xl shrink-0">
-                    {c.emoji}
+                  <span className="text-2xl" aria-hidden="true">
+                    {p.emoji}
                   </span>
-                  <span className="font-display text-base sm:text-lg font-extrabold text-indigo-950">
-                    {c.label}
-                  </span>
+                  <span>{p.label}</span>
                 </button>
               ))}
             </div>
           </div>
         )}
 
-        {/* Type 3 : Ordonner un algorithme */}
-        {puzzle.type === 'order' && (
+        {/* MINI-PUZZLE 3 : LE CHEMIN LOGIQUE */}
+        {challenge.type === 'chemin' && (
           <div className="space-y-5">
             <div className="space-y-2">
               <p className="text-xs font-extrabold text-indigo-700 uppercase tracking-wide">
-                Ton ordre ({orderedPicks.length} / {puzzle.correctOrder.length}) :
+                Ton chemin ({orderedPicks.length} / {challenge.correctOrder.length}) :
               </p>
               <div className="min-h-[72px] rounded-2xl bg-indigo-50 border-2 border-dashed border-indigo-200 p-3 space-y-2">
                 {orderedPicks.length === 0 ? (
                   <p className="text-sm font-bold text-indigo-500 text-center py-2">
-                    Touche les cartes dans l’ordre (1, 2, 3...)
+                    Touche les cartes dans le bon ordre (1, 2, 3…)
                   </p>
                 ) : (
                   orderedPicks.map((step, i) => (
@@ -454,7 +445,7 @@ export function LogicAlgoGame({
             </div>
 
             <div className="space-y-2">
-              {puzzle.steps
+              {challenge.steps
                 .filter((s) => !orderedPicks.includes(s))
                 .map((step) => (
                   <button
@@ -462,7 +453,7 @@ export function LogicAlgoGame({
                     type="button"
                     disabled={lockedNext}
                     onClick={() => handlePickOrder(step)}
-                    className="w-full min-h-[54px] px-4 py-3 rounded-2xl bg-white hover:bg-indigo-50 border-2 border-indigo-200 border-b-4 text-left font-display text-base font-extrabold text-indigo-950 flex items-center justify-between gap-2 transition-transform active:translate-y-0.5"
+                    className="w-full min-h-[54px] px-4 py-3 rounded-2xl bg-white hover:bg-indigo-50 border-2 border-indigo-200 border-b-4 text-left font-display text-base font-extrabold text-indigo-950 flex items-center justify-between gap-2 active:translate-y-0.5"
                   >
                     <span>{step}</span>
                     <Sparkles className="w-4 h-4 text-indigo-400 shrink-0" aria-hidden="true" />
@@ -481,20 +472,18 @@ export function LogicAlgoGame({
                 className="inline-flex items-center gap-1.5 px-4 min-h-[44px] rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-extrabold"
               >
                 <RotateCcw className="w-4 h-4" aria-hidden="true" />
-                <span>Recommencer l’ordre</span>
+                <span>Recommencer</span>
               </button>
             )}
           </div>
         )}
 
-        {/* Indice doux */}
         {hintText && (
-          <div className="rounded-2xl bg-amber-50 border-2 border-amber-200 px-4 py-3 text-sm font-bold text-amber-950">
+          <div className="rounded-2xl bg-amber-50 border-2 border-amber-300 px-4 py-3 text-sm font-bold text-amber-950">
             💡 {hintText}
           </div>
         )}
 
-        {/* Retour encourageant */}
         {feedback && (
           <div
             role="status"

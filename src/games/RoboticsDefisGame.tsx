@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowUp,
+  BatteryCharging,
   CornerUpLeft,
   CornerUpRight,
+  Footprints,
   Lightbulb,
   Play,
+  Repeat,
   RotateCcw,
-  Sparkles,
   Trash2,
   Undo2,
   Zap,
@@ -19,10 +21,12 @@ import {
   playGentleHint,
   playPop,
   playSnap,
+  playStarChime,
   speakFrench,
 } from './engine/audio';
+import { ConfettiBurst } from './engine/confetti';
 
-type RobotCmd = 'forward' | 'left' | 'right' | 'turbo' | 'led';
+type RobotCmd = 'forward' | 'left' | 'right' | 'action' | 'repeat2';
 type Direction = 0 | 1 | 2 | 3; // 0=East, 1=South, 2=West, 3=North
 
 interface GridCoord {
@@ -39,8 +43,11 @@ interface Mission {
   start: GridCoord;
   startDir: Direction;
   goal: GridCoord;
-  walls: GridCoord[];
+  puddles: GridCoord[];
+  cats: GridCoord[];
+  bridges: GridCoord[];
   batteries: GridCoord[];
+  stars: GridCoord[];
   maxBlocks: number;
   solutionPreview: RobotCmd[];
 }
@@ -49,35 +56,35 @@ const MISSIONS_BY_LEVEL: Record<DifficultyLevel, Mission[]> = {
   debutant: [
     {
       id: 'rob-d1',
-      title: 'Mission 1 : Tout droit vers la borne !',
-      hintText: 'Ajoute 3 blocs Avancer puis appuie sur Lancer.',
+      title: 'Mission 1 : Ligne droite vers la borne !',
+      hintText: 'Ajoute 3 blocs ↑ Avancer puis appuie sur Lancer !',
       cols: 5,
       rows: 4,
       start: { x: 0, y: 2 },
       startDir: 0,
       goal: { x: 3, y: 2 },
-      walls: [
-        { x: 1, y: 0 },
-        { x: 3, y: 0 },
-      ],
-      batteries: [{ x: 2, y: 2 }],
+      puddles: [{ x: 1, y: 0 }],
+      cats: [{ x: 3, y: 0 }],
+      bridges: [{ x: 2, y: 2 }],
+      batteries: [{ x: 1, y: 2 }],
+      stars: [{ x: 2, y: 2 }],
       maxBlocks: 8,
       solutionPreview: ['forward', 'forward', 'forward'],
     },
     {
       id: 'rob-d2',
-      title: 'Mission 2 : Le petit virage',
+      title: 'Mission 2 : Le chemin en L',
       hintText: 'Avance 2 fois, tourne à droite, puis avance 2 fois.',
       cols: 5,
       rows: 5,
       start: { x: 1, y: 1 },
       startDir: 0,
       goal: { x: 3, y: 3 },
-      walls: [
-        { x: 1, y: 3 },
-        { x: 2, y: 3 },
-      ],
-      batteries: [{ x: 3, y: 1 }, { x: 3, y: 2 }],
+      puddles: [{ x: 1, y: 3 }],
+      cats: [{ x: 2, y: 3 }],
+      bridges: [],
+      batteries: [{ x: 3, y: 1 }],
+      stars: [{ x: 2, y: 1 }, { x: 3, y: 2 }],
       maxBlocks: 10,
       solutionPreview: ['forward', 'forward', 'right', 'forward', 'forward'],
     },
@@ -85,28 +92,26 @@ const MISSIONS_BY_LEVEL: Record<DifficultyLevel, Mission[]> = {
   explorateur: [
     {
       id: 'rob-e1',
-      title: 'Mission 1 : Contourner les plots',
-      hintText: 'Passe par le haut pour attraper les 2 batteries !',
+      title: 'Mission 1 : Chut ! Évite le chat endormi',
+      hintText: 'Passe sur le pont en haut pour attraper les 3 étoiles !',
       cols: 6,
       rows: 5,
       start: { x: 0, y: 2 },
       startDir: 0,
       goal: { x: 4, y: 2 },
-      walls: [
-        { x: 2, y: 2 },
-        { x: 2, y: 3 },
-      ],
-      batteries: [
-        { x: 1, y: 1 },
-        { x: 3, y: 1 },
-      ],
+      puddles: [{ x: 2, y: 3 }, { x: 3, y: 3 }],
+      cats: [{ x: 2, y: 2 }],
+      bridges: [{ x: 2, y: 1 }],
+      batteries: [{ x: 1, y: 1 }],
+      stars: [{ x: 1, y: 2 }, { x: 2, y: 1 }, { x: 3, y: 1 }],
       maxBlocks: 14,
       solutionPreview: [
         'forward',
         'left',
         'forward',
         'right',
-        'turbo',
+        'forward',
+        'forward',
         'right',
         'forward',
         'left',
@@ -115,100 +120,78 @@ const MISSIONS_BY_LEVEL: Record<DifficultyLevel, Mission[]> = {
     },
     {
       id: 'rob-e2',
-      title: 'Mission 2 : Escalier de lumière',
-      hintText: 'Alterne Avancer et virages pour ramasser chaque énergie.',
+      title: 'Mission 2 : Évite les flaques d’eau',
+      hintText: 'Monte à gauche des flaques et récupère toute l’énergie.',
       cols: 6,
       rows: 5,
       start: { x: 0, y: 4 },
       startDir: 3,
       goal: { x: 4, y: 1 },
-      walls: [
-        { x: 1, y: 4 },
-        { x: 2, y: 2 },
-        { x: 3, y: 3 },
-      ],
-      batteries: [
-        { x: 0, y: 2 },
-        { x: 2, y: 1 },
-      ],
+      puddles: [{ x: 1, y: 4 }, { x: 2, y: 2 }],
+      cats: [{ x: 3, y: 3 }],
+      bridges: [{ x: 2, y: 1 }],
+      batteries: [{ x: 0, y: 2 }],
+      stars: [{ x: 0, y: 1 }, { x: 2, y: 1 }, { x: 3, y: 1 }],
       maxBlocks: 14,
-      solutionPreview: ['turbo', 'forward', 'right', 'turbo', 'forward', 'forward', 'left', 'forward', 'right', 'forward'],
+      solutionPreview: [
+        'forward',
+        'forward',
+        'forward',
+        'right',
+        'forward',
+        'forward',
+        'forward',
+        'forward',
+      ],
     },
   ],
   champion: [
     {
       id: 'rob-c1',
-      title: 'Mission 1 : Labyrinthe Turbo',
-      hintText: 'Utilise le bloc Turbo ×2 dans les couloirs droits !',
+      title: 'Mission 1 : Chemin court avec Répéter ×2',
+      hintText: 'Utilise le bloc « 🔁 ×2 » suivi de « ↑ Avancer » pour gagner de la place !',
       cols: 7,
       rows: 5,
-      start: { x: 0, y: 0 },
+      start: { x: 0, y: 2 },
       startDir: 0,
-      goal: { x: 6, y: 4 },
-      walls: [
-        { x: 3, y: 0 },
-        { x: 1, y: 2 },
-        { x: 2, y: 2 },
-        { x: 4, y: 2 },
-        { x: 4, y: 3 },
-      ],
-      batteries: [
-        { x: 2, y: 0 },
-        { x: 3, y: 2 },
-        { x: 5, y: 4 },
-      ],
-      maxBlocks: 16,
-      solutionPreview: [
-        'turbo',
-        'right',
-        'forward',
-        'left',
-        'forward',
-        'right',
-        'turbo',
-        'forward',
-        'left',
-        'turbo',
-        'forward',
-      ],
+      goal: { x: 6, y: 2 },
+      puddles: [{ x: 2, y: 3 }, { x: 4, y: 3 }],
+      cats: [{ x: 1, y: 1 }, { x: 5, y: 1 }],
+      bridges: [{ x: 3, y: 2 }],
+      batteries: [{ x: 2, y: 2 }, { x: 4, y: 2 }],
+      stars: [{ x: 1, y: 2 }, { x: 3, y: 2 }, { x: 5, y: 2 }],
+      maxBlocks: 10,
+      solutionPreview: ['repeat2', 'forward', 'repeat2', 'forward', 'repeat2', 'forward'],
     },
     {
       id: 'rob-c2',
-      title: 'Mission 2 : Défi de l’ingénieur',
-      hintText: 'Visite le centre pour capter toutes les batteries avant la borne.',
+      title: 'Mission 2 : Défi de l’ingénieur optimiseur',
+      hintText: 'Traverse le pont, ramasse les étoiles et fais briller ⚡ Action à la fin !',
       cols: 7,
       rows: 5,
       start: { x: 0, y: 4 },
       startDir: 0,
       goal: { x: 6, y: 0 },
-      walls: [
-        { x: 2, y: 4 },
-        { x: 2, y: 3 },
-        { x: 4, y: 1 },
-        { x: 4, y: 2 },
-      ],
-      batteries: [
-        { x: 1, y: 1 },
-        { x: 3, y: 2 },
-        { x: 5, y: 3 },
-      ],
-      maxBlocks: 18,
+      puddles: [{ x: 2, y: 4 }, { x: 4, y: 1 }],
+      cats: [{ x: 2, y: 2 }, { x: 5, y: 3 }],
+      bridges: [{ x: 3, y: 2 }],
+      batteries: [{ x: 2, y: 0 }, { x: 5, y: 0 }],
+      stars: [{ x: 0, y: 2 }, { x: 2, y: 0 }, { x: 4, y: 0 }],
+      maxBlocks: 14,
       solutionPreview: [
-        'forward',
         'left',
-        'turbo',
+        'repeat2',
+        'forward',
+        'repeat2',
         'forward',
         'right',
-        'turbo',
-        'right',
+        'repeat2',
         'forward',
-        'left',
-        'turbo',
+        'repeat2',
         'forward',
-        'left',
+        'repeat2',
         'forward',
-        'right',
-        'forward',
+        'action',
       ],
     },
   ],
@@ -221,38 +204,58 @@ const DIR_DELTAS: Record<Direction, GridCoord> = {
   3: { x: 0, y: -1 },
 };
 
-const CMD_META: Record<RobotCmd, { label: string; shortLabel: string; colorClass: string; icon: typeof ArrowUp }> = {
+const CMD_META: Record<
+  RobotCmd,
+  { label: string; shortLabel: string; colorClass: string; icon: typeof ArrowUp }
+> = {
   forward: {
     label: 'Avancer',
     shortLabel: 'Avancer',
-    colorClass: 'bg-blue-600 hover:bg-blue-500 border-blue-700 text-white',
+    colorClass: 'bg-blue-600 hover:bg-blue-500 border-blue-800 text-white',
     icon: ArrowUp,
   },
   left: {
     label: 'Gauche',
     shortLabel: 'Gauche',
-    colorClass: 'bg-purple-600 hover:bg-purple-500 border-purple-700 text-white',
+    colorClass: 'bg-sky-600 hover:bg-sky-500 border-sky-800 text-white',
     icon: CornerUpLeft,
   },
   right: {
     label: 'Droite',
     shortLabel: 'Droite',
-    colorClass: 'bg-indigo-600 hover:bg-indigo-500 border-indigo-700 text-white',
+    colorClass: 'bg-indigo-600 hover:bg-indigo-500 border-indigo-800 text-white',
     icon: CornerUpRight,
   },
-  turbo: {
-    label: 'Turbo ×2',
-    shortLabel: 'Turbo ×2',
-    colorClass: 'bg-amber-500 hover:bg-amber-400 border-amber-600 text-slate-950',
+  action: {
+    label: 'Action',
+    shortLabel: 'Action',
+    colorClass: 'bg-amber-400 hover:bg-amber-300 border-amber-600 text-slate-950',
     icon: Zap,
   },
-  led: {
-    label: 'Flash LED',
-    shortLabel: 'LED',
-    colorClass: 'bg-teal-500 hover:bg-teal-400 border-teal-600 text-slate-950',
-    icon: Sparkles,
+  repeat2: {
+    label: '×2 (suivant)',
+    shortLabel: '×2',
+    colorClass: 'bg-purple-600 hover:bg-purple-500 border-purple-800 text-white',
+    icon: Repeat,
   },
 };
+
+function expandCommands(queue: RobotCmd[]): { cmd: RobotCmd; srcIdx: number }[] {
+  const out: { cmd: RobotCmd; srcIdx: number }[] = [];
+  for (let i = 0; i < queue.length; i++) {
+    const c = queue[i];
+    if (c === 'repeat2') {
+      const next = queue[i + 1];
+      if (next && next !== 'repeat2') {
+        out.push({ cmd: next, srcIdx: i + 1 }, { cmd: next, srcIdx: i + 1 });
+        i++;
+      }
+    } else {
+      out.push({ cmd: c, srcIdx: i });
+    }
+  }
+  return out;
+}
 
 interface SparkParticle {
   active: boolean;
@@ -266,11 +269,7 @@ interface SparkParticle {
   color: string;
 }
 
-const PARTICLE_POOL_SIZE = 48;
-
-function sameCoord(a: GridCoord, b: GridCoord): boolean {
-  return a.x === b.x && a.y === b.y;
-}
+const POOL_SIZE = 54;
 
 function drawRoundedRect(
   ctx: CanvasRenderingContext2D,
@@ -280,13 +279,13 @@ function drawRoundedRect(
   h: number,
   r: number
 ): void {
-  const radius = Math.min(r, w / 2, h / 2);
+  const rad = Math.min(r, w / 2, h / 2);
   ctx.beginPath();
-  ctx.moveTo(x + radius, y);
-  ctx.arcTo(x + w, y, x + w, y + h, radius);
-  ctx.arcTo(x + w, y + h, x, y + h, radius);
-  ctx.arcTo(x, y + h, x, y, radius);
-  ctx.arcTo(x, y, x + w, y, radius);
+  ctx.moveTo(x + rad, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rad);
+  ctx.arcTo(x + w, y + h, x, y + h, rad);
+  ctx.arcTo(x, y + h, x, y, rad);
+  ctx.arcTo(x, y, x + w, y, rad);
   ctx.closePath();
 }
 
@@ -301,50 +300,46 @@ export function RoboticsDefisGame({
   const [missionIdx, setMissionIdx] = useState(0);
   const [queue, setQueue] = useState<RobotCmd[]>([]);
   const [running, setRunning] = useState(false);
+  const [stepByStepMode, setStepByStepMode] = useState(false);
   const [activeStepIdx, setActiveStepIdx] = useState<number | null>(null);
-  const [collectedCount, setCollectedCount] = useState(0);
+  const [batteryPct, setBatteryPct] = useState(100);
+  const [starsGot, setStarsGot] = useState(0);
   const [totalScore, setTotalScore] = useState(0);
   const [attempts, setAttempts] = useState(0);
   const [showHintPath, setShowHintPath] = useState(false);
-  const [feedback, setFeedback] = useState<string>('Programme le robot puis appuie sur Lancer !');
+  const [feedback, setFeedback] = useState('Programme le robot blanc et bleu puis appuie sur Lancer !');
   const [feedbackTone, setFeedbackTone] = useState<'info' | 'good' | 'gentle'>('info');
-  const [fastMode, setFastMode] = useState(false);
+  const [burst, setBurst] = useState(0);
 
   const mission = missions[missionIdx];
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const timerIdsRef = useRef<number[]>([]);
 
-  // Refs for zero-GC canvas loop (no 60Hz setState!)
-  const animRef = useRef<{
-    rx: number;
-    ry: number;
-    targetX: number;
-    targetY: number;
-    angle: number;
-    targetAngle: number;
-    bumpOffsetX: number;
-    bumpOffsetY: number;
-    ledPulse: number;
-    squash: number;
-    collectedKeys: Set<string>;
-    showHint: boolean;
-    mission: Mission;
-    particles: SparkParticle[];
-  }>({
+  // Mutable live pose for step-by-step testing too
+  const poseRef = useRef<{ x: number; y: number; dir: Direction }>({
+    x: mission.start.x,
+    y: mission.start.y,
+    dir: mission.startDir,
+  });
+
+  const animRef = useRef({
     rx: mission.start.x,
     ry: mission.start.y,
     targetX: mission.start.x,
     targetY: mission.start.y,
     angle: mission.startDir * (Math.PI / 2),
     targetAngle: mission.startDir * (Math.PI / 2),
-    bumpOffsetX: 0,
-    bumpOffsetY: 0,
+    bumpX: 0,
+    bumpY: 0,
     ledPulse: 0,
     squash: 1,
-    collectedKeys: new Set<string>(),
+    dancing: 0,
+    pickedStars: new Set<string>(),
+    pickedBatteries: new Set<string>(),
     showHint: false,
     mission,
-    particles: Array.from({ length: PARTICLE_POOL_SIZE }, () => ({
+    particles: Array.from({ length: POOL_SIZE }, (): SparkParticle => ({
       active: false,
       x: 0,
       y: 0,
@@ -353,27 +348,25 @@ export function RoboticsDefisGame({
       life: 0,
       maxLife: 1,
       size: 4,
-      color: '#FACC15',
+      color: '#38BDF8',
     })),
   });
-
-  const timerIdsRef = useRef<number[]>([]);
 
   const clearTimers = useCallback(() => {
     timerIdsRef.current.forEach((id) => window.clearTimeout(id));
     timerIdsRef.current = [];
   }, []);
 
-  const spawnBurst = useCallback((gridX: number, gridY: number, color: string, count = 14) => {
+  const spawnBurst = useCallback((gx: number, gy: number, color: string, count = 16) => {
     const pool = animRef.current.particles;
     let spawned = 0;
     for (let i = 0; i < pool.length && spawned < count; i++) {
       if (!pool[i].active) {
-        const ang = (Math.PI * 2 * spawned) / count + Math.random() * 0.35;
+        const ang = (Math.PI * 2 * spawned) / count + Math.random() * 0.3;
         const speed = 0.8 + Math.random() * 1.4;
         pool[i].active = true;
-        pool[i].x = gridX + 0.5;
-        pool[i].y = gridY + 0.5;
+        pool[i].x = gx + 0.5;
+        pool[i].y = gy + 0.5;
         pool[i].vx = Math.cos(ang) * speed;
         pool[i].vy = Math.sin(ang) * speed;
         pool[i].life = 0;
@@ -385,12 +378,14 @@ export function RoboticsDefisGame({
     }
   }, []);
 
-  const resetRobotToStart = useCallback(
+  const resetRobot = useCallback(
     (m: Mission) => {
       clearTimers();
       setRunning(false);
       setActiveStepIdx(null);
-      setCollectedCount(0);
+      setBatteryPct(100);
+      setStarsGot(0);
+      poseRef.current = { x: m.start.x, y: m.start.y, dir: m.startDir };
       animRef.current.mission = m;
       animRef.current.rx = m.start.x;
       animRef.current.ry = m.start.y;
@@ -398,16 +393,17 @@ export function RoboticsDefisGame({
       animRef.current.targetY = m.start.y;
       animRef.current.angle = m.startDir * (Math.PI / 2);
       animRef.current.targetAngle = m.startDir * (Math.PI / 2);
-      animRef.current.bumpOffsetX = 0;
-      animRef.current.bumpOffsetY = 0;
+      animRef.current.bumpX = 0;
+      animRef.current.bumpY = 0;
       animRef.current.ledPulse = 0;
       animRef.current.squash = 1;
-      animRef.current.collectedKeys = new Set<string>();
+      animRef.current.dancing = 0;
+      animRef.current.pickedStars = new Set();
+      animRef.current.pickedBatteries = new Set();
     },
     [clearTimers]
   );
 
-  // Full reset on new run
   useEffect(() => {
     const first = MISSIONS_BY_LEVEL[difficulty][0];
     setMissionIdx(0);
@@ -416,20 +412,18 @@ export function RoboticsDefisGame({
     setAttempts(0);
     setShowHintPath(false);
     animRef.current.showHint = false;
-    setFeedback('Programme le robot puis appuie sur Lancer !');
+    setFeedback('Programme le robot blanc et bleu vers la borne de recharge !');
     setFeedbackTone('info');
-    resetRobotToStart(first);
-    onScoreChange?.(0, 'Énergie');
+    resetRobot(first);
+    onScoreChange?.(0, 'Étoiles');
     return clearTimers;
-  }, [difficulty, runKey, resetRobotToStart, clearTimers, onScoreChange]);
+  }, [difficulty, runKey, resetRobot, clearTimers, onScoreChange]);
 
-  // Sync mission ref when advancing
   useEffect(() => {
     animRef.current.mission = mission;
     animRef.current.showHint = showHintPath;
   }, [mission, showHintPath]);
 
-  // Register GameShell hint button
   useEffect(() => {
     if (!registerHint) return;
     registerHint(() => {
@@ -443,12 +437,11 @@ export function RoboticsDefisGame({
     return () => registerHint(null);
   }, [registerHint, mission.hintText]);
 
-  // Canvas animation loop with DPR scaling and ResizeObserver
+  // Canvas 2D renderer: bright tiles, bridges, puddles, sleeping cats, white-and-blue robot
   useEffect(() => {
     const canvas = canvasRef.current;
     const container = containerRef.current;
     if (!canvas || !container) return;
-
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
@@ -463,7 +456,6 @@ export function RoboticsDefisGame({
       canvas.height = Math.max(200, Math.floor(rect.height * dpr));
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
-
     resize();
     const ro = new ResizeObserver(resize);
     ro.observe(container);
@@ -473,89 +465,76 @@ export function RoboticsDefisGame({
       lastTime = now;
       elapsed += dt;
 
-      const state = animRef.current;
-      const m = state.mission;
-
-      // Smooth interpolation
+      const s = animRef.current;
+      const m = s.mission;
       const lerp = 1 - Math.exp(-10 * dt);
-      state.rx += (state.targetX - state.rx) * lerp;
-      state.ry += (state.targetY - state.ry) * lerp;
-      state.angle += (state.targetAngle - state.angle) * lerp;
-      state.bumpOffsetX *= Math.exp(-12 * dt);
-      state.bumpOffsetY *= Math.exp(-12 * dt);
-      state.ledPulse = Math.max(0, state.ledPulse - dt * 1.4);
-      state.squash += (1 - state.squash) * lerp;
+      s.rx += (s.targetX - s.rx) * lerp;
+      s.ry += (s.targetY - s.ry) * lerp;
+      s.angle += (s.targetAngle - s.angle) * lerp;
+      s.bumpX *= Math.exp(-12 * dt);
+      s.bumpY *= Math.exp(-12 * dt);
+      s.ledPulse = Math.max(0, s.ledPulse - dt * 1.4);
+      s.squash += (1 - s.squash) * lerp;
+      if (s.dancing > 0) s.dancing = Math.max(0, s.dancing - dt);
 
       const cw = container.getBoundingClientRect().width;
       const ch = container.getBoundingClientRect().height;
       ctx.clearRect(0, 0, cw, ch);
 
-      // Soft lab backdrop gradient
-      const bgGrad = ctx.createLinearGradient(0, 0, cw, ch);
-      bgGrad.addColorStop(0, '#F5F0FF');
-      bgGrad.addColorStop(1, '#E0E7FF');
-      ctx.fillStyle = bgGrad;
+      const bg = ctx.createLinearGradient(0, 0, cw, ch);
+      bg.addColorStop(0, '#EFF6FF');
+      bg.addColorStop(1, '#F3E8FF');
+      ctx.fillStyle = bg;
       ctx.fillRect(0, 0, cw, ch);
 
-      const pad = 18;
-      const cellSize = Math.floor(Math.min((cw - pad * 2) / m.cols, (ch - pad * 2) / m.rows));
-      const boardW = cellSize * m.cols;
-      const boardH = cellSize * m.rows;
-      const offsetX = Math.floor((cw - boardW) / 2);
-      const offsetY = Math.floor((ch - boardH) / 2);
+      const pad = 16;
+      const cell = Math.floor(Math.min((cw - pad * 2) / m.cols, (ch - pad * 2) / m.rows));
+      const bw = cell * m.cols;
+      const bh = cell * m.rows;
+      const ox = Math.floor((cw - bw) / 2);
+      const oy = Math.floor((ch - bh) / 2);
 
-      // Board shadow
-      ctx.fillStyle = 'rgba(76, 29, 149, 0.14)';
-      drawRoundedRect(ctx, offsetX - 4, offsetY + 6, boardW + 8, boardH + 8, 22);
+      ctx.fillStyle = '#DBEAFE';
+      drawRoundedRect(ctx, ox - 7, oy - 7, bw + 14, bh + 14, 22);
       ctx.fill();
 
-      // Grid frame
-      ctx.fillStyle = '#DDD6FE';
-      drawRoundedRect(ctx, offsetX - 6, offsetY - 6, boardW + 12, boardH + 12, 20);
-      ctx.fill();
-
-      // Draw tiles
+      // Tiles
       for (let y = 0; y < m.rows; y++) {
         for (let x = 0; x < m.cols; x++) {
-          const tx = offsetX + x * cellSize;
-          const ty = offsetY + y * cellSize;
-          const alt = (x + y) % 2 === 0;
-          ctx.fillStyle = alt ? '#FFFFFF' : '#F3F0FF';
-          drawRoundedRect(ctx, tx + 2, ty + 2, cellSize - 4, cellSize - 4, 12);
+          const tx = ox + x * cell;
+          const ty = oy + y * cell;
+          ctx.fillStyle = (x + y) % 2 === 0 ? '#FFFFFF' : '#F0F9FF';
+          drawRoundedRect(ctx, tx + 2, ty + 2, cell - 4, cell - 4, 12);
           ctx.fill();
-          ctx.strokeStyle = '#E5E7EB';
+          ctx.strokeStyle = '#E0E7FF';
           ctx.lineWidth = 1.5;
           ctx.stroke();
         }
       }
 
-      // Draw optional hint dashed route
-      if (state.showHint) {
+      // Hint dashed path
+      if (s.showHint) {
         let hx = m.start.x;
         let hy = m.start.y;
-        let hdir: Direction = m.startDir;
+        let hdir = m.startDir;
         ctx.save();
-        ctx.strokeStyle = 'rgba(124, 58, 237, 0.65)';
+        ctx.strokeStyle = 'rgba(37, 99, 235, 0.55)';
         ctx.lineWidth = 5;
         ctx.setLineDash([8, 8]);
-        ctx.lineDashOffset = -elapsed * 28;
+        ctx.lineDashOffset = -elapsed * 26;
         ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
         ctx.beginPath();
-        ctx.moveTo(offsetX + (hx + 0.5) * cellSize, offsetY + (hy + 0.5) * cellSize);
-        for (const cmd of m.solutionPreview) {
-          if (cmd === 'left') hdir = ((hdir + 3) % 4) as Direction;
-          else if (cmd === 'right') hdir = ((hdir + 1) % 4) as Direction;
-          else if (cmd === 'forward' || cmd === 'turbo') {
-            const steps = cmd === 'turbo' ? 2 : 1;
-            for (let s = 0; s < steps; s++) {
-              const nx = hx + DIR_DELTAS[hdir].x;
-              const ny = hy + DIR_DELTAS[hdir].y;
-              if (nx >= 0 && nx < m.cols && ny >= 0 && ny < m.rows && !m.walls.some((w) => w.x === nx && w.y === ny)) {
-                hx = nx;
-                hy = ny;
-                ctx.lineTo(offsetX + (hx + 0.5) * cellSize, offsetY + (hy + 0.5) * cellSize);
-              }
+        ctx.moveTo(ox + (hx + 0.5) * cell, oy + (hy + 0.5) * cell);
+        for (const item of expandCommands(m.solutionPreview)) {
+          if (item.cmd === 'left') hdir = ((hdir + 3) % 4) as Direction;
+          else if (item.cmd === 'right') hdir = ((hdir + 1) % 4) as Direction;
+          else if (item.cmd === 'forward') {
+            const nx = hx + DIR_DELTAS[hdir].x;
+            const ny = hy + DIR_DELTAS[hdir].y;
+            if (nx >= 0 && nx < m.cols && ny >= 0 && ny < m.rows) {
+              hx = nx;
+              hy = ny;
+              ctx.lineTo(ox + (hx + 0.5) * cell, oy + (hy + 0.5) * cell);
             }
           }
         }
@@ -563,134 +542,167 @@ export function RoboticsDefisGame({
         ctx.restore();
       }
 
-      // Draw soft foam bumpers (walls)
-      for (const w of m.walls) {
-        const wx = offsetX + w.x * cellSize + 5;
-        const wy = offsetY + w.y * cellSize + 5;
-        const ws = cellSize - 10;
-        const wGrad = ctx.createLinearGradient(wx, wy, wx, wy + ws);
-        wGrad.addColorStop(0, '#94A3B8');
-        wGrad.addColorStop(1, '#64748B');
-        ctx.fillStyle = wGrad;
-        drawRoundedRect(ctx, wx, wy, ws, ws, 14);
+      // Bridges
+      for (const br of m.bridges) {
+        const bx = ox + br.x * cell + 4;
+        const by = oy + br.y * cell + 4;
+        ctx.fillStyle = '#FCD34D';
+        drawRoundedRect(ctx, bx, by, cell - 8, cell - 8, 10);
         ctx.fill();
-        // Diagonal warning stripes
-        ctx.save();
-        drawRoundedRect(ctx, wx, wy, ws, ws, 14);
-        ctx.clip();
-        ctx.strokeStyle = 'rgba(255,255,255,0.28)';
-        ctx.lineWidth = 6;
-        for (let i = -ws; i < ws * 2; i += 18) {
+        ctx.strokeStyle = '#B45309';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        for (let plank = 1; plank <= 2; plank++) {
           ctx.beginPath();
-          ctx.moveTo(wx + i, wy);
-          ctx.lineTo(wx + i + ws * 0.5, wy + ws);
+          ctx.moveTo(bx + 4, by + (cell - 8) * (plank / 3));
+          ctx.lineTo(bx + cell - 12, by + (cell - 8) * (plank / 3));
           ctx.stroke();
         }
-        ctx.restore();
       }
 
-      // Draw charging dock (goal)
-      const gx = offsetX + (m.goal.x + 0.5) * cellSize;
-      const gy = offsetY + (m.goal.y + 0.5) * cellSize;
-      const pulse = 1 + Math.sin(elapsed * 4.5) * 0.08;
-      ctx.save();
-      ctx.fillStyle = 'rgba(16, 185, 129, 0.18)';
+      // Puddles (avoid!)
+      for (const p of m.puddles) {
+        const px = ox + (p.x + 0.5) * cell;
+        const py = oy + (p.y + 0.5) * cell;
+        ctx.fillStyle = '#38BDF8';
+        ctx.beginPath();
+        ctx.ellipse(px, py, cell * 0.36, cell * 0.28, -0.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#BAE6FD';
+        ctx.beginPath();
+        ctx.ellipse(px - cell * 0.1, py - cell * 0.08, cell * 0.12, cell * 0.07, -0.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Sleeping cats (shhh, avoid!)
+      for (const cat of m.cats) {
+        const cx = ox + (cat.x + 0.5) * cell;
+        const cy = oy + (cat.y + 0.5) * cell;
+        ctx.fillStyle = '#FEF3C7';
+        ctx.beginPath();
+        ctx.arc(cx, cy, cell * 0.36, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#F59E0B';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.font = `${Math.max(20, Math.round(cell * 0.44))}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('🐱', cx, cy + 1);
+        ctx.font = `bold ${Math.max(11, Math.round(cell * 0.18))}px sans-serif`;
+        ctx.fillStyle = '#7C3AED';
+        ctx.fillText('zZ', cx + cell * 0.24, cy - cell * 0.26 + Math.sin(elapsed * 3) * 2);
+      }
+
+      // Charging pad (Goal)
+      const gx = ox + (m.goal.x + 0.5) * cell;
+      const gy = oy + (m.goal.y + 0.5) * cell;
+      const pulse = 1 + Math.sin(elapsed * 4.2) * 0.08;
+      ctx.fillStyle = 'rgba(16, 185, 129, 0.22)';
       ctx.beginPath();
-      ctx.arc(gx, gy, cellSize * 0.42 * pulse, 0, Math.PI * 2);
+      ctx.arc(gx, gy, cell * 0.42 * pulse, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = '#10B981';
       ctx.beginPath();
-      ctx.arc(gx, gy, cellSize * 0.31, 0, Math.PI * 2);
+      ctx.arc(gx, gy, cell * 0.31, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = '#FFFFFF';
       ctx.lineWidth = 3;
       ctx.stroke();
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = `bold ${Math.max(16, Math.round(cellSize * 0.32))}px sans-serif`;
+      ctx.font = `${Math.max(18, Math.round(cell * 0.34))}px sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('🏁', gx, gy + 1);
-      ctx.restore();
+      ctx.fillText('🔋', gx, gy + 1);
 
-      // Draw collectible energy batteries
-      for (const b of m.batteries) {
-        const key = `${b.x},${b.y}`;
-        if (state.collectedKeys.has(key)) continue;
-        const bx = offsetX + (b.x + 0.5) * cellSize;
-        const by = offsetY + (b.y + 0.5) * cellSize + Math.sin(elapsed * 3.8 + b.x) * 3.5;
-        ctx.save();
-        ctx.fillStyle = 'rgba(250, 204, 21, 0.28)';
+      // Stars
+      for (const st of m.stars) {
+        if (s.pickedStars.has(`${st.x},${st.y}`)) continue;
+        const sx = ox + (st.x + 0.5) * cell;
+        const sy = oy + (st.y + 0.5) * cell + Math.sin(elapsed * 4 + st.x) * 3;
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
         ctx.beginPath();
-        ctx.arc(bx, by, cellSize * 0.3, 0, Math.PI * 2);
+        ctx.arc(sx, sy, cell * 0.24, 0, Math.PI * 2);
         ctx.fill();
-        ctx.font = `bold ${Math.max(18, Math.round(cellSize * 0.42))}px sans-serif`;
+        ctx.font = `${Math.max(18, Math.round(cell * 0.36))}px sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('⚡', bx, by + 1);
-        ctx.restore();
+        ctx.fillText('⭐', sx, sy + 1);
       }
 
-      // Draw cute robot
-      const rxPx = offsetX + (state.rx + 0.5) * cellSize + state.bumpOffsetX * cellSize;
-      const ryPx = offsetY + (state.ry + 0.5) * cellSize + state.bumpOffsetY * cellSize;
-      const rRad = cellSize * 0.32;
+      // Batteries
+      for (const b of m.batteries) {
+        if (s.pickedBatteries.has(`${b.x},${b.y}`)) continue;
+        const bx = ox + (b.x + 0.5) * cell;
+        const by = oy + (b.y + 0.5) * cell + Math.cos(elapsed * 3.5 + b.y) * 2.5;
+        ctx.font = `${Math.max(17, Math.round(cell * 0.34))}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('⚡', bx, by);
+      }
+
+      // Cute white-and-blue robot + celebratory dance wobble!
+      const danceBounce = s.dancing > 0 ? Math.abs(Math.sin(elapsed * 14)) * -8 : 0;
+      const danceSpin = s.dancing > 0 ? Math.sin(elapsed * 18) * 0.35 : 0;
+      const rxPx = ox + (s.rx + 0.5) * cell + s.bumpX * cell;
+      const ryPx = oy + (s.ry + 0.5) * cell + s.bumpY * cell + danceBounce;
+      const rRad = cell * 0.32;
 
       ctx.save();
       ctx.translate(rxPx, ryPx);
-      ctx.rotate(state.angle);
-      ctx.scale(state.squash, 2 - state.squash);
+      ctx.rotate(s.angle + danceSpin);
+      ctx.scale(s.squash, 2 - s.squash);
 
-      // LED sensor cone
-      const coneAlpha = state.ledPulse > 0 ? 0.45 * state.ledPulse + 0.16 : 0.16;
-      ctx.fillStyle = `rgba(34, 211, 238, ${coneAlpha})`;
+      // Soft blue sensor beam
+      const coneAlpha = s.ledPulse > 0 ? 0.5 * s.ledPulse + 0.16 : 0.16;
+      ctx.fillStyle = `rgba(56, 189, 248, ${coneAlpha})`;
       ctx.beginPath();
       ctx.moveTo(rRad * 0.5, 0);
-      ctx.lineTo(cellSize * 0.78, -rRad * 0.9);
-      ctx.lineTo(cellSize * 0.78, rRad * 0.9);
+      ctx.lineTo(cell * 0.78, -rRad * 0.85);
+      ctx.lineTo(cell * 0.78, rRad * 0.85);
       ctx.closePath();
       ctx.fill();
 
-      // Wheels
-      ctx.fillStyle = '#1E293B';
-      drawRoundedRect(ctx, -rRad * 0.65, -rRad * 1.15, rRad * 1.3, rRad * 0.35, 5);
+      // Blue wheels
+      ctx.fillStyle = '#1D4ED8';
+      drawRoundedRect(ctx, -rRad * 0.65, -rRad * 1.14, rRad * 1.3, rRad * 0.33, 5);
       ctx.fill();
-      drawRoundedRect(ctx, -rRad * 0.65, rRad * 0.8, rRad * 1.3, rRad * 0.35, 5);
+      drawRoundedRect(ctx, -rRad * 0.65, rRad * 0.81, rRad * 1.3, rRad * 0.33, 5);
       ctx.fill();
 
-      // Robot body
+      // Glossy pearl-white body with blue trim
       const bodyGrad = ctx.createLinearGradient(-rRad, -rRad, rRad, rRad);
-      bodyGrad.addColorStop(0, '#8B5CF6');
-      bodyGrad.addColorStop(1, '#5B21B6');
+      bodyGrad.addColorStop(0, '#FFFFFF');
+      bodyGrad.addColorStop(1, '#DBEAFE');
       ctx.fillStyle = bodyGrad;
-      drawRoundedRect(ctx, -rRad * 0.92, -rRad * 0.88, rRad * 1.84, rRad * 1.76, rRad * 0.5);
+      drawRoundedRect(ctx, -rRad * 0.94, -rRad * 0.88, rRad * 1.88, rRad * 1.76, rRad * 0.5);
       ctx.fill();
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#2563EB';
+      ctx.lineWidth = 3.2;
       ctx.stroke();
 
-      // Visor screen on front (+X side)
+      // Visor screen
       ctx.fillStyle = '#0F172A';
       drawRoundedRect(ctx, rRad * 0.08, -rRad * 0.55, rRad * 0.62, rRad * 1.1, 8);
       ctx.fill();
 
-      // Happy cyan eyes
-      ctx.fillStyle = state.ledPulse > 0.1 ? '#FDE047' : '#22D3EE';
+      // Glowing happy eyes
+      ctx.fillStyle = s.dancing > 0 ? '#FDE047' : '#38BDF8';
       ctx.beginPath();
       ctx.arc(rRad * 0.42, -rRad * 0.24, rRad * 0.14, 0, Math.PI * 2);
       ctx.arc(rRad * 0.42, rRad * 0.24, rRad * 0.14, 0, Math.PI * 2);
       ctx.fill();
 
-      // Antenna tip
-      ctx.fillStyle = '#FACC15';
+      // Blue antenna
+      ctx.fillStyle = s.dancing > 0 ? '#34D399' : '#2563EB';
       ctx.beginPath();
-      ctx.arc(-rRad * 0.35, 0, rRad * 0.2, 0, Math.PI * 2);
+      ctx.arc(-rRad * 0.36, 0, rRad * 0.2, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.restore();
 
-      // Update & draw pooled spark particles
-      for (let i = 0; i < state.particles.length; i++) {
-        const p = state.particles[i];
+      // Pooled sparks
+      for (let i = 0; i < s.particles.length; i++) {
+        const p = s.particles[i];
         if (!p.active) continue;
         p.life += dt;
         if (p.life >= p.maxLife) {
@@ -703,7 +715,7 @@ export function RoboticsDefisGame({
         ctx.globalAlpha = alpha;
         ctx.fillStyle = p.color;
         ctx.beginPath();
-        ctx.arc(offsetX + p.x * cellSize, offsetY + p.y * cellSize, p.size * alpha, 0, Math.PI * 2);
+        ctx.arc(ox + p.x * cell, oy + p.y * cell, p.size * alpha, 0, Math.PI * 2);
         ctx.fill();
         ctx.globalAlpha = 1;
       }
@@ -718,12 +730,128 @@ export function RoboticsDefisGame({
     };
   }, []);
 
+  const executeSingleCommand = useCallback(
+    (cmd: RobotCmd) => {
+      const p = poseRef.current;
+      const m = mission;
+
+      if (cmd === 'left') {
+        p.dir = ((p.dir + 3) % 4) as Direction;
+        animRef.current.targetAngle -= Math.PI / 2;
+        animRef.current.squash = 0.88;
+        playClick();
+      } else if (cmd === 'right') {
+        p.dir = ((p.dir + 1) % 4) as Direction;
+        animRef.current.targetAngle += Math.PI / 2;
+        animRef.current.squash = 0.88;
+        playClick();
+      } else if (cmd === 'action') {
+        animRef.current.ledPulse = 1;
+        animRef.current.squash = 1.18;
+        spawnBurst(p.x, p.y, '#FDE047', 16);
+        playStarChime(1);
+        setFeedback('⚡ Bip-bop ! Action lumineuse réussie !');
+      } else if (cmd === 'forward') {
+        const dx = DIR_DELTAS[p.dir].x;
+        const dy = DIR_DELTAS[p.dir].y;
+        const nx = p.x + dx;
+        const ny = p.y + dy;
+        const outOfBounds = nx < 0 || nx >= m.cols || ny < 0 || ny >= m.rows;
+        const isPuddle = m.puddles.some((w) => w.x === nx && w.y === ny);
+        const isCat = m.cats.some((c) => c.x === nx && c.y === ny);
+
+        if (outOfBounds || isPuddle || isCat) {
+          animRef.current.bumpX = dx * 0.22;
+          animRef.current.bumpY = dy * 0.22;
+          animRef.current.squash = 0.82;
+          playBounce();
+          setFeedback(
+            isCat
+              ? 'Chut ! Un chat dort ici 🐱💤, contourne-le !'
+              : isPuddle
+                ? 'Oups, une flaque d’eau ! Reste au sec !'
+                : 'Bord du plateau ! Tourne pour continuer.'
+          );
+          setFeedbackTone('gentle');
+        } else {
+          p.x = nx;
+          p.y = ny;
+          animRef.current.targetX = nx;
+          animRef.current.targetY = ny;
+          animRef.current.squash = 1.1;
+          setBatteryPct((b) => Math.max(20, b - 8));
+          const key = `${nx},${ny}`;
+          if (m.stars.some((st) => st.x === nx && st.y === ny) && !animRef.current.pickedStars.has(key)) {
+            animRef.current.pickedStars.add(key);
+            setStarsGot(animRef.current.pickedStars.size);
+            spawnBurst(nx, ny, '#FACC15', 16);
+            playPop(animRef.current.pickedStars.size);
+          } else if (
+            m.batteries.some((bt) => bt.x === nx && bt.y === ny) &&
+            !animRef.current.pickedBatteries.has(key)
+          ) {
+            animRef.current.pickedBatteries.add(key);
+            setBatteryPct(100);
+            spawnBurst(nx, ny, '#34D399', 14);
+            playPop(3);
+          } else {
+            playClick();
+          }
+        }
+      }
+
+      if (p.x === m.goal.x && p.y === m.goal.y) {
+        animRef.current.dancing = 2.0;
+        spawnBurst(p.x, p.y, '#10B981', 26);
+        setBurst((b) => b + 1);
+        playCorrect();
+        setBatteryPct(100);
+        const earned = 100 + animRef.current.pickedStars.size * 30;
+        const nextTotal = totalScore + earned;
+        setTotalScore(nextTotal);
+        onScoreChange?.(nextTotal, 'Points');
+
+        if (missionIdx < missions.length - 1) {
+          setFeedback('Youpi ! Danse de la victoire ! Mission suivante…');
+          setFeedbackTone('good');
+          const t = window.setTimeout(() => {
+            const nextIdx = missionIdx + 1;
+            setMissionIdx(nextIdx);
+            setQueue([]);
+            setShowHintPath(false);
+            resetRobot(missions[nextIdx]);
+            setFeedback('Nouvelle mission ! Observe les obstacles et programme ton robot.');
+            setFeedbackTone('info');
+          }, 1350);
+          timerIdsRef.current.push(t);
+        } else {
+          const finalStars: 1 | 2 | 3 = attempts <= 4 ? 3 : attempts <= 7 ? 2 : 1;
+          const t = window.setTimeout(() => {
+            onComplete({
+              stars: finalStars,
+              score: nextTotal,
+              label: 'Points',
+              summaryText: `Bravo ! Ton robot blanc et bleu a réussi les ${missions.length} missions !`,
+            });
+          }, 950);
+          timerIdsRef.current.push(t);
+        }
+        return true;
+      }
+      return false;
+    },
+    [mission, missionIdx, missions, totalScore, attempts, onComplete, onScoreChange, resetRobot, spawnBurst]
+  );
+
   const addCmd = (cmd: RobotCmd) => {
     if (running) return;
+    if (stepByStepMode && cmd !== 'repeat2') {
+      executeSingleCommand(cmd);
+      return;
+    }
     if (queue.length >= mission.maxBlocks) {
       playGentleHint();
-      setFeedback(`Programme complet (${mission.maxBlocks} blocs max). Retire un bloc pour changer !`);
-      setFeedbackTone('gentle');
+      setFeedback(`Maximum ${mission.maxBlocks} blocs atteint !`);
       return;
     }
     playSnap();
@@ -731,177 +859,112 @@ export function RoboticsDefisGame({
   };
 
   const runProgram = () => {
-    if (running) return;
-    if (queue.length === 0) {
-      playGentleHint();
-      setFeedback('Ajoute d’abord au moins un bloc d’action !');
-      setFeedbackTone('gentle');
+    if (running || queue.length === 0) {
+      if (queue.length === 0) {
+        playGentleHint();
+        setFeedback('Ajoute au moins une carte de commande !');
+      }
       return;
     }
 
-    resetRobotToStart(mission);
+    resetRobot(mission);
     setAttempts((a) => a + 1);
     setRunning(true);
-    setFeedback('C’est parti ! Le robot exécute ton programme...');
+    setFeedback('Le robot exécute ton chemin…');
     setFeedbackTone('info');
 
-    const stepMs = fastMode ? 280 : 480;
-    let cx = mission.start.x;
-    let cy = mission.start.y;
-    let cdir: Direction = mission.startDir;
-    const picked = new Set<string>();
-
-    const checkBattery = (x: number, y: number) => {
-      const key = `${x},${y}`;
-      if (mission.batteries.some((b) => b.x === x && b.y === y) && !picked.has(key)) {
-        picked.add(key);
-        animRef.current.collectedKeys.add(key);
-        setCollectedCount(picked.size);
-        spawnBurst(x, y, '#FACC15', 16);
-        playPop(picked.size);
-      }
-    };
-
-    const scheduleStep = (i: number) => {
-      const timerId = window.setTimeout(() => {
-        if (i >= queue.length) {
+    const steps = expandCommands(queue);
+    const runNext = (i: number) => {
+      const id = window.setTimeout(() => {
+        if (i >= steps.length) {
           setActiveStepIdx(null);
           setRunning(false);
-          if (sameCoord({ x: cx, y: cy }, mission.goal)) {
-            const bonus = picked.size * 50;
-            const missionPoints = 100 + bonus;
-            const nextTotal = totalScore + missionPoints;
-            setTotalScore(nextTotal);
-            onScoreChange?.(nextTotal, 'Énergie');
-            spawnBurst(cx, cy, '#10B981', 26);
-            playCorrect();
-
-            if (missionIdx < missions.length - 1) {
-              setFeedback('Bravo ! Borne atteinte ! Mission suivante...');
-              setFeedbackTone('good');
-              const nextTimer = window.setTimeout(() => {
-                const nextIdx = missionIdx + 1;
-                const nextMission = missions[nextIdx];
-                setMissionIdx(nextIdx);
-                setQueue([]);
-                setShowHintPath(false);
-                resetRobotToStart(nextMission);
-                setFeedback('Nouvelle mission ! Observe le parcours et programme ton robot.');
-                setFeedbackTone('info');
-              }, 1100);
-              timerIdsRef.current.push(nextTimer);
-            } else {
-              const stars: 1 | 2 | 3 = attempts <= 3 && !showHintPath ? 3 : attempts <= 6 ? 2 : 1;
-              onComplete({
-                stars,
-                score: nextTotal,
-                label: 'Points',
-                summaryText: `Tu as réussi toutes les missions robotiques (${missions.length}/${missions.length}) !`,
-              });
-            }
-          } else {
+          if (poseRef.current.x !== mission.goal.x || poseRef.current.y !== mission.goal.y) {
             playGentleHint();
-            setFeedback('Presque ! Le robot n’est pas encore sur la borne verte. Ajuste tes blocs et réessaie !');
+            setFeedback('Presque ! Ajuste tes cartes pour atteindre la borne verte.');
             setFeedbackTone('gentle');
           }
           return;
         }
-
-        const cmd = queue[i];
-        setActiveStepIdx(i);
-
-        if (cmd === 'left') {
-          cdir = ((cdir + 3) % 4) as Direction;
-          animRef.current.targetAngle -= Math.PI / 2;
-          animRef.current.squash = 0.88;
-          playClick();
-          scheduleStep(i + 1);
-        } else if (cmd === 'right') {
-          cdir = ((cdir + 1) % 4) as Direction;
-          animRef.current.targetAngle += Math.PI / 2;
-          animRef.current.squash = 0.88;
-          playClick();
-          scheduleStep(i + 1);
-        } else if (cmd === 'led') {
-          animRef.current.ledPulse = 1;
-          animRef.current.squash = 1.15;
-          spawnBurst(cx, cy, '#22D3EE', 14);
-          playPop(2);
-          scheduleStep(i + 1);
-        } else {
-          const moves = cmd === 'turbo' ? 2 : 1;
-          let bumped = false;
-          for (let s = 0; s < moves; s++) {
-            const dx = DIR_DELTAS[cdir].x;
-            const dy = DIR_DELTAS[cdir].y;
-            const nx = cx + dx;
-            const ny = cy + dy;
-            const blocked =
-              nx < 0 ||
-              nx >= mission.cols ||
-              ny < 0 ||
-              ny >= mission.rows ||
-              mission.walls.some((w) => w.x === nx && w.y === ny);
-            if (blocked) {
-              animRef.current.bumpOffsetX = dx * 0.22;
-              animRef.current.bumpOffsetY = dy * 0.22;
-              animRef.current.squash = 0.82;
-              playBounce();
-              bumped = true;
-              break;
-            }
-            cx = nx;
-            cy = ny;
-            animRef.current.targetX = cx;
-            animRef.current.targetY = cy;
-            animRef.current.squash = 1.1;
-            checkBattery(cx, cy);
-          }
-          if (!bumped) playClick();
-          if (bumped) {
-            setFeedback('Oups, petit rebond contre un plot en mousse ! On continue...');
-            setFeedbackTone('gentle');
-          }
-          scheduleStep(i + 1);
+        setActiveStepIdx(steps[i].srcIdx);
+        const won = executeSingleCommand(steps[i].cmd);
+        if (won) {
+          setActiveStepIdx(null);
+          setRunning(false);
+          return;
         }
-      }, i === 0 ? 120 : stepMs);
-      timerIdsRef.current.push(timerId);
+        runNext(i + 1);
+      }, i === 0 ? 120 : 420);
+      timerIdsRef.current.push(id);
     };
-
-    scheduleStep(0);
+    runNext(0);
   };
+
+  const palette: RobotCmd[] =
+    difficulty === 'champion'
+      ? ['forward', 'left', 'right', 'action', 'repeat2']
+      : ['forward', 'left', 'right', 'action'];
 
   return (
     <div className="flex-1 flex flex-col gap-3 sm:gap-4">
-      {/* Bandeau mission + progression */}
-      <div className="bg-white rounded-3xl border-2 border-purple-200 px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-3 min-w-0">
+      <ConfettiBurst trigger={burst} intensity="small" />
+
+      {/* Bandeau mission + Batterie + Mode Pas à Pas */}
+      <div className="bg-white rounded-3xl border-2 border-purple-200 px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2.5 min-w-0">
           <span className="px-3 py-1 rounded-full bg-purple-100 text-purple-900 text-xs font-extrabold whitespace-nowrap">
             Mission {missionIdx + 1} / {missions.length}
           </span>
-          <h2 className="font-display text-base sm:text-lg font-extrabold text-purple-950 truncate">
+          <h2 className="font-display text-sm sm:text-lg font-extrabold text-purple-950 truncate">
             {mission.title}
           </h2>
         </div>
-        <div className="flex items-center gap-3 text-xs sm:text-sm font-extrabold text-slate-700">
-          <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-900">
-            ⚡ {collectedCount} / {mission.batteries.length}
+
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Barre batterie live */}
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200">
+            <BatteryCharging className="w-4 h-4 text-emerald-600" aria-hidden="true" />
+            <div className="w-16 h-2.5 rounded-full bg-emerald-200 overflow-hidden">
+              <div
+                className="h-full rounded-full bg-emerald-500 transition-all duration-300"
+                style={{ width: `${batteryPct}%` }}
+              />
+            </div>
+            <span className="text-xs font-extrabold text-emerald-900 tabular-nums">
+              {batteryPct}%
+            </span>
+          </div>
+
+          <span className="px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-xs font-extrabold text-amber-900">
+            ⭐ {starsGot} / {mission.stars.length}
           </span>
+
           <button
             type="button"
-            onClick={() => setFastMode((f) => !f)}
-            className={`px-3 py-1 min-h-[36px] rounded-full border text-xs font-extrabold transition-colors ${
-              fastMode
-                ? 'bg-purple-600 text-white border-purple-700'
+            data-testid="robot-step-mode-btn"
+            onClick={() => {
+              playClick();
+              setStepByStepMode((v) => !v);
+              resetRobot(mission);
+              setFeedback(
+                !stepByStepMode
+                  ? 'Mode Pas à Pas actif : chaque carte bouge le robot tout de suite !'
+                  : 'Mode Programme : empile tes cartes puis appuie sur Lancer !'
+              );
+            }}
+            className={`min-h-[38px] px-3 rounded-full border text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors ${
+              stepByStepMode
+                ? 'bg-blue-600 text-white border-blue-700'
                 : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
             }`}
           >
-            {fastMode ? 'Vitesse : Rapide' : 'Vitesse : Normale'}
+            <Footprints className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Pas à Pas</span>
           </button>
         </div>
       </div>
 
-      {/* Zone centrale : Arène Canvas + Pupitre de commande */}
+      {/* Terrain + Pupitre */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 flex-1">
         <div className="lg:col-span-7 flex flex-col gap-2">
           <div
@@ -912,7 +975,7 @@ export function RoboticsDefisGame({
               ref={canvasRef}
               data-testid="robotics-canvas"
               className="w-full h-full block"
-              aria-label="Terrain de robotique interactif"
+              aria-label="Terrain de robotique avec robot blanc et bleu"
             />
           </div>
 
@@ -926,26 +989,27 @@ export function RoboticsDefisGame({
                   : 'bg-white border-purple-100 text-purple-950'
             }`}
           >
-            <span aria-hidden="true" className="text-lg shrink-0">
+            <span aria-hidden="true" className="text-lg">
               {feedbackTone === 'good' ? '🎉' : feedbackTone === 'gentle' ? '🤗' : '🤖'}
             </span>
             <span>{feedback}</span>
           </div>
         </div>
 
-        {/* Pupitre visuel de blocs */}
         <div className="lg:col-span-5 bg-white rounded-[28px] border-2 border-purple-200 p-4 shadow-sm flex flex-col gap-3">
           <div className="flex items-center justify-between">
             <h3 className="font-display text-sm sm:text-base font-extrabold text-purple-950">
-              Blocs de commande
+              {stepByStepMode ? 'Touche pour avancer !' : 'Cartes de commande'}
             </h3>
-            <span className="text-xs font-bold text-slate-500">
-              {queue.length} / {mission.maxBlocks} blocs
-            </span>
+            {!stepByStepMode && (
+              <span className="text-xs font-bold text-slate-500">
+                {queue.length} / {mission.maxBlocks}
+              </span>
+            )}
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 gap-2">
-            {(['forward', 'left', 'right', 'turbo', 'led'] as RobotCmd[]).map((cmd) => {
+          <div className="grid grid-cols-2 gap-2">
+            {palette.map((cmd) => {
               const meta = CMD_META[cmd];
               const Icon = meta.icon;
               return (
@@ -955,7 +1019,7 @@ export function RoboticsDefisGame({
                   disabled={running}
                   data-testid={`robot-cmd-${cmd}`}
                   onClick={() => addCmd(cmd)}
-                  className={`min-h-[48px] px-3 py-2 rounded-2xl border-b-4 font-extrabold text-sm flex items-center justify-center gap-2 transition-transform active:translate-y-0.5 disabled:opacity-50 ${meta.colorClass}`}
+                  className={`min-h-[50px] px-3 py-2 rounded-2xl border-b-4 font-extrabold text-sm flex items-center justify-center gap-2 transition-transform active:translate-y-0.5 disabled:opacity-50 ${meta.colorClass}`}
                 >
                   <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
                   <span>{meta.label}</span>
@@ -969,105 +1033,104 @@ export function RoboticsDefisGame({
                 playGentleHint();
                 setShowHintPath((h) => !h);
                 setFeedback(mission.hintText);
-                setFeedbackTone('info');
               }}
-              className="min-h-[48px] px-3 py-2 rounded-2xl border-b-4 border-amber-300 bg-amber-100 hover:bg-amber-200 text-amber-950 font-extrabold text-sm flex items-center justify-center gap-2"
+              className="min-h-[50px] px-3 py-2 rounded-2xl border-b-4 border-amber-300 bg-amber-100 hover:bg-amber-200 text-amber-950 font-extrabold text-sm flex items-center justify-center gap-2"
             >
               <Lightbulb className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>Indice</span>
             </button>
           </div>
 
-          {/* File d'instructions */}
-          <div className="flex-1 min-h-[110px] rounded-2xl bg-purple-50/70 border-2 border-dashed border-purple-200 p-2.5 overflow-y-auto">
-            {queue.length === 0 ? (
-              <p className="h-full flex items-center justify-center text-xs font-bold text-purple-600/80 text-center px-2">
-                Clique sur les blocs ci-dessus pour créer le chemin du robot !
-              </p>
-            ) : (
-              <div className="flex flex-wrap gap-1.5">
-                {queue.map((cmd, idx) => {
-                  const meta = CMD_META[cmd];
-                  const Icon = meta.icon;
-                  const active = activeStepIdx === idx;
-                  return (
-                    <button
-                      key={`${cmd}-${idx}`}
-                      type="button"
-                      disabled={running}
-                      aria-label={`Retirer le bloc ${idx + 1} : ${meta.label}`}
-                      onClick={() => {
-                        playClick();
-                        setQueue((prev) => prev.filter((_, i) => i !== idx));
-                      }}
-                      className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-extrabold border-2 transition-transform ${
-                        meta.colorClass
-                      } ${active ? 'scale-110 ring-4 ring-yellow-300 border-white' : 'border-transparent'}`}
-                    >
-                      <span className="opacity-80">{idx + 1}.</span>
-                      <Icon className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>{meta.shortLabel}</span>
-                    </button>
-                  );
-                })}
+          {!stepByStepMode && (
+            <>
+              <div className="flex-1 min-h-[100px] rounded-2xl bg-purple-50/70 border-2 border-dashed border-purple-200 p-2.5 overflow-y-auto">
+                {queue.length === 0 ? (
+                  <p className="h-full flex items-center justify-center text-xs font-bold text-purple-600/80 text-center px-2">
+                    Empile tes cartes ici pour guider le robot !
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5">
+                    {queue.map((cmd, idx) => {
+                      const meta = CMD_META[cmd];
+                      const Icon = meta.icon;
+                      const active = activeStepIdx === idx;
+                      return (
+                        <button
+                          key={`${cmd}-${idx}`}
+                          type="button"
+                          disabled={running}
+                          onClick={() => {
+                            playClick();
+                            setQueue((prev) => prev.filter((_, i) => i !== idx));
+                          }}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-extrabold border-2 ${
+                            meta.colorClass
+                          } ${active ? 'scale-110 ring-4 ring-yellow-300 border-white' : 'border-transparent'}`}
+                        >
+                          <span className="opacity-80">{idx + 1}.</span>
+                          <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>{meta.shortLabel}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={running || queue.length === 0}
+                  onClick={() => {
+                    playClick();
+                    setQueue((prev) => prev.slice(0, -1));
+                  }}
+                  className="min-h-[44px] rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-extrabold flex items-center justify-center gap-1.5 disabled:opacity-40"
+                >
+                  <Undo2 className="w-4 h-4" aria-hidden="true" />
+                  <span>Annuler</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={running}
+                  onClick={() => {
+                    playClick();
+                    setQueue([]);
+                    resetRobot(mission);
+                  }}
+                  className="min-h-[44px] rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-extrabold flex items-center justify-center gap-1.5 disabled:opacity-40"
+                >
+                  <Trash2 className="w-4 h-4" aria-hidden="true" />
+                  <span>Effacer</span>
+                </button>
+              </div>
+            </>
+          )}
+
+          <div className="flex gap-2 mt-auto">
+            {!stepByStepMode && (
+              <button
+                type="button"
+                disabled={running}
+                data-testid="robot-run-btn"
+                onClick={runProgram}
+                className="flex-1 min-h-[54px] rounded-2xl bg-emerald-500 hover:bg-emerald-400 border-b-4 border-emerald-700 text-white text-base font-extrabold flex items-center justify-center gap-2 shadow-md active:translate-y-0.5 disabled:opacity-60"
+              >
+                <Play className="w-5 h-5 fill-current" aria-hidden="true" />
+                <span>{running ? 'En route...' : 'Lancer !'}</span>
+              </button>
             )}
-          </div>
-
-          {/* Boutons d'exécution */}
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              disabled={running || queue.length === 0}
-              onClick={() => {
-                playClick();
-                setQueue((prev) => prev.slice(0, -1));
-              }}
-              className="min-h-[46px] rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-extrabold flex items-center justify-center gap-1.5 disabled:opacity-40"
-            >
-              <Undo2 className="w-4 h-4" aria-hidden="true" />
-              <span>Annuler</span>
-            </button>
-            <button
-              type="button"
-              disabled={running}
-              onClick={() => {
-                playClick();
-                setQueue([]);
-                resetRobotToStart(mission);
-                setFeedback('Tableau effacé ! Construis un nouveau parcours.');
-                setFeedbackTone('info');
-              }}
-              className="min-h-[46px] rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-extrabold flex items-center justify-center gap-1.5 disabled:opacity-40"
-            >
-              <Trash2 className="w-4 h-4" aria-hidden="true" />
-              <span>Effacer</span>
-            </button>
-          </div>
-
-          <div className="flex gap-2">
-            <button
-              type="button"
-              disabled={running}
-              data-testid="robot-run-btn"
-              onClick={runProgram}
-              className="flex-1 min-h-[54px] rounded-2xl bg-emerald-500 hover:bg-emerald-400 border-b-4 border-emerald-700 text-white text-base font-extrabold flex items-center justify-center gap-2 shadow-md transition-transform active:translate-y-0.5 disabled:opacity-60"
-            >
-              <Play className="w-5 h-5 fill-current" aria-hidden="true" />
-              <span>{running ? 'En route...' : 'Lancer !'}</span>
-            </button>
             <button
               type="button"
               aria-label="Replacer le robot au départ"
               onClick={() => {
                 playClick();
-                resetRobotToStart(mission);
-                setFeedback('Robot replacé au départ.');
-                setFeedbackTone('info');
+                resetRobot(mission);
               }}
-              className="w-14 min-h-[54px] rounded-2xl bg-purple-100 hover:bg-purple-200 text-purple-900 flex items-center justify-center"
+              className={`${stepByStepMode ? 'flex-1' : 'w-14'} min-h-[54px] rounded-2xl bg-purple-100 hover:bg-purple-200 text-purple-900 font-extrabold text-sm flex items-center justify-center gap-2`}
             >
               <RotateCcw className="w-5 h-5" aria-hidden="true" />
+              {stepByStepMode && <span>Recommencer au départ</span>}
             </button>
           </div>
         </div>
