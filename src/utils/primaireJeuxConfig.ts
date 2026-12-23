@@ -5,6 +5,8 @@ export const PRIMAIRE_JEUX_SUBTITLE =
   "Apprends l'informatique en jouant et relève des défis !";
 export const PRIMAIRE_JEUX_BANNER_IMAGE =
   '/src/assets/images/jeux_banner_gamepad_trophy_1798054278825.jpg';
+export const PRIMAIRE_JEUX_HOME_CARD_IMAGE =
+  '/assets/aistudio/file_00000000aff081f483bf1c109f19925f_45f69fca.png';
 
 export const PRIMAIRE_JEUX_LOCKED_BADGE = 'Verrouillée par le professeur';
 export const PRIMAIRE_JEUX_LOCKED_BUTTON = 'Verrouillée';

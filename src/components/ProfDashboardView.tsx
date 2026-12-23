@@ -1183,7 +1183,6 @@ export function ProfDashboardView({
           totalStudents={students.length}
           onSaveSetting={onSaveJeuSetting ?? (() => {})}
           onBulkSetLocked={onBulkUpdateJeux ?? (() => {})}
-          onPreviewGame={(gameId) => onPreviewJeu?.(gameId)}
         />
       )}
 

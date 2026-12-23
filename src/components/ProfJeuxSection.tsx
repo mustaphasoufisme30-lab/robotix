@@ -1,11 +1,10 @@
 import { useMemo, useState } from 'react';
 import {
+  Check,
   CheckCircle2,
-  Eye,
   Gamepad2,
   Lock,
   LockOpen,
-  Save,
   Sparkles,
   Users,
 } from 'lucide-react';
@@ -25,7 +24,6 @@ interface ProfJeuxSectionProps {
     patch: Partial<Pick<PrimaireJeuSetting, 'locked' | 'xpThreshold'>>
   ) => Promise<void> | void;
   onBulkSetLocked: (locked: boolean) => Promise<void> | void;
-  onPreviewGame: (gameId: GameSlug) => void;
 }
 
 const ACCENT_STYLES: Record<
@@ -76,9 +74,9 @@ export function ProfJeuxSection({
   totalStudents,
   onSaveSetting,
   onBulkSetLocked,
-  onPreviewGame,
 }: ProfJeuxSectionProps) {
   const [draftThresholds, setDraftThresholds] = useState<Partial<Record<GameSlug, string>>>({});
+  const [draftLocked, setDraftLocked] = useState<Partial<Record<GameSlug, boolean>>>({});
   const [savingId, setSavingId] = useState<GameSlug | null>(null);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
@@ -97,32 +95,49 @@ export function ProfJeuxSection({
     setSavedNotice(text);
     window.setTimeout(() => {
       setSavedNotice((prev) => (prev === text ? null : prev));
-    }, 2800);
+    }, 3200);
   };
 
-  const handleToggleLock = async (gameId: GameSlug, title: string) => {
-    const current = settings[gameId];
-    setSavingId(gameId);
-    try {
-      await onSaveSetting(gameId, { locked: !current.locked });
-      showSaved(!current.locked ? `${title} verrouillé.` : `${title} déverrouillé !`);
-    } finally {
-      setSavingId(null);
-    }
+  const handleToggleDraftLock = (gameId: GameSlug) => {
+    const currentEffective = draftLocked[gameId] ?? settings[gameId].locked;
+    const nextValue = !currentEffective;
+    setDraftLocked((prev) => {
+      if (nextValue === settings[gameId].locked) {
+        const copy = { ...prev };
+        delete copy[gameId];
+        return copy;
+      }
+      return { ...prev, [gameId]: nextValue };
+    });
   };
 
-  const handleSaveThreshold = async (gameId: GameSlug, title: string) => {
-    const raw = draftThresholds[gameId] ?? String(settings[gameId].xpThreshold);
-    const cleaned = clampXpThreshold(raw);
+  const handleValidateGame = async (gameId: GameSlug, title: string) => {
+    const currentSetting = settings[gameId];
+    const nextLocked = draftLocked[gameId] ?? currentSetting.locked;
+    const rawThreshold = draftThresholds[gameId] ?? String(currentSetting.xpThreshold);
+    const cleanedThreshold = clampXpThreshold(rawThreshold);
+
     setSavingId(gameId);
     try {
-      await onSaveSetting(gameId, { xpThreshold: cleaned });
-      setDraftThresholds((prev) => ({ ...prev, [gameId]: String(cleaned) }));
-      showSaved(
-        cleaned > 0
-          ? `Seuil de ${title} réglé à ${cleaned} XP.`
-          : `Seuil automatique désactivé pour ${title} (manuel prof).`
-      );
+      await onSaveSetting(gameId, {
+        locked: nextLocked,
+        xpThreshold: cleanedThreshold,
+      });
+      setDraftLocked((prev) => {
+        const copy = { ...prev };
+        delete copy[gameId];
+        return copy;
+      });
+      setDraftThresholds((prev) => ({
+        ...prev,
+        [gameId]: String(cleanedThreshold),
+      }));
+      const statusLabel = nextLocked ? 'verrouillé' : 'déverrouillé';
+      const xpNote =
+        cleanedThreshold > 0
+          ? ` (seuil auto : ${cleanedThreshold} XP)`
+          : ' (déblocage manuel)';
+      showSaved(`${title} ${statusLabel} et validé${xpNote}.`);
     } finally {
       setSavingId(null);
     }
@@ -141,10 +156,10 @@ export function ProfJeuxSection({
             Contrôle d’accès et seuils XP des 6 jeux
           </h2>
           <p className="text-sm text-slate-600 max-w-2xl">
-            Déverrouille un jeu manuellement ou fixe un <strong>seuil XP</strong> : si un élève
-            atteint ou dépasse ce seuil avec son total XP, le jeu se{' '}
-            <strong>débloque automatiquement</strong> dans son espace ! (Mettre{' '}
-            <strong>0 XP</strong> = déblocage manuel par le prof uniquement.)
+            Pour tester un jeu, clique sur <strong>Déverrouiller</strong> puis{' '}
+            <strong>Valider</strong>. Quand tu as fini, clique sur <strong>Verrouiller</strong>{' '}
+            puis <strong>Valider</strong>. Tu peux aussi fixer un <strong>seuil XP</strong> pour un
+            déblocage automatique (<strong>0 XP</strong> = déblocage manuel uniquement).
           </p>
         </div>
 
@@ -154,6 +169,7 @@ export function ProfJeuxSection({
             data-testid="prof-jeux-unlock-all"
             onClick={async () => {
               await onBulkSetLocked(false);
+              setDraftLocked({});
               showSaved('Tous les jeux sont déverrouillés.');
             }}
             className="inline-flex items-center gap-2 px-4 min-h-[44px] rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-extrabold shadow-sm"
@@ -166,6 +182,7 @@ export function ProfJeuxSection({
             data-testid="prof-jeux-lock-all"
             onClick={async () => {
               await onBulkSetLocked(true);
+              setDraftLocked({});
               showSaved('Tous les jeux sont verrouillés (hors seuils XP atteints).');
             }}
             className="inline-flex items-center gap-2 px-4 min-h-[44px] rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-sm font-extrabold shadow-sm"
@@ -227,6 +244,12 @@ export function ProfJeuxSection({
           const setting = settings[cat.id];
           const style = ACCENT_STYLES[cat.id];
           const draft = draftThresholds[cat.id] ?? String(setting.xpThreshold);
+          const pendingLocked = draftLocked[cat.id] ?? setting.locked;
+          const thresholdDirty =
+            clampXpThreshold(draft) !== setting.xpThreshold ||
+            (draftThresholds[cat.id] !== undefined && draftThresholds[cat.id] !== String(setting.xpThreshold));
+          const lockDirty = pendingLocked !== setting.locked;
+          const isDirty = lockDirty || thresholdDirty;
           const meetingCount = countStudentsMeetingThreshold(
             studentPointsList,
             setting.xpThreshold
@@ -237,7 +260,9 @@ export function ProfJeuxSection({
             <article
               key={cat.id}
               data-testid={`prof-jeu-card-${cat.id}`}
-              className={`bg-white rounded-3xl border-2 ${style.border} shadow-sm overflow-hidden flex flex-col`}
+              className={`bg-white rounded-3xl border-2 shadow-sm overflow-hidden flex flex-col transition-colors ${
+                isDirty ? 'border-amber-400 ring-2 ring-amber-200/70' : style.border
+              }`}
             >
               <div
                 className={`h-2.5 bg-gradient-to-r ${style.bar}`}
@@ -258,12 +283,12 @@ export function ProfJeuxSection({
                   </div>
                   <span
                     className={`shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-extrabold ${
-                      setting.locked
+                      pendingLocked
                         ? 'bg-slate-200 text-slate-800'
                         : 'bg-emerald-100 text-emerald-800'
                     }`}
                   >
-                    {setting.locked ? (
+                    {pendingLocked ? (
                       <>
                         <Lock className="w-3 h-3" aria-hidden="true" />
                         Verrouillé
@@ -286,34 +311,22 @@ export function ProfJeuxSection({
                     <Sparkles className="w-3.5 h-3.5 text-amber-500" aria-hidden="true" />
                     <span>Seuil XP de déblocage automatique</span>
                   </label>
-                  <div className="flex items-center gap-2">
-                    <input
-                      id={`xp-threshold-${cat.id}`}
-                      data-testid={`prof-jeu-xp-input-${cat.id}`}
-                      type="number"
-                      min={0}
-                      max={10000}
-                      step={10}
-                      value={draft}
-                      onChange={(e) =>
-                        setDraftThresholds((prev) => ({
-                          ...prev,
-                          [cat.id]: e.target.value,
-                        }))
-                      }
-                      className="w-full min-h-[42px] px-3 rounded-xl bg-white border border-slate-300 text-sm font-extrabold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-400"
-                    />
-                    <button
-                      type="button"
-                      disabled={isSaving}
-                      data-testid={`prof-jeu-xp-save-${cat.id}`}
-                      onClick={() => handleSaveThreshold(cat.id, cat.title)}
-                      className="min-h-[42px] px-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-50"
-                    >
-                      <Save className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>OK</span>
-                    </button>
-                  </div>
+                  <input
+                    id={`xp-threshold-${cat.id}`}
+                    data-testid={`prof-jeu-xp-input-${cat.id}`}
+                    type="number"
+                    min={0}
+                    max={10000}
+                    step={10}
+                    value={draft}
+                    onChange={(e) =>
+                      setDraftThresholds((prev) => ({
+                        ...prev,
+                        [cat.id]: e.target.value,
+                      }))
+                    }
+                    className="w-full min-h-[42px] px-3 rounded-xl bg-white border border-slate-300 text-sm font-extrabold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-400"
+                  />
                   <p className="text-[11px] font-bold text-slate-600">
                     {setting.xpThreshold > 0
                       ? `${meetingCount} / ${totalStudents} élèves atteignent ${setting.xpThreshold} XP.`
@@ -321,20 +334,29 @@ export function ProfJeuxSection({
                   </p>
                 </div>
 
-                {/* Boutons d'action */}
-                <div className="mt-auto grid grid-cols-2 gap-2">
+                {isDirty && (
+                  <p
+                    role="status"
+                    className="text-[11px] font-extrabold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-1.5 text-center"
+                  >
+                    Modification en attente — clique sur « Valider »
+                  </p>
+                )}
+
+                {/* Boutons d'action : Déverrouiller/Verrouiller + Valider */}
+                <div className="mt-auto grid grid-cols-2 gap-2.5">
                   <button
                     type="button"
                     disabled={isSaving}
                     data-testid={`prof-jeu-toggle-${cat.id}`}
-                    onClick={() => handleToggleLock(cat.id, cat.title)}
-                    className={`min-h-[44px] px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 ${
-                      setting.locked
+                    onClick={() => handleToggleDraftLock(cat.id)}
+                    className={`min-h-[46px] px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 ${
+                      pendingLocked
                         ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
                         : 'bg-slate-800 hover:bg-slate-700 text-white'
                     }`}
                   >
-                    {setting.locked ? (
+                    {pendingLocked ? (
                       <>
                         <LockOpen className="w-4 h-4" aria-hidden="true" />
                         <span>Déverrouiller</span>
@@ -349,12 +371,17 @@ export function ProfJeuxSection({
 
                   <button
                     type="button"
-                    data-testid={`prof-jeu-preview-${cat.id}`}
-                    onClick={() => onPreviewGame(cat.id)}
-                    className="min-h-[44px] px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold flex items-center justify-center gap-1.5"
+                    disabled={isSaving}
+                    data-testid={`prof-jeu-validate-${cat.id}`}
+                    onClick={() => handleValidateGame(cat.id, cat.title)}
+                    className={`min-h-[46px] px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors shadow-sm disabled:opacity-50 ${
+                      isDirty
+                        ? 'bg-indigo-600 hover:bg-indigo-500 text-white ring-2 ring-indigo-300'
+                        : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200'
+                    }`}
                   >
-                    <Eye className="w-4 h-4" aria-hidden="true" />
-                    <span>Aperçu</span>
+                    <Check className="w-4 h-4" aria-hidden="true" />
+                    <span>Valider</span>
                   </button>
                 </div>
               </div>

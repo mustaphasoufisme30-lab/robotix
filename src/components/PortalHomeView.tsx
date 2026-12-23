@@ -24,7 +24,7 @@ import {
 import type { PublicRouteId } from '../utils/seoConfig';
 import { buildPathForRouteAndLang } from '../utils/seoConfig';
 import {
-  PRIMAIRE_JEUX_BANNER_IMAGE,
+  PRIMAIRE_JEUX_HOME_CARD_IMAGE,
   PRIMAIRE_JEUX_PATH,
   PRIMAIRE_JEUX_SUBTITLE,
   PRIMAIRE_JEUX_TITLE,
@@ -472,8 +472,8 @@ export function PortalHomeView({
                   aria-hidden="true"
                   className="pointer-events-none absolute -top-16 -start-12 w-56 h-56 rounded-full bg-white/15 blur-2xl"
                 />
-                <div className="relative grid grid-cols-1 md:grid-cols-12 items-stretch">
-                  <div className="md:col-span-7 p-5 sm:p-8 flex flex-col justify-between gap-4 z-10">
+                <div className="relative grid grid-cols-1 md:grid-cols-12 items-center">
+                  <div className="md:col-span-6 p-5 sm:p-8 flex flex-col justify-between gap-4 z-10">
                     <div className="space-y-3">
                       <div className="flex items-center gap-3">
                         <span className="w-11 h-11 sm:w-14 sm:h-14 rounded-2xl bg-white/20 border border-white/30 flex items-center justify-center shrink-0">
@@ -511,27 +511,23 @@ export function PortalHomeView({
                     </div>
                   </div>
 
-                  <div className="md:col-span-5 relative h-[180px] sm:h-[220px] md:h-auto overflow-hidden">
+                  <div className="md:col-span-6 px-4 pb-5 pt-0 md:p-5 flex items-center justify-center">
                     {!imgErrors.primaireJeux ? (
-                      <>
+                      <div className="w-full aspect-[3/2] rounded-2xl overflow-hidden shadow-[0_12px_28px_rgba(9,45,107,0.34)] ring-2 ring-white/45 bg-sky-200/30">
                         <img
-                          src={PRIMAIRE_JEUX_BANNER_IMAGE}
-                          alt="Manette de jeu colorée et coupe dorée — Jeux et défis informatiques"
-                          width={640}
-                          height={360}
+                          src={PRIMAIRE_JEUX_HOME_CARD_IMAGE}
+                          alt="Jeux et défis informatiques — Aperçu des 6 jeux éducatifs"
+                          width={1536}
+                          height={1024}
                           loading="lazy"
                           decoding="async"
                           referrerPolicy="no-referrer"
                           onError={() => markImgError('primaireJeux')}
-                          className="w-full h-full object-cover object-center"
+                          className="w-full h-full object-cover object-center transition-transform duration-300 group-hover:scale-[1.02]"
                         />
-                        <div
-                          aria-hidden="true"
-                          className="pointer-events-none hidden md:block absolute inset-y-0 start-0 w-32 bg-gradient-to-r rtl:bg-gradient-to-l from-[#0B7DFB] via-[#0B7DFB]/65 to-transparent"
-                        />
-                      </>
+                      </div>
                     ) : (
-                      <div className="w-full h-full bg-gradient-to-br from-sky-400/25 to-indigo-800/35 flex items-center justify-center gap-4 p-6">
+                      <div className="w-full aspect-[3/2] rounded-2xl bg-gradient-to-br from-sky-400/25 to-indigo-800/35 flex items-center justify-center gap-4 p-6">
                         <Gamepad2 className="w-14 h-14 text-white/90" aria-hidden="true" />
                         <Trophy className="w-14 h-14 text-[#FFD836]" aria-hidden="true" />
                       </div>
