@@ -256,6 +256,8 @@ export interface StudentAuthProfile {
   groupe: GroupeClasse;
   avatar: AvatarKey;
   mustChangeCodeSecret: boolean;
+  mustChangeCode?: boolean;
+  tempCode?: boolean;
 }
 
 export interface StudentSecuritySummary {
@@ -267,9 +269,13 @@ export interface StudentSecuritySummary {
   groupe: GroupeClasse;
   hasCodeSecret: boolean;
   mustChangeCodeSecret: boolean;
+  mustChangeCode?: boolean;
+  tempCode?: boolean;
   failedAttempts: number;
   isLocked: boolean;
   lockedUntil: string | null;
+  lastResetBy?: string | null;
+  lastResetAt?: string | null;
 }
 
 export interface ProfInformatiqueStudentRecord {

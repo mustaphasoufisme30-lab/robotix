@@ -10,6 +10,8 @@ export interface EleveLoginSuccessResponse {
   needsInitialSetup?: false;
   token: string;
   mustChangeCodeSecret: boolean;
+  mustChangeCode?: boolean;
+  tempCode?: boolean;
   student: StudentAuthProfile;
 }
 
@@ -161,7 +163,9 @@ export async function loginStudentWithCode(params: {
   return {
     ok: true,
     token: String(data.token ?? ''),
-    mustChangeCodeSecret: Boolean(data.mustChangeCodeSecret),
+    mustChangeCodeSecret: Boolean(data.mustChangeCodeSecret || data.mustChangeCode || data.tempCode),
+    mustChangeCode: Boolean(data.mustChangeCode || data.mustChangeCodeSecret || data.tempCode),
+    tempCode: Boolean(data.tempCode),
     student: data.student as StudentAuthProfile,
   };
 }
@@ -367,19 +371,26 @@ export async function saveProfInformatiqueNotes(
 }
 
 export async function resetStudentSecretCode(
-  profIdToken: string,
+  adminIdToken: string,
   student: Student
 ): Promise<
-  | { ok: true; temporaryCode: string; username: string; message: string }
+  | {
+      ok: true;
+      temporaryCode: string;
+      username: string;
+      message: string;
+      resetBy?: string;
+      resetAt?: string;
+    }
   | ApiErrorResponse
 > {
   let res: Response;
   try {
-    res = await fetch('/api/prof/eleve/reset-code', {
+    res = await fetch('/api/admin/robotix/reset-code', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${profIdToken}`,
+        Authorization: `Bearer ${adminIdToken}`,
       },
       body: JSON.stringify({
         eleveId: student.id,
@@ -417,6 +428,11 @@ export async function resetStudentSecretCode(
     ok: true,
     temporaryCode: String(data.temporaryCode ?? ''),
     username: String(data.username ?? ''),
-    message: typeof data.message === 'string' ? data.message : 'Code réinitialisé.',
+    message:
+      typeof data.message === 'string'
+        ? data.message
+        : `Nouveau code temporaire pour ${String(data.username ?? '')} : ${String(data.temporaryCode ?? '')} - Donne-le à l'élève, il devra le changer.`,
+    resetBy: typeof data.resetBy === 'string' ? data.resetBy : undefined,
+    resetAt: typeof data.resetAt === 'string' ? data.resetAt : undefined,
   };
 }

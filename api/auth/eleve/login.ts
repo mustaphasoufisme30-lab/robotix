@@ -606,8 +606,11 @@ function studentAuthFromFirestoreDoc(docId, data) {
     avatar: sanitizeAvatar(data.avatar),
     code_secret_hash: hash,
     must_change_code_secret: Boolean(data.must_change_code_secret ?? !hash),
+    temp_code: Boolean(data.temp_code),
     failed_attempts: failedAttempts,
     locked_until: lockedUntil,
+    last_reset_by: toNullableString(data.last_reset_by, 180),
+    last_reset_at: toNullableString(data.last_reset_at, 40),
     updated_at: String(data.updatedAt ?? data.updated_at ?? (/* @__PURE__ */ new Date()).toISOString()).slice(0, 40)
   };
 }
@@ -621,9 +624,12 @@ function studentAuthToFirestoreDoc(record) {
     groupe: sanitizeGroupe(record.groupe),
     avatar: sanitizeAvatar(record.avatar),
     code_secret_hash: record.code_secret_hash ? record.code_secret_hash.slice(0, 200) : null,
-    must_change_code_secret: Boolean(record.must_change_code_secret || !record.code_secret_hash),
+    must_change_code_secret: Boolean(record.must_change_code_secret || record.temp_code || !record.code_secret_hash),
+    temp_code: Boolean(record.temp_code),
     failed_attempts: Math.min(10, Math.max(0, Math.trunc(record.failed_attempts || 0))),
     locked_until: typeof record.locked_until === "number" && Number.isFinite(record.locked_until) ? Math.trunc(record.locked_until) : null,
+    last_reset_by: record.last_reset_by ? record.last_reset_by.slice(0, 180) : null,
+    last_reset_at: record.last_reset_at ? record.last_reset_at.slice(0, 40) : null,
     updatedAt: String(record.updated_at || (/* @__PURE__ */ new Date()).toISOString()).slice(0, 40)
   };
 }
@@ -642,6 +648,7 @@ function ensureUniqueUsername(studentsMap, studentId, baseUsername) {
   return `${baseUsername}${suffix}`.slice(0, 120);
 }
 function toPublicStudentProfile(record) {
+  const mustChange = Boolean(record.must_change_code_secret || record.temp_code || !record.code_secret_hash);
   return {
     id: record.id,
     username: record.username,
@@ -650,7 +657,9 @@ function toPublicStudentProfile(record) {
     classe: record.classe,
     groupe: record.groupe,
     avatar: record.avatar,
-    mustChangeCodeSecret: Boolean(record.must_change_code_secret || !record.code_secret_hash)
+    mustChangeCodeSecret: mustChange,
+    mustChangeCode: mustChange,
+    tempCode: Boolean(record.temp_code)
   };
 }
 async function saveStudentAuthRecord(record, auth, options = {}) {
@@ -705,8 +714,11 @@ async function upsertStudentDirectoryInFirestore(entries, auth, nowIso, options 
         avatar: clean.avatar ?? "garcon",
         code_secret_hash: null,
         must_change_code_secret: true,
+        temp_code: false,
         failed_attempts: 0,
         locked_until: null,
+        last_reset_by: null,
+        last_reset_at: null,
         updated_at: nowIso
       };
       studentsMap.set(created.id, created);
@@ -1011,10 +1023,13 @@ async function handleEleveLogin(req, res, options = {}, checkLimit = defaultStud
       secret: options.sessionSecret,
       nowMs
     });
+    const mustChange = Boolean(record.must_change_code_secret || record.temp_code);
     sendJson(res, 200, {
       ok: true,
       token,
-      mustChangeCodeSecret: Boolean(record.must_change_code_secret),
+      mustChangeCodeSecret: mustChange,
+      mustChangeCode: mustChange,
+      tempCode: Boolean(record.temp_code),
       student: toPublicStudentProfile(record)
     });
   } catch (err) {

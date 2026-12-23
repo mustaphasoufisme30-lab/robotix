@@ -615,8 +615,11 @@ function studentAuthFromFirestoreDoc(docId, data) {
     avatar: sanitizeAvatar(data.avatar),
     code_secret_hash: hash,
     must_change_code_secret: Boolean(data.must_change_code_secret ?? !hash),
+    temp_code: Boolean(data.temp_code),
     failed_attempts: failedAttempts,
     locked_until: lockedUntil,
+    last_reset_by: toNullableString(data.last_reset_by, 180),
+    last_reset_at: toNullableString(data.last_reset_at, 40),
     updated_at: String(data.updatedAt ?? data.updated_at ?? (/* @__PURE__ */ new Date()).toISOString()).slice(0, 40)
   };
 }
@@ -762,7 +765,7 @@ async function handleEleveMesNotes(req, res, options = {}) {
       sendJson(res, 404, { ok: false, error: "Compte \xE9l\xE8ve introuvable." });
       return;
     }
-    if (record.must_change_code_secret || !record.code_secret_hash) {
+    if (record.must_change_code_secret || record.temp_code || !record.code_secret_hash) {
       sendJson(res, 403, {
         ok: false,
         errorCode: "CODE_CHANGE_REQUIRED",

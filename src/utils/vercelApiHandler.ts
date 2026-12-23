@@ -14,6 +14,7 @@ import { createCsrfRateLimiter, handleAuthCsrf } from '../../api/auth/csrf';
 import { createContactRateLimiter, handleContact } from '../../api/contact';
 import {
   createStudentAuthRateLimiter,
+  handleAdminRobotixResetCode,
   handleEleveLogin,
   handleEleveMesNotes,
   handleEleveSetCodeSecret,
@@ -94,6 +95,9 @@ export async function handleVercelApiRoute(
       return;
     case '/api/prof/eleve/reset-code':
       await handleProfResetCode(req, res, gradesOpts);
+      return;
+    case '/api/admin/robotix/reset-code':
+      await handleAdminRobotixResetCode(req, res, gradesOpts);
       return;
     default:
       if (!res.headersSent) {

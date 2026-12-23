@@ -38,6 +38,7 @@ import {
 
 interface ProfInformatiqueNotesSectionProps {
   students: Student[];
+  isAdmin?: boolean;
 }
 
 interface GradeDraft {
@@ -104,6 +105,7 @@ async function copyText(text: string): Promise<boolean> {
 
 export function ProfInformatiqueNotesSection({
   students,
+  isAdmin = true,
 }: ProfInformatiqueNotesSectionProps) {
   const [records, setRecords] = useState<ProfInformatiqueStudentRecord[]>([]);
   const [drafts, setDrafts] = useState<Record<string, GradeDraft>>({});
@@ -555,18 +557,20 @@ export function ProfInformatiqueNotesSection({
                           <History className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>Historique{historyCount > 0 ? ` (${historyCount})` : ''}</span>
                         </button>
-                        <button
-                          type="button"
-                          disabled={resetBusyId === st.id}
-                          onClick={() => void handleResetCode(st)}
-                          className="px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 text-xs font-bold inline-flex items-center gap-1 disabled:opacity-50"
-                        >
-                          <RefreshCw
-                            className={`w-3.5 h-3.5 ${resetBusyId === st.id ? 'animate-spin' : ''}`}
-                            aria-hidden="true"
-                          />
-                          <span>Réinitialiser</span>
-                        </button>
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            disabled={resetBusyId === st.id}
+                            onClick={() => void handleResetCode(st)}
+                            className="px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 text-xs font-bold inline-flex items-center gap-1 disabled:opacity-50"
+                          >
+                            <RefreshCw
+                              className={`w-3.5 h-3.5 ${resetBusyId === st.id ? 'animate-spin' : ''}`}
+                              aria-hidden="true"
+                            />
+                            <span>Réinitialiser le code</span>
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -649,9 +653,11 @@ export function ProfInformatiqueNotesSection({
             <h3 className="font-display text-lg font-extrabold text-slate-900">
               Code secret réinitialisé
             </h3>
-            <p className="text-sm text-slate-600">
-              Transmets ce code temporaire à <strong>{resetResult.studentName}</strong>.
-              À sa prochaine connexion, il devra obligatoirement créer son nouveau code personnel.
+            <p className="text-sm text-slate-700 leading-relaxed">
+              Nouveau code temporaire pour{' '}
+              <strong className="font-mono text-slate-900">{resetResult.username}</strong> :{' '}
+              <strong className="font-mono text-amber-900">{resetResult.temporaryCode}</strong> -
+              Donne-le à l&apos;élève, il devra le changer.
             </p>
             <div className="rounded-2xl bg-amber-50 border border-amber-300 p-4 space-y-2 text-center">
               <div className="text-xs font-bold text-amber-900">

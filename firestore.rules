@@ -380,8 +380,8 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'eleveId', 'username', 'nom', 'prenom', 'classe', 'groupe', 'avatar',
-          'code_secret_hash', 'must_change_code_secret', 'failed_attempts',
-          'locked_until', 'updatedAt'
+          'code_secret_hash', 'must_change_code_secret', 'temp_code', 'failed_attempts',
+          'locked_until', 'last_reset_by', 'last_reset_at', 'updatedAt'
         ]) &&
         isValidId(data.eleveId) &&
         data.username is string && data.username.size() >= 1 && data.username.size() <= 120 &&
@@ -392,9 +392,22 @@ service cloud.firestore {
         isValidAvatar(data.avatar) &&
         (data.code_secret_hash == null || (data.code_secret_hash is string && data.code_secret_hash.size() <= 200)) &&
         data.must_change_code_secret is bool &&
+        (!('temp_code' in data) || data.temp_code is bool) &&
         data.failed_attempts is int && data.failed_attempts >= 0 && data.failed_attempts <= 10 &&
         (data.locked_until == null || (data.locked_until is int && data.locked_until >= 0)) &&
+        (!('last_reset_by' in data) || data.last_reset_by == null || (data.last_reset_by is string && data.last_reset_by.size() <= 180)) &&
+        (!('last_reset_at' in data) || data.last_reset_at == null || (data.last_reset_at is string && data.last_reset_at.size() <= 40)) &&
         data.updatedAt is string && data.updatedAt.size() <= 40;
+    }
+
+    function isValidCodeResetLog(data) {
+      return data.keys().hasAll(['eleveId', 'username', 'resetBy', 'resetAt']) &&
+        data.keys().hasOnly(['eleveId', 'username', 'resetBy', 'resetByUid', 'resetAt']) &&
+        isValidId(data.eleveId) &&
+        data.username is string && data.username.size() >= 1 && data.username.size() <= 120 &&
+        data.resetBy is string && data.resetBy.size() >= 3 && data.resetBy.size() <= 180 &&
+        (!('resetByUid' in data) || data.resetByUid == null || (data.resetByUid is string && data.resetByUid.size() <= 128)) &&
+        data.resetAt is string && data.resetAt.size() >= 1 && data.resetAt.size() <= 40;
     }
 
     function isValidInformatiqueGradeValue(val) {
@@ -669,6 +682,13 @@ service cloud.firestore {
         incoming().eleveId == existing().eleveId &&
         incoming().semestre == existing().semestre;
       allow delete: if isValidId(noteId) && isAdmin();
+    }
+
+    match /student_code_reset_logs/{logId} {
+      // Audit logs of temporary code resets: strictly Admin-only (never stores plaintext codes or hashes)
+      allow get, list: if isAdmin();
+      allow create: if isValidId(logId) && isValidCodeResetLog(incoming()) && isAdmin();
+      allow update, delete: if false;
     }
   }
 }

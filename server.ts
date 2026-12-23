@@ -23,6 +23,7 @@ import {
 } from './src/utils/seoConfig';
 import {
   createStudentAuthRateLimiter,
+  handleAdminRobotixResetCode,
   handleEleveLogin,
   handleEleveMesNotes,
   handleEleveSetCodeSecret,
@@ -122,6 +123,10 @@ export function createApiApp(options: ApiAppOptions = {}) {
 
   app.post('/api/prof/eleve/reset-code', (req, res) => {
     void handleProfResetCode(req, res, studentGradesOpts);
+  });
+
+  app.post('/api/admin/robotix/reset-code', (req, res) => {
+    void handleAdminRobotixResetCode(req, res, studentGradesOpts);
   });
 
   app.all('/api/*', (_req, res) => {

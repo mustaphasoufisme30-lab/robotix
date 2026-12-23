@@ -16,7 +16,9 @@ import {
   type FirestoreDocumentRepository,
 } from './firestoreServerClient';
 import {
+  CODE_RESET_LOGS_COLLECTION,
   NOTES_INFORMATIQUE_COLLECTION,
+  STUDENTS_DIRECTORY_COLLECTION,
   STUDENT_AUTH_COLLECTION,
   computeSemesterAverage,
   normalizeStudentUsername,
@@ -103,6 +105,7 @@ describe('Student Secret-Code Auth & Informatique Grades (Firestore-backed)', ()
   let baseUrl = '';
   let unconfiguredBaseUrl = '';
   let profJwt = '';
+  let nonAdminProfJwt = '';
 
   const roster = [
     {
@@ -136,6 +139,20 @@ describe('Student Secret-Code Auth & Informatique Grades (Firestore-backed)', ()
         sub: 'uid_prof',
         email: 'mustaphasoufisme@gmail.com',
         email_verified: true,
+        iat: nowSec - 10,
+        exp: nowSec + 3600,
+      },
+      privateKey
+    );
+
+    nonAdminProfJwt = signTestJwt(
+      {
+        aud: 'robotix-68abe',
+        iss: 'https://securetoken.google.com/robotix-68abe',
+        sub: 'uid_prof_secondary',
+        email: 'teacher.other@robotix.ma',
+        email_verified: true,
+        role: 'prof',
         iat: nowSec - 10,
         exp: nowSec + 3600,
       },
@@ -505,8 +522,8 @@ describe('Student Secret-Code Auth & Informatique Grades (Firestore-backed)', ()
     assert.equal(s1.historique[0].newValue, 16.5);
     assert.equal(s1.historique[0].modifiedBy, 'mustaphasoufisme@gmail.com');
 
-    // 11. Prof resets student secret code -> temp code works, forces new code before reading notes
-    const studentResetAttempt = await fetch(`${baseUrl}/api/prof/eleve/reset-code`, {
+    // 11. Admin-only POST /api/admin/robotix/reset-code -> blocks student & non-admin prof, logs reset, enforces one-time 4-digit tempCode
+    const studentResetAttempt = await fetch(`${baseUrl}/api/admin/robotix/reset-code`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -516,7 +533,17 @@ describe('Student Secret-Code Auth & Informatique Grades (Firestore-backed)', ()
     });
     assert.ok(studentResetAttempt.status === 401 || studentResetAttempt.status === 403);
 
-    const profReset = await fetch(`${baseUrl}/api/prof/eleve/reset-code`, {
+    const nonAdminResetAttempt = await fetch(`${baseUrl}/api/admin/robotix/reset-code`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${nonAdminProfJwt}`,
+      },
+      body: JSON.stringify({ eleveId: 'eleve_aya' }),
+    });
+    assert.equal(nonAdminResetAttempt.status, 403);
+
+    const adminReset = await fetch(`${baseUrl}/api/admin/robotix/reset-code`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -524,9 +551,47 @@ describe('Student Secret-Code Auth & Informatique Grades (Firestore-backed)', ()
       },
       body: JSON.stringify({ eleveId: 'eleve_aya' }),
     });
-    assert.equal(profReset.status, 200);
-    const resetBody = (await profReset.json()) as { temporaryCode: string };
-    assert.match(resetBody.temporaryCode, /^\d{6}$/);
+    assert.equal(adminReset.status, 200);
+    const resetBody = (await adminReset.json()) as {
+      ok: boolean;
+      username: string;
+      temporaryCode: string;
+      mustChangeCode: boolean;
+      tempCode: boolean;
+      message: string;
+    };
+    assert.equal(resetBody.ok, true);
+    assert.match(resetBody.temporaryCode, /^\d{4}$/);
+    assert.equal(resetBody.mustChangeCode, true);
+    assert.equal(resetBody.tempCode, true);
+    assert.equal(
+      resetBody.message,
+      `Nouveau code temporaire pour ${resetBody.username} : ${resetBody.temporaryCode} - Donne-le à l'élève, il devra le changer.`
+    );
+    assert.equal(JSON.stringify(resetBody).includes('code_secret_hash'), false);
+
+    // Ensure students collection (and CodeEleve) was NEVER modified
+    assert.equal(
+      memoryDb.authCalls.some((c) => c.collection === STUDENTS_DIRECTORY_COLLECTION && c.op === 'setDoc'),
+      false
+    );
+
+    // Ensure student_auth stores bcrypt hash (never plaintext), temp_code=true, must_change_code_secret=true
+    const afterResetDoc = memoryDb.collections.get(STUDENT_AUTH_COLLECTION)?.get('eleve_aya');
+    assert.equal(afterResetDoc?.temp_code, true);
+    assert.equal(afterResetDoc?.must_change_code_secret, true);
+    assert.equal(String(afterResetDoc?.code_secret_hash ?? '').includes(resetBody.temporaryCode), false);
+    assert.equal(afterResetDoc?.last_reset_by, 'mustaphasoufisme@gmail.com');
+
+    // Ensure audit log captured who, username, when — and NEVER the temp code or hash
+    const logs = Array.from(memoryDb.collections.get(CODE_RESET_LOGS_COLLECTION)?.values() ?? []);
+    assert.equal(logs.length, 1);
+    assert.equal(logs[0].username, 'benali.aya');
+    assert.equal(logs[0].eleveId, 'eleve_aya');
+    assert.equal(logs[0].resetBy, 'mustaphasoufisme@gmail.com');
+    assert.ok(typeof logs[0].resetAt === 'string' && logs[0].resetAt.length > 0);
+    assert.equal(JSON.stringify(logs[0]).includes(resetBody.temporaryCode), false);
+    assert.equal(JSON.stringify(logs[0]).includes('code_secret_hash'), false);
 
     const tempLogin = await fetch(`${baseUrl}/api/auth/eleve/login`, {
       method: 'POST',
@@ -537,8 +602,12 @@ describe('Student Secret-Code Auth & Informatique Grades (Firestore-backed)', ()
     const tempLoginBody = (await tempLogin.json()) as {
       token: string;
       mustChangeCodeSecret: boolean;
+      mustChangeCode: boolean;
+      tempCode: boolean;
     };
     assert.equal(tempLoginBody.mustChangeCodeSecret, true);
+    assert.equal(tempLoginBody.mustChangeCode, true);
+    assert.equal(tempLoginBody.tempCode, true);
 
     // Blocked from reading notes until personal code is updated
     const blockedNotes = await fetch(`${baseUrl}/api/eleve/mes-notes`, {
@@ -546,17 +615,46 @@ describe('Student Secret-Code Auth & Informatique Grades (Firestore-backed)', ()
     });
     assert.equal(blockedNotes.status, 403);
 
-    // Updating code clears mustChangeCodeSecret and unlocks notes
+    // Reusing the temporary code as the new personal code is strictly rejected
+    const reuseTempRes = await fetch(`${baseUrl}/api/auth/eleve/set-code-secret`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${tempLoginBody.token}`,
+      },
+      body: JSON.stringify({
+        newCode: resetBody.temporaryCode,
+        confirmCode: resetBody.temporaryCode,
+      }),
+    });
+    assert.equal(reuseTempRes.status, 400);
+
+    // Updating to a new personal code clears mustChangeCode + tempCode and unlocks notes
+    const nextPersonalCode = resetBody.temporaryCode === '4321' ? '8765' : '4321';
     const finishReset = await fetch(`${baseUrl}/api/auth/eleve/set-code-secret`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${tempLoginBody.token}`,
       },
-      body: JSON.stringify({ newCode: '4321', confirmCode: '4321' }),
+      body: JSON.stringify({ newCode: nextPersonalCode, confirmCode: nextPersonalCode }),
     });
     assert.equal(finishReset.status, 200);
-    const finishBody = (await finishReset.json()) as { token: string };
+    const finishBody = (await finishReset.json()) as {
+      token: string;
+      mustChangeCode: boolean;
+      tempCode: boolean;
+    };
+    assert.equal(finishBody.mustChangeCode, false);
+    assert.equal(finishBody.tempCode, false);
+
+    // Old temporary code must NEVER work again after being changed
+    const replayTempLogin = await fetch(`${baseUrl}/api/auth/eleve/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'benali.aya', codeSecret: resetBody.temporaryCode }),
+    });
+    assert.equal(replayTempLogin.status, 401);
 
     const unlockedNotes = await fetch(`${baseUrl}/api/eleve/mes-notes`, {
       headers: { Authorization: `Bearer ${finishBody.token}` },
@@ -564,13 +662,14 @@ describe('Student Secret-Code Auth & Informatique Grades (Firestore-backed)', ()
     assert.equal(unlockedNotes.status, 200);
   });
 
-  it('All 5 student/prof Vercel serverless files are self-contained ESM handlers (no relative imports) and return valid JSON', async () => {
+  it('All 6 student/prof/admin Vercel serverless files are self-contained ESM handlers (no relative imports) and return valid JSON', async () => {
     const apiFiles = [
       'api/auth/eleve/login.ts',
       'api/auth/eleve/set-code-secret.ts',
       'api/eleve/mes-notes.ts',
       'api/prof/notes.ts',
       'api/prof/eleve/reset-code.ts',
+      'api/admin/robotix/reset-code.ts',
     ];
 
     for (const rel of apiFiles) {

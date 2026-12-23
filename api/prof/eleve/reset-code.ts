@@ -647,6 +647,7 @@ var defaultFirestoreAdapter = createFirestoreRestAdapter();
 import crypto3 from "node:crypto";
 import bcrypt from "bcryptjs";
 var STUDENT_AUTH_COLLECTION = "student_auth";
+var CODE_RESET_LOGS_COLLECTION = "student_code_reset_logs";
 var LOCKOUT_DURATION_MS = 15 * 60 * 1e3;
 var STUDENT_SESSION_TTL_SEC = 8 * 60 * 60;
 var INITIAL_SETUP_TTL_SEC = 10 * 60;
@@ -672,8 +673,51 @@ function normalizeUsernameInput(raw) {
 async function hashSecretCode(code) {
   return bcrypt.hash(code, BCRYPT_SALT_ROUNDS);
 }
+async function verifySecretCode(code, hash) {
+  if (!code || !hash) return false;
+  return bcrypt.compare(code, hash);
+}
 function generateTemporarySecretCode() {
-  return String(crypto3.randomInt(1e5, 1e6));
+  return String(crypto3.randomInt(1e3, 1e4));
+}
+async function generateUniqueTemporarySecretCode(auth, options = {}, excludeStudentId) {
+  const existingMap = await listStudentAuthRecords(auth, options);
+  const activeTempHashes = [];
+  for (const rec of existingMap.values()) {
+    if (rec.id !== excludeStudentId && rec.temp_code && rec.code_secret_hash) {
+      activeTempHashes.push(rec.code_secret_hash);
+    }
+  }
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const candidate = generateTemporarySecretCode();
+    let collided = false;
+    for (const hash of activeTempHashes) {
+      if (await verifySecretCode(candidate, hash)) {
+        collided = true;
+        break;
+      }
+    }
+    if (!collided) {
+      return candidate;
+    }
+  }
+  return generateTemporarySecretCode();
+}
+async function recordCodeResetLog(entry, auth, options = {}) {
+  const repo = getAdapter(options);
+  const logId = `reset_${crypto3.randomUUID().replace(/-/g, "").slice(0, 24)}`;
+  await repo.setDoc(
+    CODE_RESET_LOGS_COLLECTION,
+    logId,
+    {
+      eleveId: entry.eleveId.slice(0, 120),
+      username: entry.username.slice(0, 120),
+      resetBy: entry.resetBy.slice(0, 180),
+      resetByUid: entry.resetByUid ? entry.resetByUid.slice(0, 128) : null,
+      resetAt: entry.resetAt.slice(0, 40)
+    },
+    auth
+  );
 }
 function extractBearerToken(authorizationHeader) {
   const header = String(authorizationHeader ?? "").trim();
@@ -732,8 +776,11 @@ function studentAuthFromFirestoreDoc(docId, data) {
     avatar: sanitizeAvatar(data.avatar),
     code_secret_hash: hash,
     must_change_code_secret: Boolean(data.must_change_code_secret ?? !hash),
+    temp_code: Boolean(data.temp_code),
     failed_attempts: failedAttempts,
     locked_until: lockedUntil,
+    last_reset_by: toNullableString(data.last_reset_by, 180),
+    last_reset_at: toNullableString(data.last_reset_at, 40),
     updated_at: String(data.updatedAt ?? data.updated_at ?? (/* @__PURE__ */ new Date()).toISOString()).slice(0, 40)
   };
 }
@@ -747,9 +794,12 @@ function studentAuthToFirestoreDoc(record) {
     groupe: sanitizeGroupe(record.groupe),
     avatar: sanitizeAvatar(record.avatar),
     code_secret_hash: record.code_secret_hash ? record.code_secret_hash.slice(0, 200) : null,
-    must_change_code_secret: Boolean(record.must_change_code_secret || !record.code_secret_hash),
+    must_change_code_secret: Boolean(record.must_change_code_secret || record.temp_code || !record.code_secret_hash),
+    temp_code: Boolean(record.temp_code),
     failed_attempts: Math.min(10, Math.max(0, Math.trunc(record.failed_attempts || 0))),
     locked_until: typeof record.locked_until === "number" && Number.isFinite(record.locked_until) ? Math.trunc(record.locked_until) : null,
+    last_reset_by: record.last_reset_by ? record.last_reset_by.slice(0, 180) : null,
+    last_reset_at: record.last_reset_at ? record.last_reset_at.slice(0, 40) : null,
     updatedAt: String(record.updated_at || (/* @__PURE__ */ new Date()).toISOString()).slice(0, 40)
   };
 }
@@ -825,8 +875,11 @@ async function upsertStudentDirectoryInFirestore(entries, auth, nowIso, options 
         avatar: clean.avatar ?? "garcon",
         code_secret_hash: null,
         must_change_code_secret: true,
+        temp_code: false,
         failed_attempts: 0,
         locked_until: null,
+        last_reset_by: null,
+        last_reset_at: null,
         updated_at: nowIso
       };
       studentsMap.set(created.id, created);
@@ -975,7 +1028,7 @@ function sanitizeStudentListFromBody(raw) {
   }
   return list;
 }
-async function handleProfResetCode(req, res, options = {}) {
+async function executeStudentCodeReset(req, res, options, requireStrictAdmin) {
   try {
     applySecurityHeaders(req, res);
     if (String(req.method ?? "GET").toUpperCase() !== "POST") {
@@ -995,16 +1048,24 @@ async function handleProfResetCode(req, res, options = {}) {
       });
       return;
     }
-    const profBearerToken = extractBearerToken(req.headers?.authorization);
-    if (!profBearerToken) {
-      sendJson(res, 401, {
+    if (requireStrictAdmin && authResult.user.role !== "admin") {
+      sendJson(res, 403, {
         ok: false,
-        errorCode: "AUTH_ERROR",
-        error: "Jeton Bearer professeur manquant."
+        errorCode: "ADMIN_REQUIRED",
+        error: "Acc\xE8s refus\xE9 : seul l\u2019administrateur peut r\xE9initialiser le code d\u2019un \xE9l\xE8ve."
       });
       return;
     }
-    const profAuth = { kind: "bearer", token: profBearerToken };
+    const bearerToken = extractBearerToken(req.headers?.authorization);
+    if (!bearerToken) {
+      sendJson(res, 401, {
+        ok: false,
+        errorCode: "AUTH_ERROR",
+        error: "Jeton Bearer administrateur manquant."
+      });
+      return;
+    }
+    const firestoreAuth = { kind: "bearer", token: bearerToken };
     const parsed = await readJsonBody(req);
     if (!parsed.ok) {
       sendJson(res, parsed.status, { ok: false, error: parsed.error });
@@ -1020,31 +1081,63 @@ async function handleProfResetCode(req, res, options = {}) {
     if (parsed.body.student && typeof parsed.body.student === "object") {
       const list = sanitizeStudentListFromBody([parsed.body.student]);
       if (list.length > 0) {
-        await upsertStudentDirectoryInFirestore(list, profAuth, nowIso, options);
+        await upsertStudentDirectoryInFirestore(list, firestoreAuth, nowIso, options);
       }
     }
-    const record = await getStudentAuthRecord(eleveId, profAuth, options);
+    const record = await getStudentAuthRecord(eleveId, firestoreAuth, options);
     if (!record) {
       sendJson(res, 404, { ok: false, error: "\xC9l\xE8ve introuvable." });
       return;
     }
-    const temporaryCode = generateTemporarySecretCode();
+    const temporaryCode = await generateUniqueTemporarySecretCode(
+      firestoreAuth,
+      options,
+      record.id
+    );
     record.code_secret_hash = await hashSecretCode(temporaryCode);
     record.must_change_code_secret = true;
+    record.temp_code = true;
     record.failed_attempts = 0;
     record.locked_until = null;
+    record.last_reset_by = authResult.user.email;
+    record.last_reset_at = nowIso;
     record.updated_at = nowIso;
-    await saveStudentAuthRecord(record, profAuth, options);
+    await saveStudentAuthRecord(record, firestoreAuth, options);
+    await recordCodeResetLog(
+      {
+        eleveId: record.id,
+        username: record.username,
+        resetBy: authResult.user.email,
+        resetByUid: authResult.user.uid,
+        resetAt: nowIso
+      },
+      firestoreAuth,
+      options
+    );
+    console.info("[ROBOTIX CODE RESET]", {
+      resetBy: authResult.user.email,
+      username: record.username,
+      eleveId: record.id,
+      resetAt: nowIso
+    });
     sendJson(res, 200, {
       ok: true,
       eleveId: record.id,
       username: record.username,
       temporaryCode,
-      message: "Code secret r\xE9initialis\xE9. L'\xE9l\xE8ve devra choisir un nouveau code \xE0 sa prochaine connexion."
+      mustChangeCode: true,
+      mustChangeCodeSecret: true,
+      tempCode: true,
+      resetBy: authResult.user.email,
+      resetAt: nowIso,
+      message: `Nouveau code temporaire pour ${record.username} : ${temporaryCode} - Donne-le \xE0 l'\xE9l\xE8ve, il devra le changer.`
     });
   } catch (err) {
     sendFirestoreError(res, err, "Impossible de r\xE9initialiser le code secret dans Firestore.");
   }
+}
+async function handleProfResetCode(req, res, options = {}) {
+  await executeStudentCodeReset(req, res, options, false);
 }
 
 // api/prof/eleve/reset-code.ts.entry.ts

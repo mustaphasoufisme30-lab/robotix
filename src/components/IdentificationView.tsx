@@ -130,7 +130,7 @@ export function IdentificationView({
     setupToken?: string;
     sessionToken?: string;
     student: StudentAuthProfile;
-    reason: 'first_time' | 'prof_reset';
+    reason: 'first_time' | 'temp_code';
   } | null>(null);
   const [setupNewCode, setSetupNewCode] = useState('');
   const [setupConfirmCode, setSetupConfirmCode] = useState('');
@@ -146,7 +146,7 @@ export function IdentificationView({
         username: forcedCodeChange.username,
         sessionToken: forcedCodeChange.sessionToken,
         student: forcedCodeChange.student,
-        reason: 'prof_reset' as const,
+        reason: 'temp_code' as const,
       }
     : setupState;
 
@@ -207,12 +207,12 @@ export function IdentificationView({
         return;
       }
 
-      if (result.mustChangeCodeSecret) {
+      if (result.mustChangeCode || result.tempCode || result.mustChangeCodeSecret) {
         setSetupState({
           username: result.student.username,
           sessionToken: result.token,
           student: result.student,
-          reason: 'prof_reset',
+          reason: 'temp_code',
         });
         setSetupNewCode('');
         setSetupConfirmCode('');
@@ -243,6 +243,14 @@ export function IdentificationView({
     }
     if (setupNewCode !== setupConfirmCode) {
       setSetupError('Les deux codes ne correspondent pas.');
+      return;
+    }
+    if (
+      activeSetup.reason === 'temp_code' &&
+      loginCodeSecret &&
+      setupNewCode === loginCodeSecret
+    ) {
+      setSetupError('Choisis un nouveau code personnel différent du code temporaire.');
       return;
     }
 
@@ -501,11 +509,13 @@ export function IdentificationView({
                     data-testid="setup-secret-code-title"
                     className="font-display text-2xl font-extrabold text-slate-900"
                   >
-                    Crée ton code secret pour sécuriser ton compte
+                    {activeSetup.reason === 'temp_code'
+                      ? "C'est un code temporaire, choisis ton nouveau code personnel"
+                      : 'Crée ton code secret pour sécuriser ton compte'}
                   </h2>
                   <p className="text-sm text-slate-600">
-                    {activeSetup.reason === 'prof_reset'
-                      ? 'Ton professeur a réinitialisé ton accès. Choisis un nouveau code personnel (4 à 8 chiffres).'
+                    {activeSetup.reason === 'temp_code'
+                      ? 'Pour protéger ton compte, choisis un nouveau code personnel (4 à 8 chiffres) avant d’accéder à ton tableau de bord.'
                       : 'C’est ta première connexion ! Choisis un code secret personnel de 4 à 8 chiffres que personne d’autre ne connaît.'}
                   </p>
                 </div>
@@ -541,7 +551,9 @@ export function IdentificationView({
                       htmlFor="setup-new-code"
                       className="block text-sm font-semibold text-slate-700 mb-1.5"
                     >
-                      Code secret (4 à 8 chiffres)
+                      {activeSetup.reason === 'temp_code'
+                        ? 'Nouveau code (4 à 8 chiffres)'
+                        : 'Code secret (4 à 8 chiffres)'}
                     </label>
                     <input
                       id="setup-new-code"
@@ -567,7 +579,7 @@ export function IdentificationView({
                       htmlFor="setup-confirm-code"
                       className="block text-sm font-semibold text-slate-700 mb-1.5"
                     >
-                      Confirmer code secret
+                      {activeSetup.reason === 'temp_code' ? 'Confirmer' : 'Confirmer code secret'}
                     </label>
                     <input
                       id="setup-confirm-code"
@@ -1066,6 +1078,12 @@ export function IdentificationView({
                               placeholder="•••• (vide si 1ère connexion)"
                               className="w-full px-4 py-2.5 rounded-xl border border-emerald-200 bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200 outline-none font-mono tracking-[0.25em] text-slate-900"
                             />
+                            <p
+                              data-testid="forgot-code-hint"
+                              className="mt-1.5 text-xs font-medium text-slate-500"
+                            >
+                              Code oublié ? Demande à ton prof.
+                            </p>
                           </div>
                         </div>
 

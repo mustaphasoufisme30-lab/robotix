@@ -21,6 +21,7 @@ import {
 export const STUDENT_AUTH_COLLECTION = 'student_auth';
 export const NOTES_INFORMATIQUE_COLLECTION = 'notes_informatique';
 export const STUDENTS_DIRECTORY_COLLECTION = 'students';
+export const CODE_RESET_LOGS_COLLECTION = 'student_code_reset_logs';
 
 export const MAX_FAILED_LOGIN_ATTEMPTS = 3;
 export const LOCKOUT_DURATION_MS = 15 * 60 * 1000;
@@ -39,8 +40,11 @@ export interface StoredStudentAuthRecord {
   avatar: AvatarKey;
   code_secret_hash: string | null;
   must_change_code_secret: boolean;
+  temp_code: boolean;
   failed_attempts: number;
   locked_until: number | null;
+  last_reset_by: string | null;
+  last_reset_at: string | null;
   updated_at: string;
 }
 
@@ -145,7 +149,64 @@ export async function verifySecretCode(code: string, hash: string): Promise<bool
 }
 
 export function generateTemporarySecretCode(): string {
-  return String(crypto.randomInt(100000, 1000000));
+  return String(crypto.randomInt(1000, 10000));
+}
+
+export async function generateUniqueTemporarySecretCode(
+  auth: FirestoreAuthMode,
+  options: StudentAuthStoreOptions = {},
+  excludeStudentId?: string
+): Promise<string> {
+  const existingMap = await listStudentAuthRecords(auth, options);
+  const activeTempHashes: string[] = [];
+  for (const rec of existingMap.values()) {
+    if (rec.id !== excludeStudentId && rec.temp_code && rec.code_secret_hash) {
+      activeTempHashes.push(rec.code_secret_hash);
+    }
+  }
+
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const candidate = generateTemporarySecretCode();
+    let collided = false;
+    for (const hash of activeTempHashes) {
+      if (await verifySecretCode(candidate, hash)) {
+        collided = true;
+        break;
+      }
+    }
+    if (!collided) {
+      return candidate;
+    }
+  }
+
+  return generateTemporarySecretCode();
+}
+
+export async function recordCodeResetLog(
+  entry: {
+    eleveId: string;
+    username: string;
+    resetBy: string;
+    resetByUid?: string | null;
+    resetAt: string;
+  },
+  auth: FirestoreAuthMode,
+  options: StudentAuthStoreOptions = {}
+): Promise<void> {
+  const repo = getAdapter(options);
+  const logId = `reset_${crypto.randomUUID().replace(/-/g, '').slice(0, 24)}`;
+  await repo.setDoc(
+    CODE_RESET_LOGS_COLLECTION,
+    logId,
+    {
+      eleveId: entry.eleveId.slice(0, 120),
+      username: entry.username.slice(0, 120),
+      resetBy: entry.resetBy.slice(0, 180),
+      resetByUid: entry.resetByUid ? entry.resetByUid.slice(0, 128) : null,
+      resetAt: entry.resetAt.slice(0, 40),
+    },
+    auth
+  );
 }
 
 export function parseGradeInput(
@@ -371,8 +432,11 @@ export function studentAuthFromFirestoreDoc(
     avatar: sanitizeAvatar(data.avatar),
     code_secret_hash: hash,
     must_change_code_secret: Boolean(data.must_change_code_secret ?? !hash),
+    temp_code: Boolean(data.temp_code),
     failed_attempts: failedAttempts,
     locked_until: lockedUntil,
+    last_reset_by: toNullableString(data.last_reset_by, 180),
+    last_reset_at: toNullableString(data.last_reset_at, 40),
     updated_at: String(data.updatedAt ?? data.updated_at ?? new Date().toISOString()).slice(0, 40),
   };
 }
@@ -389,12 +453,15 @@ export function studentAuthToFirestoreDoc(
     groupe: sanitizeGroupe(record.groupe),
     avatar: sanitizeAvatar(record.avatar),
     code_secret_hash: record.code_secret_hash ? record.code_secret_hash.slice(0, 200) : null,
-    must_change_code_secret: Boolean(record.must_change_code_secret || !record.code_secret_hash),
+    must_change_code_secret: Boolean(record.must_change_code_secret || record.temp_code || !record.code_secret_hash),
+    temp_code: Boolean(record.temp_code),
     failed_attempts: Math.min(10, Math.max(0, Math.trunc(record.failed_attempts || 0))),
     locked_until:
       typeof record.locked_until === 'number' && Number.isFinite(record.locked_until)
         ? Math.trunc(record.locked_until)
         : null,
+    last_reset_by: record.last_reset_by ? record.last_reset_by.slice(0, 180) : null,
+    last_reset_at: record.last_reset_at ? record.last_reset_at.slice(0, 40) : null,
     updatedAt: String(record.updated_at || new Date().toISOString()).slice(0, 40),
   };
 }
@@ -476,6 +543,7 @@ function ensureUniqueUsername(
 export function toPublicStudentProfile(
   record: StoredStudentAuthRecord
 ): StudentAuthProfile {
+  const mustChange = Boolean(record.must_change_code_secret || record.temp_code || !record.code_secret_hash);
   return {
     id: record.id,
     username: record.username,
@@ -484,7 +552,9 @@ export function toPublicStudentProfile(
     classe: record.classe,
     groupe: record.groupe,
     avatar: record.avatar,
-    mustChangeCodeSecret: Boolean(record.must_change_code_secret || !record.code_secret_hash),
+    mustChangeCodeSecret: mustChange,
+    mustChangeCode: mustChange,
+    tempCode: Boolean(record.temp_code),
   };
 }
 
@@ -493,6 +563,7 @@ export function toStudentSecuritySummary(
   nowMs: number
 ): StudentSecuritySummary {
   const isLocked = typeof record.locked_until === 'number' && record.locked_until > nowMs;
+  const mustChange = Boolean(record.must_change_code_secret || record.temp_code || !record.code_secret_hash);
   return {
     eleveId: record.id,
     username: record.username,
@@ -501,10 +572,14 @@ export function toStudentSecuritySummary(
     classe: record.classe,
     groupe: record.groupe,
     hasCodeSecret: Boolean(record.code_secret_hash),
-    mustChangeCodeSecret: Boolean(record.must_change_code_secret || !record.code_secret_hash),
+    mustChangeCodeSecret: mustChange,
+    mustChangeCode: mustChange,
+    tempCode: Boolean(record.temp_code),
     failedAttempts: isLocked ? record.failed_attempts : 0,
     isLocked,
     lockedUntil: isLocked && record.locked_until ? new Date(record.locked_until).toISOString() : null,
+    lastResetBy: record.last_reset_by ?? null,
+    lastResetAt: record.last_reset_at ?? null,
   };
 }
 
@@ -701,8 +776,11 @@ export async function upsertStudentDirectoryInFirestore(
         avatar: clean.avatar ?? 'garcon',
         code_secret_hash: null,
         must_change_code_secret: true,
+        temp_code: false,
         failed_attempts: 0,
         locked_until: null,
+        last_reset_by: null,
+        last_reset_at: null,
         updated_at: nowIso,
       };
       studentsMap.set(created.id, created);

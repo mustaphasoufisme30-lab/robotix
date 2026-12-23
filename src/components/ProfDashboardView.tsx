@@ -25,6 +25,7 @@ import {
   Plus,
   Bot,
   GraduationCap,
+  KeyRound,
 } from 'lucide-react';
 import type {
   AiQuotaConfig,
@@ -72,6 +73,8 @@ import { ProfInformatiqueNotesSection } from './ProfInformatiqueNotesSection';
 import { useLanguage } from '../context/LanguageContext';
 import { formatLevelForLang, formatTargetGroupForLang } from '../utils/i18n';
 import { sanitizeSafeUrl } from '../utils/security';
+import { getProfIdToken } from '../firebase';
+import { resetStudentSecretCode } from '../utils/studentApi';
 
 async function copyToClipboard(text: string): Promise<boolean> {
   try {
@@ -233,6 +236,41 @@ export function ProfDashboardView({
   const [deletingResult, setDeletingResult] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [regenBusyId, setRegenBusyId] = useState<string | null>(null);
+  const [resetCodeBusyId, setResetCodeBusyId] = useState<string | null>(null);
+  const [resetCodeError, setResetCodeError] = useState<string | null>(null);
+  const [resetCodeModal, setResetCodeModal] = useState<{
+    studentName: string;
+    username: string;
+    temporaryCode: string;
+    copied: boolean;
+  } | null>(null);
+
+  const handleResetStudentLoginCode = async (st: Student) => {
+    setResetCodeBusyId(st.id);
+    setResetCodeError(null);
+    try {
+      const token = await getProfIdToken();
+      if (!token) {
+        setResetCodeError('Session administrateur expirée. Reconnecte-toi avec Google.');
+        return;
+      }
+      const res = await resetStudentSecretCode(token, st);
+      if (!res.ok) {
+        setResetCodeError(res.error);
+        return;
+      }
+      setResetCodeModal({
+        studentName: `${st.prenom} ${st.nom}`.trim(),
+        username: res.username,
+        temporaryCode: res.temporaryCode,
+        copied: false,
+      });
+    } catch {
+      setResetCodeError('Impossible de réinitialiser le code élève pour le moment.');
+    } finally {
+      setResetCodeBusyId(null);
+    }
+  };
 
   // Édition et ajout de notes depuis le modal détail élève & l'onglet Résultats
   const [editingResultId, setEditingResultId] = useState<string | null>(null);
@@ -581,6 +619,24 @@ export function ProfDashboardView({
             </div>
           </div>
 
+          {resetCodeError && (
+            <div
+              role="alert"
+              data-testid="reset-student-code-error"
+              className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-bold text-rose-800"
+            >
+              <span>{resetCodeError}</span>
+              <button
+                type="button"
+                onClick={() => setResetCodeError(null)}
+                aria-label="Fermer l'erreur"
+                className="p-1 rounded-lg text-rose-600 hover:bg-rose-100 transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
           {/* Barre de recherche instantanée + filtre par classe + groupe + bouton Effacer */}
           <div
             data-testid="validated-students-filter-bar"
@@ -811,6 +867,22 @@ export function ProfDashboardView({
                                 {st.codeEleve ? 'Régénérer le code' : 'Générer le code'}
                               </span>
                             </button>
+                            {isAdmin && (
+                              <button
+                                type="button"
+                                data-testid={`reset-student-code-btn-${st.id}`}
+                                disabled={resetCodeBusyId === st.id}
+                                onClick={() => void handleResetStudentLoginCode(st)}
+                                title="Réinitialiser le code personnel de connexion Robotix de l'élève"
+                                className="px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 disabled:opacity-50 text-indigo-800 border border-indigo-200 text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap"
+                              >
+                                <KeyRound
+                                  className={`w-3.5 h-3.5 ${resetCodeBusyId === st.id ? 'animate-pulse' : ''}`}
+                                  aria-hidden="true"
+                                />
+                                <span>Réinitialiser le code</span>
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => openStudentModal(st)}
@@ -840,7 +912,7 @@ export function ProfDashboardView({
 
       {/* SECTION 1A : NOTES INFORMATIQUE (S1 / S2 + HISTORIQUE + RÉINITIALISATION CODE) */}
       {section === 'notes_informatique' && (
-        <ProfInformatiqueNotesSection students={students} />
+        <ProfInformatiqueNotesSection students={students} isAdmin={isAdmin} />
       )}
 
       {/* SECTION 1B : RÉSULTATS DES ÉVALUATIONS ET EXERCICES FILTRÉS PAR CLASSE ET GROUPE */}
@@ -2242,6 +2314,82 @@ export function ProfDashboardView({
                 className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-sm font-bold transition-colors"
               >
                 {deletingResult ? 'Suppression…' : 'Oui'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL CODE TEMPORAIRE APRÈS RÉINITIALISATION PAR L'ADMIN */}
+      {resetCodeModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="reset-temp-code-title"
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="bg-white rounded-3xl border border-indigo-200 shadow-xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <h3
+                id="reset-temp-code-title"
+                className="font-display text-lg font-extrabold text-slate-900 flex items-center gap-2"
+              >
+                <KeyRound className="w-5 h-5 text-indigo-600 shrink-0" aria-hidden="true" />
+                <span>Code temporaire généré</span>
+              </h3>
+              <button
+                type="button"
+                aria-label="Fermer"
+                onClick={() => setResetCodeModal(null)}
+                className="p-1.5 rounded-xl hover:bg-slate-100 text-slate-500"
+              >
+                <X className="w-5 h-5" aria-hidden="true" />
+              </button>
+            </div>
+
+            <p
+              data-testid="reset-temp-code-message"
+              className="text-sm text-slate-700 leading-relaxed"
+            >
+              Nouveau code temporaire pour{' '}
+              <strong className="font-mono text-slate-900">{resetCodeModal.username}</strong> :{' '}
+              <strong className="font-mono text-indigo-700">{resetCodeModal.temporaryCode}</strong>{' '}
+              - Donne-le à l&apos;élève, il devra le changer.
+            </p>
+
+            <div className="rounded-2xl bg-indigo-50 border border-indigo-200 p-4 text-center space-y-1.5">
+              <div className="text-xs font-bold text-indigo-900">
+                Identifiant : <span className="font-mono">{resetCodeModal.username}</span>
+              </div>
+              <div className="font-mono text-3xl font-extrabold tracking-[0.35em] text-indigo-950 select-all">
+                {resetCodeModal.temporaryCode}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={async () => {
+                  await copyToClipboard(
+                    `Nouveau code temporaire pour ${resetCodeModal.username} : ${resetCodeModal.temporaryCode} - Donne-le à l'élève, il devra le changer.`
+                  );
+                  setResetCodeModal((prev) => (prev ? { ...prev, copied: true } : null));
+                }}
+                className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                {resetCodeModal.copied ? (
+                  <Check className="w-4 h-4" aria-hidden="true" />
+                ) : (
+                  <Copy className="w-4 h-4" aria-hidden="true" />
+                )}
+                <span>{resetCodeModal.copied ? 'Copié' : 'Copier'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setResetCodeModal(null)}
+                className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold"
+              >
+                Fermer
               </button>
             </div>
           </div>

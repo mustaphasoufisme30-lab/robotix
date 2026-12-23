@@ -454,7 +454,10 @@ export default function App() {
   };
 
   const isStudentForceCodeChange = Boolean(
-    activeStudent && studentAuthProfile?.mustChangeCodeSecret
+    activeStudent &&
+      (studentAuthProfile?.mustChangeCodeSecret ||
+        studentAuthProfile?.mustChangeCode ||
+        studentAuthProfile?.tempCode)
   );
   const isAuthenticated =
     (Boolean(activeStudent) && Boolean(studentSessionToken) && !isStudentForceCodeChange) ||

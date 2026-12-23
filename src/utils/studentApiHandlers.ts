@@ -13,12 +13,13 @@ import {
   LOCKOUT_DURATION_MS,
   MAX_FAILED_LOGIN_ATTEMPTS,
   extractBearerToken,
-  generateTemporarySecretCode,
+  generateUniqueTemporarySecretCode,
   getStudentAuthRecord,
   getStudentReadOnlyNotes,
   hashSecretCode,
   isValidSecretCode,
   listProfInformatiqueRecords,
+  recordCodeResetLog,
   resolveOrSeedStudentForLogin,
   saveInformatiqueNotesInFirestore,
   saveStudentAuthRecord,
@@ -345,10 +346,13 @@ export async function handleEleveLogin(
       nowMs,
     });
 
+    const mustChange = Boolean(record.must_change_code_secret || record.temp_code);
     sendJson(res, 200, {
       ok: true,
       token,
-      mustChangeCodeSecret: Boolean(record.must_change_code_secret),
+      mustChangeCodeSecret: mustChange,
+      mustChangeCode: mustChange,
+      tempCode: Boolean(record.temp_code),
       student: toPublicStudentProfile(record),
     });
   } catch (err) {
@@ -439,6 +443,7 @@ export async function handleEleveSetCodeSecret(
 
       record.code_secret_hash = await hashSecretCode(newCode);
       record.must_change_code_secret = false;
+      record.temp_code = false;
       record.failed_attempts = 0;
       record.locked_until = null;
       record.updated_at = new Date(nowMs).toISOString();
@@ -451,6 +456,9 @@ export async function handleEleveSetCodeSecret(
       sendJson(res, 200, {
         ok: true,
         token,
+        mustChangeCodeSecret: false,
+        mustChangeCode: false,
+        tempCode: false,
         student: toPublicStudentProfile(record),
         message: 'Ton code secret a été créé !',
       });
@@ -482,8 +490,23 @@ export async function handleEleveSetCodeSecret(
       return;
     }
 
+    const requiresForcedChange = Boolean(record.must_change_code_secret || record.temp_code);
+
+    // Changement forcé après code temporaire : le nouveau code doit être différent du code temporaire
+    if (requiresForcedChange && record.code_secret_hash) {
+      const sameAsTemp = await verifySecretCode(newCode, record.code_secret_hash);
+      if (sameAsTemp) {
+        sendJson(res, 400, {
+          ok: false,
+          errorCode: 'TEMP_CODE_REUSE_FORBIDDEN',
+          error: 'Choisis un nouveau code personnel différent du code temporaire.',
+        });
+        return;
+      }
+    }
+
     // Changement volontaire depuis Mon Profil -> ancien code OBLIGATOIRE
-    if (!record.must_change_code_secret && record.code_secret_hash) {
+    if (!requiresForcedChange && record.code_secret_hash) {
       if (!oldCode) {
         sendJson(res, 400, {
           ok: false,
@@ -505,6 +528,7 @@ export async function handleEleveSetCodeSecret(
 
     record.code_secret_hash = await hashSecretCode(newCode);
     record.must_change_code_secret = false;
+    record.temp_code = false;
     record.failed_attempts = 0;
     record.locked_until = null;
     record.updated_at = new Date(nowMs).toISOString();
@@ -517,6 +541,9 @@ export async function handleEleveSetCodeSecret(
     sendJson(res, 200, {
       ok: true,
       token,
+      mustChangeCodeSecret: false,
+      mustChangeCode: false,
+      tempCode: false,
       student: toPublicStudentProfile(record),
       message: 'Ton code secret a bien été mis à jour !',
     });
@@ -564,7 +591,7 @@ export async function handleEleveMesNotes(
       return;
     }
 
-    if (record.must_change_code_secret || !record.code_secret_hash) {
+    if (record.must_change_code_secret || record.temp_code || !record.code_secret_hash) {
       sendJson(res, 403, {
         ok: false,
         errorCode: 'CODE_CHANGE_REQUIRED',
@@ -722,89 +749,149 @@ export async function handleProfNotes(
   }
 }
 
-// POST /api/prof/eleve/reset-code
-export async function handleProfResetCode(
+async function executeStudentCodeReset(
   req: ApiNodeRequest,
   res: ServerResponse,
-  options: StudentGradesHandlerOptions = {}
+  options: StudentGradesHandlerOptions,
+  requireStrictAdmin: boolean
 ): Promise<void> {
   try {
-  applySecurityHeaders(req, res);
-  if (String(req.method ?? 'GET').toUpperCase() !== 'POST') {
-    res.setHeader('Allow', 'POST');
-    sendJson(res, 405, { ok: false, error: 'Méthode HTTP non autorisée (POST requis).' });
-    return;
-  }
+    applySecurityHeaders(req, res);
+    if (String(req.method ?? 'GET').toUpperCase() !== 'POST') {
+      res.setHeader('Allow', 'POST');
+      sendJson(res, 405, { ok: false, error: 'Méthode HTTP non autorisée (POST requis).' });
+      return;
+    }
 
-  const authResult = await verifyFirebaseIdToken(
-    req.headers?.authorization,
-    options.verifyTokenOptions
-  );
-  if (!authResult.ok) {
-    sendJson(res, authResult.status, {
-      ok: false,
-      errorCode: 'AUTH_ERROR',
-      error: authResult.error,
-    });
-    return;
-  }
+    const authResult = await verifyFirebaseIdToken(
+      req.headers?.authorization,
+      options.verifyTokenOptions
+    );
+    if (!authResult.ok) {
+      sendJson(res, authResult.status, {
+        ok: false,
+        errorCode: 'AUTH_ERROR',
+        error: authResult.error,
+      });
+      return;
+    }
 
-  const profBearerToken = extractBearerToken(req.headers?.authorization);
-  if (!profBearerToken) {
-    sendJson(res, 401, {
-      ok: false,
-      errorCode: 'AUTH_ERROR',
-      error: 'Jeton Bearer professeur manquant.',
-    });
-    return;
-  }
+    if (requireStrictAdmin && authResult.user.role !== 'admin') {
+      sendJson(res, 403, {
+        ok: false,
+        errorCode: 'ADMIN_REQUIRED',
+        error: 'Accès refusé : seul l’administrateur peut réinitialiser le code d’un élève.',
+      });
+      return;
+    }
 
-  const profAuth: FirestoreAuthMode = { kind: 'bearer', token: profBearerToken };
+    const bearerToken = extractBearerToken(req.headers?.authorization);
+    if (!bearerToken) {
+      sendJson(res, 401, {
+        ok: false,
+        errorCode: 'AUTH_ERROR',
+        error: 'Jeton Bearer administrateur manquant.',
+      });
+      return;
+    }
 
-  const parsed = await readJsonBody(req);
-  if (!parsed.ok) {
-    sendJson(res, parsed.status, { ok: false, error: parsed.error });
-    return;
-  }
+    const firestoreAuth: FirestoreAuthMode = { kind: 'bearer', token: bearerToken };
 
-  const eleveId = String(parsed.body.eleveId ?? '').trim();
-  if (!eleveId || eleveId.length > 120 || !/^[A-Za-z0-9_-]+$/.test(eleveId)) {
-    sendJson(res, 400, { ok: false, error: 'Identifiant élève invalide.' });
-    return;
-  }
+    const parsed = await readJsonBody(req);
+    if (!parsed.ok) {
+      sendJson(res, parsed.status, { ok: false, error: parsed.error });
+      return;
+    }
 
-  const nowMs = (options.nowMs ?? Date.now)();
+    const eleveId = String(parsed.body.eleveId ?? '').trim();
+    if (!eleveId || eleveId.length > 120 || !/^[A-Za-z0-9_-]+$/.test(eleveId)) {
+      sendJson(res, 400, { ok: false, error: 'Identifiant élève invalide.' });
+      return;
+    }
+
+    const nowMs = (options.nowMs ?? Date.now)();
     const nowIso = new Date(nowMs).toISOString();
 
+    // Synchronisation uniquement dans student_auth (ne touche jamais la collection students ni codeEleve)
     if (parsed.body.student && typeof parsed.body.student === 'object') {
       const list = sanitizeStudentListFromBody([parsed.body.student]);
       if (list.length > 0) {
-        await upsertStudentDirectoryInFirestore(list, profAuth, nowIso, options);
+        await upsertStudentDirectoryInFirestore(list, firestoreAuth, nowIso, options);
       }
     }
 
-    const record = await getStudentAuthRecord(eleveId, profAuth, options);
+    const record = await getStudentAuthRecord(eleveId, firestoreAuth, options);
     if (!record) {
       sendJson(res, 404, { ok: false, error: 'Élève introuvable.' });
       return;
     }
 
-    const temporaryCode = generateTemporarySecretCode();
+    const temporaryCode = await generateUniqueTemporarySecretCode(
+      firestoreAuth,
+      options,
+      record.id
+    );
     record.code_secret_hash = await hashSecretCode(temporaryCode);
     record.must_change_code_secret = true;
+    record.temp_code = true;
     record.failed_attempts = 0;
     record.locked_until = null;
+    record.last_reset_by = authResult.user.email;
+    record.last_reset_at = nowIso;
     record.updated_at = nowIso;
-    await saveStudentAuthRecord(record, profAuth, options);
+    await saveStudentAuthRecord(record, firestoreAuth, options);
+
+    await recordCodeResetLog(
+      {
+        eleveId: record.id,
+        username: record.username,
+        resetBy: authResult.user.email,
+        resetByUid: authResult.user.uid,
+        resetAt: nowIso,
+      },
+      firestoreAuth,
+      options
+    );
+
+    // Journal serveur sans jamais écrire le code temporaire ni son hash
+    console.info('[ROBOTIX CODE RESET]', {
+      resetBy: authResult.user.email,
+      username: record.username,
+      eleveId: record.id,
+      resetAt: nowIso,
+    });
 
     sendJson(res, 200, {
       ok: true,
       eleveId: record.id,
       username: record.username,
       temporaryCode,
-      message: "Code secret réinitialisé. L'élève devra choisir un nouveau code à sa prochaine connexion.",
+      mustChangeCode: true,
+      mustChangeCodeSecret: true,
+      tempCode: true,
+      resetBy: authResult.user.email,
+      resetAt: nowIso,
+      message: `Nouveau code temporaire pour ${record.username} : ${temporaryCode} - Donne-le à l'élève, il devra le changer.`,
     });
   } catch (err) {
     sendFirestoreError(res, err, 'Impossible de réinitialiser le code secret dans Firestore.');
   }
+}
+
+// POST /api/admin/robotix/reset-code (Administrateur uniquement)
+export async function handleAdminRobotixResetCode(
+  req: ApiNodeRequest,
+  res: ServerResponse,
+  options: StudentGradesHandlerOptions = {}
+): Promise<void> {
+  await executeStudentCodeReset(req, res, options, true);
+}
+
+// POST /api/prof/eleve/reset-code (Conservé pour compatibilité)
+export async function handleProfResetCode(
+  req: ApiNodeRequest,
+  res: ServerResponse,
+  options: StudentGradesHandlerOptions = {}
+): Promise<void> {
+  await executeStudentCodeReset(req, res, options, false);
 }

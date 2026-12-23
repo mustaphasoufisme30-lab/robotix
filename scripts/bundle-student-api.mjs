@@ -23,6 +23,10 @@ const ROUTES = [
     outFile: 'api/prof/eleve/reset-code.ts',
     exportName: 'handleProfResetCode',
   },
+  {
+    outFile: 'api/admin/robotix/reset-code.ts',
+    exportName: 'handleAdminRobotixResetCode',
+  },
 ];
 
 const BANNER = `// Auto-generated self-contained Vercel serverless handler from src/utils/studentApiHandlers.ts
