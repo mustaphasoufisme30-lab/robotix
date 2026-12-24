@@ -4,7 +4,6 @@ import {
   collection,
   deleteDoc,
   doc,
-  getCountFromServer,
   getDoc,
   getDocs,
   limit,
@@ -644,11 +643,10 @@ export function useRobotixData(options: UseRobotixDataOptions = {}) {
         return;
       }
 
-      // 3. Espace Professeur / Admin : lecture UNIQUE avec pagination élèves limit(20) + comptage exact (1 lecture)
+      // 3. Espace Professeur / Admin : un seul getDocs() pour charger TOUS les élèves validés (sans pagination, 0 onSnapshot)
       const [
         requestsRes,
         studentsRes,
-        studentsCountRes,
         parentsRes,
         lessonsRes,
         exercisesRes,
@@ -660,8 +658,7 @@ export function useRobotixData(options: UseRobotixDataOptions = {}) {
         aiQuotasRes,
       ] = await Promise.allSettled([
         getDocs(query(collection(db, 'requests'), limit(50))),
-        getDocs(query(collection(db, 'students'), limit(STUDENTS_PAGE_SIZE))),
-        getCountFromServer(collection(db, 'students')),
+        getDocs(collection(db, 'students')),
         getDocs(query(collection(db, 'parents'), limit(100))),
         getDocs(query(collection(db, 'lessons'), limit(100))),
         getDocs(query(collection(db, 'exercises'), limit(150))),
@@ -687,16 +684,16 @@ export function useRobotixData(options: UseRobotixDataOptions = {}) {
 
       if (studentsRes.status === 'fulfilled') {
         const docs = studentsRes.value.docs;
-        const list = sortStudentsDesc(docs.map((d) => mapStudentDoc(d.id, d.data())));
+        const list = [...docs.map((d) => mapStudentDoc(d.id, d.data()))].sort((a, b) => {
+          const nomCmp = (a.nom ?? '').localeCompare(b.nom ?? '', 'fr', { sensitivity: 'base' });
+          if (nomCmp !== 0) return nomCmp;
+          return (a.prenom ?? '').localeCompare(b.prenom ?? '', 'fr', { sensitivity: 'base' });
+        });
         studentsRef.current = list;
         setStudents(list);
-        lastStudentCursorRef.current = docs[docs.length - 1] ?? null;
-        setHasMoreStudents(docs.length === STUDENTS_PAGE_SIZE);
-        if (studentsCountRes.status === 'fulfilled') {
-          setTotalStudentsCount(studentsCountRes.value.data().count);
-        } else if (docs.length < STUDENTS_PAGE_SIZE) {
-          setTotalStudentsCount(docs.length);
-        }
+        lastStudentCursorRef.current = null;
+        setHasMoreStudents(false);
+        setTotalStudentsCount(list.length);
       } else {
         handleReadError('students', studentsRes.reason);
       }
