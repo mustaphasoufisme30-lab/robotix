@@ -15,6 +15,7 @@ import {
   type User,
 } from './firebase';
 import { useRobotixData } from './hooks/useRobotixData';
+import { StudentProfMessageModal } from './components/StudentProfMessageModal';
 import { useSeoMetadata } from './hooks/useSeoMetadata';
 import type { ActiveTab, Lesson, NiveauClasse, StudentAuthProfile } from './types';
 import {
@@ -1357,6 +1358,8 @@ export default function App() {
           }}
         />
       )}
+
+      {!isProfMode && !parentId && activeStudent && <StudentProfMessageModal />}
     </div>
   );
 }
