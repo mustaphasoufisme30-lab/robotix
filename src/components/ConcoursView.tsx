@@ -23,6 +23,9 @@ interface ConcoursViewProps {
   school: School | null;
   students: Student[];
   results: Result[];
+  loading?: boolean;
+  errorMessage?: string | null;
+  onRetry?: () => void;
   onBackHome: () => void;
 }
 
@@ -77,6 +80,9 @@ export function ConcoursView({
   school,
   students,
   results,
+  loading = false,
+  errorMessage = null,
+  onRetry,
   onBackHome,
 }: ConcoursViewProps) {
   const { t } = useLanguage();
@@ -156,7 +162,9 @@ export function ConcoursView({
                 <span>{school?.nomEcole || t.portalFooterSchool}</span>
                 <span aria-hidden="true">·</span>
                 <span className="tabular-nums">
-                  {t.concoursParticipantsCount(totalRankedStudents)}
+                  {loading
+                    ? 'Chargement du classement…'
+                    : t.concoursParticipantsCount(totalRankedStudents)}
                 </span>
               </div>
 
@@ -187,7 +195,39 @@ export function ConcoursView({
           </div>
         </section>
 
+        {/* État de chargement ou erreur de lecture du classement */}
+        {loading && (
+          <section
+            role="status"
+            data-testid="concours-loading-state"
+            className="rounded-3xl bg-white border border-slate-200 p-8 text-center shadow-xs space-y-3"
+          >
+            <div className="w-8 h-8 mx-auto rounded-full border-3 border-amber-200 border-t-amber-500 animate-spin" />
+            <p className="text-sm font-bold text-slate-600">Chargement du classement des élèves…</p>
+          </section>
+        )}
+
+        {!loading && errorMessage && (
+          <section
+            role="alert"
+            data-testid="concours-error-state"
+            className="rounded-3xl bg-amber-50 border border-amber-200 p-6 text-center space-y-3"
+          >
+            <p className="text-sm font-extrabold text-amber-900">{errorMessage}</p>
+            {onRetry && (
+              <button
+                type="button"
+                onClick={onRetry}
+                className="inline-flex items-center justify-center px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-extrabold transition-colors"
+              >
+                Réessayer
+              </button>
+            )}
+          </section>
+        )}
+
         {/* Grille des classements par classe : CP, CE1, CE2, CM1, CM2, 6ème */}
+        {!loading && (
         <section aria-label={t.concoursPageTitle}>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
             {classBoards.map((board) => {
@@ -286,6 +326,7 @@ export function ConcoursView({
             })}
           </div>
         </section>
+        )}
       </main>
 
       {/* Modale du classement complet d'une classe */}

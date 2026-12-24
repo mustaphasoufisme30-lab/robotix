@@ -13,6 +13,11 @@ import {
 import { createCsrfRateLimiter, handleAuthCsrf } from '../../api/auth/csrf';
 import { createContactRateLimiter, handleContact } from '../../api/contact';
 import {
+  createPublicClassementRateLimiter,
+  handlePublicClassement,
+  type PublicClassementOptions,
+} from '../../api/public/classement';
+import {
   createStudentAuthRateLimiter,
   handleAdminRobotixResetCode,
   handleEleveLogin,
@@ -35,6 +40,7 @@ export interface ApiRateLimiters {
   assistant: ReturnType<typeof createAssistantRateLimiter>;
   csrf: ReturnType<typeof createCsrfRateLimiter>;
   contact: ReturnType<typeof createContactRateLimiter>;
+  publicClassement: ReturnType<typeof createPublicClassementRateLimiter>;
   studentAuth: ReturnType<typeof createStudentAuthRateLimiter>;
 }
 
@@ -44,6 +50,7 @@ export function createIsolatedRateLimiters(): ApiRateLimiters {
     assistant: createAssistantRateLimiter(),
     csrf: createCsrfRateLimiter(),
     contact: createContactRateLimiter(),
+    publicClassement: createPublicClassementRateLimiter(),
     studentAuth: createStudentAuthRateLimiter(),
   };
 }
@@ -55,6 +62,7 @@ export async function handleVercelApiRoute(
   options: GeminiHandlerOptions & {
     assistantOptions?: AssistantHandlerOptions;
     studentGradesOptions?: StudentGradesHandlerOptions;
+    publicClassementOptions?: PublicClassementOptions;
   } = {},
   limiters: ApiRateLimiters = createIsolatedRateLimiters()
 ): Promise<void> {
@@ -80,6 +88,9 @@ export async function handleVercelApiRoute(
       return;
     case '/api/contact':
       await handleContact(req, res, limiters.contact);
+      return;
+    case '/api/public/classement':
+      await handlePublicClassement(req, res, options.publicClassementOptions, limiters.publicClassement);
       return;
     case '/api/auth/eleve/login':
       await handleEleveLogin(req, res, gradesOpts, limiters.studentAuth);

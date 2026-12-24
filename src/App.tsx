@@ -141,10 +141,15 @@ export default function App() {
   const [profRole, setProfRole] = useState<'admin' | 'prof' | null>(null);
   const [isProfMode, setIsProfMode] = useState<boolean>(false);
 
+  const [isConcoursRoute, setIsConcoursRoute] = useState<boolean>(
+    () => initialParsedRoute.routeId === 'concours'
+  );
+
   const data = useRobotixData({
     activeStudentId: studentId,
     isProfAuthenticated: isProfMode,
     activeParentId: parentId,
+    includeLeaderboard: isConcoursRoute,
   });
   const [showAuthModal, setShowAuthModal] = useState<boolean>(
     () => initialPrivatePath === '/espace-prof' || initialPrivatePath === '/admin'
@@ -169,9 +174,6 @@ export default function App() {
     if (initialGuestState.mode === 'concours') return 'portal';
     return initialGuestState.mode;
   });
-  const [isConcoursRoute, setIsConcoursRoute] = useState<boolean>(
-    () => initialParsedRoute.routeId === 'concours'
-  );
   const [isPrimaireJeuxRoute, setIsPrimaireJeuxRoute] = useState<boolean>(() =>
     isAnyPrimaireJeuxRoute(initialPrivatePath)
   );
@@ -707,12 +709,19 @@ export default function App() {
   }
 
   if (isConcoursRoute) {
+    const concoursStudents =
+      data.leaderboardStudents.length > 0 ? data.leaderboardStudents : data.students;
+    const concoursResults =
+      data.leaderboardStudents.length > 0 ? data.leaderboardResults : data.results;
     return (
       <Suspense fallback={<RouteLoadingFallback />}>
         <ConcoursView
           school={primarySchool}
-          students={data.students}
-          results={data.results}
+          students={concoursStudents}
+          results={concoursResults}
+          loading={data.leaderboardLoading && concoursStudents.length === 0}
+          errorMessage={concoursStudents.length === 0 ? data.leaderboardError : null}
+          onRetry={data.refreshLeaderboard}
           onBackHome={closeConcoursPage}
         />
       </Suspense>
@@ -1311,6 +1320,7 @@ export default function App() {
               onPreviewJeu={openPrimaireJeuPlay}
               hasMoreStudents={data.hasMoreStudents}
               loadingMoreStudents={data.loadingMoreStudents}
+              totalStudentsCount={data.totalStudentsCount}
               onLoadMoreStudents={data.loadMoreStudents}
               onExitProfMode={handleProfLogout}
             />

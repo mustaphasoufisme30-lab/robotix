@@ -4,6 +4,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getCountFromServer,
   getDoc,
   getDocs,
   limit,
@@ -77,6 +78,8 @@ import {
 } from '../games/engine/saveManager';
 
 export const STUDENTS_PAGE_SIZE = 20;
+const LEADERBOARD_STUDENTS_LIMIT = 300;
+const LEADERBOARD_RESULTS_LIMIT = 500;
 
 export interface UseRobotixDataOptions {
   /** ID de l'élève connecté : seul document autorisé à garder 1 onSnapshot actif. */
@@ -85,6 +88,8 @@ export interface UseRobotixDataOptions {
   isProfAuthenticated?: boolean;
   /** ID d'un parent connecté (déclenche une lecture unique des données élève liées). */
   activeParentId?: string | null;
+  /** Vrai lorsque la page de classement public (/concours) est ouverte. */
+  includeLeaderboard?: boolean;
 }
 
 export interface RobotixDataState {
@@ -361,6 +366,7 @@ export function useRobotixData(options: UseRobotixDataOptions = {}) {
   const activeStudentId = options.activeStudentId ?? null;
   const isProfAuthenticated = Boolean(options.isProfAuthenticated);
   const activeParentId = options.activeParentId ?? null;
+  const includeLeaderboard = Boolean(options.includeLeaderboard);
 
   const loadScope: 'public' | 'student' | 'parent' | 'prof' = isProfAuthenticated
     ? 'prof'
@@ -399,6 +405,12 @@ export function useRobotixData(options: UseRobotixDataOptions = {}) {
   });
   const [hasMoreStudents, setHasMoreStudents] = useState(false);
   const [loadingMoreStudents, setLoadingMoreStudents] = useState(false);
+  const [totalStudentsCount, setTotalStudentsCount] = useState<number | null>(null);
+  const [leaderboardStudents, setLeaderboardStudents] = useState<Student[]>([]);
+  const [leaderboardResults, setLeaderboardResults] = useState<Result[]>([]);
+  const [leaderboardLoading, setLeaderboardLoading] = useState(false);
+  const [leaderboardError, setLeaderboardError] = useState<string | null>(null);
+  const [leaderboardReloadNonce, setLeaderboardReloadNonce] = useState(0);
   const [firestoreWarning, setFirestoreWarning] = useState<string | null>(null);
   const [mutationError, setMutationError] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -411,6 +423,7 @@ export function useRobotixData(options: UseRobotixDataOptions = {}) {
   const lastStudentCursorRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
   const syncedSignatureRef = useRef<Map<string, string>>(new Map());
   const loadedScopesRef = useRef<Set<string>>(new Set());
+  const leaderboardLoadedKeyRef = useRef<string | null>(null);
   const connectionCheckedRef = useRef(false);
   const reconciledProfRef = useRef(false);
 
@@ -426,9 +439,16 @@ export function useRobotixData(options: UseRobotixDataOptions = {}) {
 
   const refreshData = useCallback(() => {
     loadedScopesRef.current.clear();
+    leaderboardLoadedKeyRef.current = null;
     lastStudentCursorRef.current = null;
     reconciledProfRef.current = false;
     setReloadNonce((n) => n + 1);
+  }, []);
+
+  const refreshLeaderboard = useCallback(() => {
+    leaderboardLoadedKeyRef.current = null;
+    setLeaderboardError(null);
+    setLeaderboardReloadNonce((n) => n + 1);
   }, []);
 
   // --- CHARGEMENT UNIQUE (getDoc / getDocs) : ZERO onSnapshot DE COLLECTION ---
@@ -438,6 +458,7 @@ export function useRobotixData(options: UseRobotixDataOptions = {}) {
     loadedScopesRef.current.add(scopeKey);
 
     let active = true;
+    let completed = false;
 
     const handleReadError = (colName: string, err: unknown) => {
       const info = handleFirestoreError(err, OperationType.LIST, colName);
@@ -511,6 +532,7 @@ export function useRobotixData(options: UseRobotixDataOptions = {}) {
           requests: true,
           ateliers: true,
         }));
+        completed = true;
         return;
       }
 
@@ -612,13 +634,15 @@ export function useRobotixData(options: UseRobotixDataOptions = {}) {
           ateliers: true,
           scratchProjects: true,
         });
+        completed = true;
         return;
       }
 
-      // 3. Espace Professeur / Admin : lecture UNIQUE avec pagination élèves limit(20)
+      // 3. Espace Professeur / Admin : lecture UNIQUE avec pagination élèves limit(20) + comptage exact (1 lecture)
       const [
         requestsRes,
         studentsRes,
+        studentsCountRes,
         parentsRes,
         lessonsRes,
         exercisesRes,
@@ -631,6 +655,7 @@ export function useRobotixData(options: UseRobotixDataOptions = {}) {
       ] = await Promise.allSettled([
         getDocs(query(collection(db, 'requests'), limit(50))),
         getDocs(query(collection(db, 'students'), limit(STUDENTS_PAGE_SIZE))),
+        getCountFromServer(collection(db, 'students')),
         getDocs(query(collection(db, 'parents'), limit(100))),
         getDocs(query(collection(db, 'lessons'), limit(100))),
         getDocs(query(collection(db, 'exercises'), limit(150))),
@@ -661,6 +686,11 @@ export function useRobotixData(options: UseRobotixDataOptions = {}) {
         setStudents(list);
         lastStudentCursorRef.current = docs[docs.length - 1] ?? null;
         setHasMoreStudents(docs.length === STUDENTS_PAGE_SIZE);
+        if (studentsCountRes.status === 'fulfilled') {
+          setTotalStudentsCount(studentsCountRes.value.data().count);
+        } else if (docs.length < STUDENTS_PAGE_SIZE) {
+          setTotalStudentsCount(docs.length);
+        }
       } else {
         handleReadError('students', studentsRes.reason);
       }
@@ -752,9 +782,14 @@ export function useRobotixData(options: UseRobotixDataOptions = {}) {
         ateliers: true,
         scratchProjects: true,
       });
+      completed = true;
     };
 
-    loadOnce();
+    loadOnce().catch(() => {
+      if (!completed) {
+        loadedScopesRef.current.delete(scopeKey);
+      }
+    });
 
     const handleStorageSync = (e: StorageEvent) => {
       if (e.key === JEUX_SETTINGS_LOCAL_KEY) {
@@ -765,9 +800,134 @@ export function useRobotixData(options: UseRobotixDataOptions = {}) {
 
     return () => {
       active = false;
+      if (!completed) {
+        loadedScopesRef.current.delete(scopeKey);
+      }
       window.removeEventListener('storage', handleStorageSync);
     };
   }, [loadScope, activeStudentId, activeParentId, reloadNonce]);
+
+  // --- CHARGEMENT UNIQUE DU CLASSEMENT (/concours) : API serveur en cache 60s + fallback Firestore unique ---
+  useEffect(() => {
+    if (!includeLeaderboard) return;
+    const key = `${isProfAuthenticated ? 'prof' : 'public'}:${leaderboardReloadNonce}`;
+    if (leaderboardLoadedKeyRef.current === key) return;
+    leaderboardLoadedKeyRef.current = key;
+
+    let active = true;
+    let completed = false;
+    setLeaderboardLoading(true);
+    setLeaderboardError(null);
+
+    const loadLeaderboardOnce = async () => {
+      // 1. Si Prof authentifié et liste complète déjà chargée, réutilise directement la mémoire
+      if (
+        isProfAuthenticated &&
+        loadedFlags.students &&
+        !hasMoreStudents &&
+        studentsRef.current.length > 0 &&
+        leaderboardReloadNonce === 0
+      ) {
+        if (!active) return;
+        setLeaderboardStudents(studentsRef.current);
+        setLeaderboardResults(resultsRef.current);
+        setLeaderboardLoading(false);
+        completed = true;
+        return;
+      }
+
+      // 2. Essaie d'abord l'endpoint public mis en cache côté serveur (0 lecture Firestore client, PII filtrée)
+      try {
+        const res = await fetch('/api/public/classement', {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+        });
+        if (res.ok) {
+          const json = (await res.json()) as {
+            ok?: boolean;
+            students?: Array<Record<string, unknown>>;
+            results?: Array<Record<string, unknown>>;
+          };
+          if (json.ok && Array.isArray(json.students)) {
+            if (!active) return;
+            const mappedStudents = sortStudentsDesc(
+              json.students.map((s) => mapStudentDoc(String(s.id ?? ''), s))
+            );
+            const mappedResults = Array.isArray(json.results)
+              ? json.results
+                  .map((r) => mapResultDoc(String(r.id ?? ''), r))
+                  .sort((a, b) => b.date.localeCompare(a.date))
+              : [];
+            setLeaderboardStudents(mappedStudents);
+            setLeaderboardResults(mappedResults);
+            setLeaderboardLoading(false);
+            completed = true;
+            return;
+          }
+        }
+      } catch {
+        // Fallback Firestore client ci-dessous
+      }
+
+      // 3. Fallback lecture UNIQUE Firestore bornée (limit 300 élèves / 500 notes, 0 onSnapshot)
+      const [studentsRes, resultsRes] = await Promise.allSettled([
+        getDocs(query(collection(db, 'students'), limit(LEADERBOARD_STUDENTS_LIMIT))),
+        getDocs(query(collection(db, 'results'), limit(LEADERBOARD_RESULTS_LIMIT))),
+      ]);
+
+      if (!active) return;
+
+      if (studentsRes.status === 'fulfilled') {
+        const mappedStudents = sortStudentsDesc(
+          studentsRes.value.docs.map((d) => mapStudentDoc(d.id, d.data()))
+        );
+        const mappedResults =
+          resultsRes.status === 'fulfilled'
+            ? resultsRes.value.docs
+                .map((d) => mapResultDoc(d.id, d.data()))
+                .sort((a, b) => b.date.localeCompare(a.date))
+            : [];
+        setLeaderboardStudents(mappedStudents);
+        setLeaderboardResults(mappedResults);
+        setLeaderboardLoading(false);
+        completed = true;
+        return;
+      }
+
+      const info = handleFirestoreError(studentsRes.reason, OperationType.LIST, 'students');
+      setLeaderboardLoading(false);
+      completed = true;
+      if (info.error.toLowerCase().includes('permission')) {
+        setLeaderboardError(
+          "Impossible de charger le classement public : l'accès à la liste des élèves est protégé par les règles Firestore et le service serveur /api/public/classement n'est pas encore configuré."
+        );
+      } else {
+        setLeaderboardError('Impossible de charger le classement pour le moment. Réessaie.');
+      }
+    };
+
+    loadLeaderboardOnce().catch(() => {
+      if (!active) return;
+      setLeaderboardLoading(false);
+      if (!completed) {
+        leaderboardLoadedKeyRef.current = null;
+      }
+      setLeaderboardError('Impossible de charger le classement pour le moment. Réessaie.');
+    });
+
+    return () => {
+      active = false;
+      if (!completed) {
+        leaderboardLoadedKeyRef.current = null;
+      }
+    };
+  }, [
+    includeLeaderboard,
+    isProfAuthenticated,
+    loadedFlags.students,
+    hasMoreStudents,
+    leaderboardReloadNonce,
+  ]);
 
   // --- UNIQUE onSnapshot AUTORISÉ : profil de l'élève actuellement connecté ---
   useEffect(() => {
@@ -1101,8 +1261,12 @@ export function useRobotixData(options: UseRobotixDataOptions = {}) {
           derniereActivite: now,
         };
         setStudents((prev) => {
+          const exists = prev.some((s) => s.id === newStudent.id);
           const next = mergeStudentIntoList(prev, newStudent);
           studentsRef.current = next;
+          if (!exists) {
+            setTotalStudentsCount((c) => (c === null ? next.length : c + 1));
+          }
           return next;
         });
         const delSet = new Set(idsToDelete);
@@ -1254,8 +1418,12 @@ export function useRobotixData(options: UseRobotixDataOptions = {}) {
       requireProfUserForWrite('suppression élève');
       await deleteDoc(doc(db, 'students', studentId));
       setStudents((prev) => {
+        const existed = prev.some((s) => s.id === studentId);
         const next = prev.filter((s) => s.id !== studentId);
         studentsRef.current = next;
+        if (existed) {
+          setTotalStudentsCount((c) => (c === null ? next.length : Math.max(0, c - 1)));
+        }
         return next;
       });
     } catch (error) {
@@ -2111,6 +2279,12 @@ export function useRobotixData(options: UseRobotixDataOptions = {}) {
     loading,
     hasMoreStudents,
     loadingMoreStudents,
+    totalStudentsCount,
+    leaderboardStudents,
+    leaderboardResults,
+    leaderboardLoading,
+    leaderboardError,
+    refreshLeaderboard,
     loadMoreStudents,
     refreshData,
     firestoreWarning,

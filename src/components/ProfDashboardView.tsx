@@ -177,6 +177,7 @@ interface ProfDashboardViewProps {
   onPreviewJeu?: (gameId: GameSlug) => void;
   hasMoreStudents?: boolean;
   loadingMoreStudents?: boolean;
+  totalStudentsCount?: number | null;
   onLoadMoreStudents?: () => Promise<void> | void;
   onExitProfMode: () => void;
 }
@@ -230,10 +231,12 @@ export function ProfDashboardView({
   onPreviewJeu,
   hasMoreStudents = false,
   loadingMoreStudents = false,
+  totalStudentsCount = null,
   onLoadMoreStudents,
   onExitProfMode,
 }: ProfDashboardViewProps) {
   const { lang, t } = useLanguage();
+  const effectiveTotalStudents = totalStudentsCount ?? students.length;
   const uniqueRequests = useMemo(
     () => deduplicatePendingRequests(requests),
     [requests]
@@ -519,7 +522,7 @@ export function ProfDashboardView({
           }`}
         >
           <Users className="w-4 h-4" aria-hidden="true" />
-          <span>Élèves ({students.length})</span>
+          <span>Élèves ({effectiveTotalStudents})</span>
         </button>
         <button
           type="button"
@@ -651,8 +654,8 @@ export function ProfDashboardView({
                 className="inline-flex items-center px-3 py-1 rounded-xl bg-blue-50 border border-blue-200 text-xs font-extrabold text-blue-700"
               >
                 {hasActiveStudentFilter
-                  ? `${t.profFoundCount(filteredStudents.length)} · ${t.profValidatedCount(students.length)}`
-                  : t.profValidatedCount(students.length)}
+                  ? `${t.profFoundCount(filteredStudents.length)} · ${t.profValidatedCount(effectiveTotalStudents)}`
+                  : t.profValidatedCount(effectiveTotalStudents)}
               </span>
             </div>
           </div>

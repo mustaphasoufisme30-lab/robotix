@@ -12,6 +12,11 @@ import {
 import { createCsrfRateLimiter, handleAuthCsrf } from './api/auth/csrf';
 import { createContactRateLimiter, handleContact } from './api/contact';
 import {
+  createPublicClassementRateLimiter,
+  handlePublicClassement,
+  type PublicClassementOptions,
+} from './api/public/classement';
+import {
   securityHeadersMiddleware,
   type VerifyTokenOptions,
 } from './src/utils/serverSecurity';
@@ -44,6 +49,7 @@ export interface ApiAppOptions {
   verifyTokenOptions?: VerifyTokenOptions;
   assistantOptions?: AssistantHandlerOptions;
   studentGradesOptions?: StudentGradesHandlerOptions;
+  publicClassementOptions?: PublicClassementOptions;
 }
 
 export function createApiApp(options: ApiAppOptions = {}) {
@@ -76,6 +82,7 @@ export function createApiApp(options: ApiAppOptions = {}) {
   const assistantLimiter = createAssistantRateLimiter();
   const geminiProfLimiter = createGeminiRateLimiter();
   const contactLimiter = createContactRateLimiter();
+  const publicClassementLimiter = createPublicClassementRateLimiter();
   const studentAuthLimiter = createStudentAuthRateLimiter();
   const studentGradesOpts: StudentGradesHandlerOptions = {
     verifyTokenOptions: options.verifyTokenOptions,
@@ -100,6 +107,10 @@ export function createApiApp(options: ApiAppOptions = {}) {
 
   app.post('/api/contact', (req, res) => {
     void handleContact(req, res, contactLimiter);
+  });
+
+  app.get('/api/public/classement', (req, res) => {
+    void handlePublicClassement(req, res, options.publicClassementOptions, publicClassementLimiter);
   });
 
   app.post('/api/auth/eleve/login', (req, res) => {
