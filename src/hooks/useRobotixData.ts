@@ -175,6 +175,12 @@ function mapStudentDoc(id: string, data: DocumentData): Student {
           )
         : undefined,
     derniereActivite: String(data.derniereActivite ?? ''),
+    username:
+      typeof data.username === 'string' && data.username.trim() ? data.username.trim() : undefined,
+    createdAt:
+      typeof data.createdAt === 'string' && data.createdAt.trim()
+        ? data.createdAt.trim()
+        : undefined,
   };
 }
 
@@ -998,6 +1004,30 @@ export function useRobotixData(options: UseRobotixDataOptions = {}) {
       setLoadingMoreStudents(false);
     }
   }, [loadingMoreStudents, hasMoreStudents]);
+
+  // Charge l'ensemble des élèves une seule fois uniquement si le prof ouvre "Afficher les doublons"
+  const loadAllStudentsForDuplicates = useCallback(async () => {
+    if (!hasMoreStudents) return;
+    setLoadingMoreStudents(true);
+    try {
+      const snap = await getDocs(
+        query(collection(db, 'students'), limit(LEADERBOARD_STUDENTS_LIMIT))
+      );
+      const docs = snap.docs;
+      if (docs.length > 0) {
+        lastStudentCursorRef.current = docs[docs.length - 1];
+        const list = sortStudentsDesc(docs.map((d) => mapStudentDoc(d.id, d.data())));
+        studentsRef.current = list;
+        setStudents(list);
+        setTotalStudentsCount(list.length);
+      }
+      setHasMoreStudents(docs.length === LEADERBOARD_STUDENTS_LIMIT);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.LIST, 'students');
+    } finally {
+      setLoadingMoreStudents(false);
+    }
+  }, [hasMoreStudents]);
 
   // --- SYNCHRONISATION AUTOMATIQUE POINTS & BADGES (mise à jour locale + 1 seul updateDoc) ---
   const syncStudentDocFromState = useCallback(
@@ -2286,6 +2316,7 @@ export function useRobotixData(options: UseRobotixDataOptions = {}) {
     leaderboardError,
     refreshLeaderboard,
     loadMoreStudents,
+    loadAllStudentsForDuplicates,
     refreshData,
     firestoreWarning,
     mutationError,

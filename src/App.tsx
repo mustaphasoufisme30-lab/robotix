@@ -1322,6 +1322,7 @@ export default function App() {
               loadingMoreStudents={data.loadingMoreStudents}
               totalStudentsCount={data.totalStudentsCount}
               onLoadMoreStudents={data.loadMoreStudents}
+              onLoadAllStudentsForDuplicates={data.loadAllStudentsForDuplicates}
               onExitProfMode={handleProfLogout}
             />
           )}

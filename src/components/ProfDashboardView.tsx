@@ -72,6 +72,7 @@ import {
 import { ProfScratchSection } from './ProfScratchSection';
 import { ProfInformatiqueNotesSection } from './ProfInformatiqueNotesSection';
 import { ProfJeuxSection } from './ProfJeuxSection';
+import { ProfDuplicatesPanel } from './ProfDuplicatesPanel';
 import type { GameSlug, PrimaireJeuSetting } from '../games/engine/types';
 import { createDefaultJeuxSettingsMap } from '../games/engine/unlockLogic';
 import { useLanguage } from '../context/LanguageContext';
@@ -179,6 +180,7 @@ interface ProfDashboardViewProps {
   loadingMoreStudents?: boolean;
   totalStudentsCount?: number | null;
   onLoadMoreStudents?: () => Promise<void> | void;
+  onLoadAllStudentsForDuplicates?: () => Promise<void> | void;
   onExitProfMode: () => void;
 }
 
@@ -233,6 +235,7 @@ export function ProfDashboardView({
   loadingMoreStudents = false,
   totalStudentsCount = null,
   onLoadMoreStudents,
+  onLoadAllStudentsForDuplicates,
   onExitProfMode,
 }: ProfDashboardViewProps) {
   const { lang, t } = useLanguage();
@@ -244,6 +247,7 @@ export function ProfDashboardView({
   const [section, setSection] = useState<ProfSection>(
     schools.length === 0 ? 'settings' : uniqueRequests.length > 0 ? 'requests' : 'dashboard'
   );
+  const [showDuplicatesMode, setShowDuplicatesMode] = useState(false);
   const [studentSearch, setStudentSearch] = useState('');
   const [studentPage, setStudentPage] = useState(1);
   const [filterClasse, setFilterClasse] = useState<'Toutes' | NiveauClasse>('Toutes');
@@ -658,8 +662,51 @@ export function ProfDashboardView({
                   : t.profValidatedCount(effectiveTotalStudents)}
               </span>
             </div>
+
+            {showDuplicatesMode ? (
+              <button
+                type="button"
+                data-testid="back-to-all-students-btn"
+                onClick={() => setShowDuplicatesMode(false)}
+                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs sm:text-sm font-extrabold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Users className="w-4 h-4" aria-hidden="true" />
+                <span>Retour à tous les élèves</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                data-testid="show-duplicates-btn"
+                onClick={() => {
+                  setShowDuplicatesMode(true);
+                  if (hasMoreStudents && onLoadAllStudentsForDuplicates) {
+                    void onLoadAllStudentsForDuplicates();
+                  }
+                }}
+                className="px-4 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-xs sm:text-sm font-extrabold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Users className="w-4 h-4" aria-hidden="true" />
+                <span>Afficher les doublons</span>
+              </button>
+            )}
           </div>
 
+          {showDuplicatesMode ? (
+            <ProfDuplicatesPanel
+              students={students}
+              results={results}
+              ateliers={ateliers}
+              scratchProjects={scratchProjects}
+              loading={loadingMoreStudents}
+              onDeleteStudent={async (studentId) => {
+                await onDeleteStudent(studentId);
+                if (selectedStudent?.id === studentId) {
+                  setSelectedStudent(null);
+                }
+              }}
+            />
+          ) : (
+            <>
           {resetCodeError && (
             <div
               role="alert"
@@ -991,6 +1038,8 @@ export function ProfDashboardView({
                 </div>
               )}
             </div>
+          )}
+            </>
           )}
         </section>
       )}

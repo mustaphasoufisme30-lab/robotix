@@ -62,6 +62,8 @@ export interface Student {
   badges: string[];
   badgeDates?: Record<string, string>;
   derniereActivite: string;
+  username?: string;
+  createdAt?: string;
 }
 
 export interface ParentAccount {
