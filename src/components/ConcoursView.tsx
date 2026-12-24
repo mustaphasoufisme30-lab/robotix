@@ -298,7 +298,7 @@ export function ConcoursView({
                                   </span>
                                 </div>
                                 <span className="text-xs sm:text-sm font-extrabold text-[#D97706] whitespace-nowrap tabular-nums shrink-0">
-                                  - {entry.formattedPoints} pts
+                                  +{entry.formattedPoints} pts
                                 </span>
                               </li>
                             );
