@@ -27,6 +27,7 @@ import {
   Gamepad2,
   GraduationCap,
   KeyRound,
+  Database,
 } from 'lucide-react';
 import type {
   AiQuotaConfig,
@@ -73,6 +74,8 @@ import { ProfScratchSection } from './ProfScratchSection';
 import { ProfInformatiqueNotesSection } from './ProfInformatiqueNotesSection';
 import { ProfJeuxSection } from './ProfJeuxSection';
 import { ProfDuplicatesPanel } from './ProfDuplicatesPanel';
+import { ProfBackupsSection } from './ProfBackupsSection';
+import type { BackupCsvRow, BackupDocument, XpLogEntry } from '../utils/backupLogic';
 import type { GameSlug, PrimaireJeuSetting } from '../games/engine/types';
 import { createDefaultJeuxSettingsMap } from '../games/engine/unlockLogic';
 import { useLanguage } from '../context/LanguageContext';
@@ -181,6 +184,20 @@ interface ProfDashboardViewProps {
   totalStudentsCount?: number | null;
   onLoadMoreStudents?: () => Promise<void> | void;
   onLoadAllStudentsForDuplicates?: () => Promise<void> | void;
+  backups?: BackupDocument[];
+  xpLogs?: XpLogEntry[];
+  backupsLoading?: boolean;
+  backupsError?: string | null;
+  onLoadBackupsAndLogs?: () => Promise<void> | void;
+  onCreateManualBackup?: () => Promise<BackupDocument | null>;
+  onRestorePoints?: (params: {
+    rows: BackupCsvRow[];
+    sourceDate: string;
+  }) => Promise<{
+    restoredCount: number;
+    missingMessages: string[];
+    logEntry: XpLogEntry;
+  }>;
   onExitProfMode: () => void;
 }
 
@@ -193,6 +210,7 @@ type ProfSection =
   | 'requests'
   | 'ateliers'
   | 'ai_quotas'
+  | 'backups'
   | 'settings';
 
 export function ProfDashboardView({
@@ -236,6 +254,13 @@ export function ProfDashboardView({
   totalStudentsCount = null,
   onLoadMoreStudents,
   onLoadAllStudentsForDuplicates,
+  backups = [],
+  xpLogs = [],
+  backupsLoading = false,
+  backupsError = null,
+  onLoadBackupsAndLogs,
+  onCreateManualBackup,
+  onRestorePoints,
   onExitProfMode,
 }: ProfDashboardViewProps) {
   const { lang, t } = useLanguage();
@@ -631,6 +656,21 @@ export function ProfDashboardView({
         >
           <Bot className="w-4 h-4" aria-hidden="true" />
           <span>Quotas IA</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={section === 'backups'}
+          data-testid="prof-tab-backups"
+          onClick={() => setSection('backups')}
+          className={`px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2 whitespace-nowrap transition-colors ${
+            section === 'backups'
+              ? 'bg-emerald-600 text-white'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <Database className="w-4 h-4" aria-hidden="true" />
+          <span>Sauvegardes</span>
         </button>
         <button
           type="button"
@@ -1788,6 +1828,20 @@ export function ProfDashboardView({
             )}
           </section>
         </div>
+      )}
+
+      {/* SECTION SAUVEGARDES & RESTAURATION CSV */}
+      {section === 'backups' && onLoadBackupsAndLogs && onCreateManualBackup && onRestorePoints && (
+        <ProfBackupsSection
+          students={students}
+          backups={backups}
+          xpLogs={xpLogs}
+          backupsLoading={backupsLoading}
+          backupsError={backupsError}
+          onLoadBackupsAndLogs={onLoadBackupsAndLogs}
+          onCreateManualBackup={onCreateManualBackup}
+          onRestorePoints={onRestorePoints}
+        />
       )}
 
       {/* SECTION 4 : PARAMÈTRES ÉCOLE (Firestore "schools") */}

@@ -1324,6 +1324,13 @@ export default function App() {
               totalStudentsCount={data.totalStudentsCount}
               onLoadMoreStudents={data.loadMoreStudents}
               onLoadAllStudentsForDuplicates={data.loadAllStudentsForDuplicates}
+              backups={data.backups}
+              xpLogs={data.xpLogs}
+              backupsLoading={data.backupsLoading}
+              backupsError={data.backupsError}
+              onLoadBackupsAndLogs={data.loadBackupsAndLogs}
+              onCreateManualBackup={() => data.createInternalBackup('manual')}
+              onRestorePoints={data.restorePointsFromBackupRows}
               onExitProfMode={handleProfLogout}
             />
           )}

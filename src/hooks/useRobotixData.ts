@@ -8,6 +8,7 @@ import {
   getDocs,
   limit,
   onSnapshot,
+  orderBy,
   query,
   serverTimestamp,
   setDoc,
@@ -63,6 +64,18 @@ import {
   normalizeTargetGroup,
 } from '../utils/robotixLogic';
 import { clampString, isPinnedBootstrapAdmin, sanitizeSafeUrl } from '../utils/security';
+import {
+  MAX_BACKUP_PAYLOAD_BYTES,
+  buildBackupDocumentPayload,
+  buildBackupRestoreLogMessage,
+  formatDailyBackupDocId,
+  formatManualBackupDocId,
+  normalizeSafeXp,
+  type BackupCsvRow,
+  type BackupDocument,
+  type BackupStudentSnapshot,
+  type XpLogEntry,
+} from '../utils/backupLogic';
 import type { GameSlug, PrimaireJeuSetting } from '../games/engine/types';
 import {
   GAME_SLUGS,
@@ -418,6 +431,10 @@ export function useRobotixData(options: UseRobotixDataOptions = {}) {
   const [leaderboardReloadNonce, setLeaderboardReloadNonce] = useState(0);
   const [firestoreWarning, setFirestoreWarning] = useState<string | null>(null);
   const [mutationError, setMutationError] = useState<string | null>(null);
+  const [backups, setBackups] = useState<BackupDocument[]>([]);
+  const [xpLogs, setXpLogs] = useState<XpLogEntry[]>([]);
+  const [backupsLoading, setBackupsLoading] = useState(false);
+  const [backupsError, setBackupsError] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
 
   const requestsRef = useRef<StudentRequest[]>([]);
@@ -430,7 +447,7 @@ export function useRobotixData(options: UseRobotixDataOptions = {}) {
   const loadedScopesRef = useRef<Set<string>>(new Set());
   const leaderboardLoadedKeyRef = useRef<string | null>(null);
   const connectionCheckedRef = useRef(false);
-  const reconciledProfRef = useRef(false);
+  const autoBackupCheckedDateRef = useRef<string | null>(null);
 
   requestsRef.current = requests;
   studentsRef.current = students;
@@ -446,7 +463,6 @@ export function useRobotixData(options: UseRobotixDataOptions = {}) {
     loadedScopesRef.current.clear();
     leaderboardLoadedKeyRef.current = null;
     lastStudentCursorRef.current = null;
-    reconciledProfRef.current = false;
     setReloadNonce((n) => n + 1);
   }, []);
 
@@ -1082,11 +1098,136 @@ export function useRobotixData(options: UseRobotixDataOptions = {}) {
     []
   );
 
-  // Réconcilie les anciens profils une seule fois à la connexion Prof (pas de boucle)
+  // SÉCURITÉ : Aucun code ne modifie les points/XP à l'ouverture d'une page.
+  // Les points ne changent que lors d'un quiz réussi, d'une validation prof, ou d'une restauration CSV confirmée.
+
+  const loadBackupsAndLogs = useCallback(async () => {
+    if (!isProfAuthenticated || !auth.currentUser || auth.currentUser.isAnonymous) return;
+    setBackupsLoading(true);
+    setBackupsError(null);
+    try {
+      const [backupsSnap, logsSnap] = await Promise.all([
+        getDocs(query(collection(db, 'backups'), orderBy('createdAt', 'desc'), limit(60))),
+        getDocs(query(collection(db, 'xp_logs'), orderBy('createdAt', 'desc'), limit(50))),
+      ]);
+      const loadedBackups: BackupDocument[] = backupsSnap.docs.map((d) => {
+        const raw = d.data() as Record<string, unknown>;
+        const studentsList = Array.isArray(raw.students)
+          ? (raw.students as Array<Record<string, unknown>>).map(
+              (item): BackupStudentSnapshot => ({
+                studentId: String(item.studentId ?? ''),
+                nom: String(item.nom ?? ''),
+                prenom: String(item.prenom ?? ''),
+                classe: String(item.classe ?? ''),
+                groupe: String(item.groupe ?? ''),
+                codeEleve: String(item.codeEleve ?? ''),
+                codeEcole: String(item.codeEcole ?? ''),
+                totalXP: normalizeSafeXp(item.totalXP),
+                badges: Array.isArray(item.badges)
+                  ? item.badges.map((b) => String(b)).filter(Boolean)
+                  : [],
+                badgeDates:
+                  item.badgeDates && typeof item.badgeDates === 'object'
+                    ? (item.badgeDates as Record<string, string>)
+                    : {},
+                niveau: String(item.niveau ?? 'Niveau 1'),
+                avatar: String(item.avatar ?? ''),
+                derniereActivite: String(item.derniereActivite ?? ''),
+              })
+            )
+          : [];
+        return {
+          id: d.id,
+          dateSauvegarde: String(raw.dateSauvegarde ?? ''),
+          createdAt: String(raw.createdAt ?? ''),
+          source: raw.source === 'manual' ? 'manual' : 'auto',
+          studentCount: Number(raw.studentCount) || studentsList.length,
+          totalXPSum: normalizeSafeXp(raw.totalXPSum),
+          createdByUid: typeof raw.createdByUid === 'string' ? raw.createdByUid : undefined,
+          students: studentsList,
+        };
+      });
+      const loadedLogs: XpLogEntry[] = logsSnap.docs.map((d) => {
+        const raw = d.data() as Record<string, unknown>;
+        return {
+          id: d.id,
+          type: 'restore',
+          message: String(raw.message ?? ''),
+          sourceDate: String(raw.sourceDate ?? ''),
+          restoredCount: Number(raw.restoredCount) || 0,
+          missingCount: Number(raw.missingCount) || 0,
+          missingStudents: Array.isArray(raw.missingStudents)
+            ? raw.missingStudents.map((m) => String(m)).filter(Boolean)
+            : [],
+          actorUid: String(raw.actorUid ?? ''),
+          actorEmail: String(raw.actorEmail ?? ''),
+          createdAt: String(raw.createdAt ?? ''),
+        };
+      });
+      setBackups(loadedBackups);
+      setXpLogs(loadedLogs);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.LIST, 'backups');
+      setBackupsError(formatFirestoreMutationError(error, 'chargement des sauvegardes'));
+    } finally {
+      setBackupsLoading(false);
+    }
+  }, [isProfAuthenticated]);
+
+  const createInternalBackup = useCallback(
+    async (source: 'auto' | 'manual' = 'manual'): Promise<BackupDocument | null> => {
+      const prof = requireProfUserForWrite('sauvegarde interne');
+      const now = new Date();
+      const docId =
+        source === 'auto' ? formatDailyBackupDocId(now) : formatManualBackupDocId(now);
+
+      if (source === 'auto') {
+        const existingSnap = await getDoc(doc(db, 'backups', docId));
+        if (existingSnap.exists()) {
+          return null;
+        }
+      }
+
+      // Lecture complète des élèves pour la sauvegarde manuelle (ne modifie JAMAIS students)
+      let sourceStudents = studentsRef.current;
+      if (source === 'manual') {
+        const snap = await getDocs(collection(db, 'students'));
+        sourceStudents = snap.docs
+          .map((d) => mapStudentDoc(d.id, d.data()))
+          .sort((a, b) => {
+            const nomCmp = (a.nom ?? '').localeCompare(b.nom ?? '', 'fr', { sensitivity: 'base' });
+            if (nomCmp !== 0) return nomCmp;
+            return (a.prenom ?? '').localeCompare(b.prenom ?? '', 'fr', { sensitivity: 'base' });
+          });
+      }
+      if (sourceStudents.length === 0) {
+        return null;
+      }
+
+      const payload = buildBackupDocumentPayload(sourceStudents, {
+        date: now,
+        source,
+        createdByUid: prof.uid,
+      });
+      const approxBytes = JSON.stringify(payload).length;
+      if (approxBytes > MAX_BACKUP_PAYLOAD_BYTES) {
+        throw new Error(
+          'La sauvegarde dépasse la taille maximale autorisée par document Firestore (1 Mo). Utilisez le téléchargement CSV.'
+        );
+      }
+
+      await setDoc(doc(db, 'backups', docId), payload, { merge: true });
+      const createdDoc: BackupDocument = { id: docId, ...payload };
+      setBackups((prev) => [createdDoc, ...prev.filter((b) => b.id !== docId)]);
+      return createdDoc;
+    },
+    []
+  );
+
+  // Sauvegarde automatique interne 1 fois par jour à l'ouverture du tableau de bord prof (jamais de suppression, jamais d'écriture sur students)
   useEffect(() => {
     if (
       !isProfAuthenticated ||
-      reconciledProfRef.current ||
       !auth.currentUser ||
       auth.currentUser.isAnonymous ||
       !(
@@ -1094,47 +1235,93 @@ export function useRobotixData(options: UseRobotixDataOptions = {}) {
         isPinnedBootstrapAdmin(auth.currentUser.uid, auth.currentUser.email)
       ) ||
       !loadedFlags.students ||
-      !loadedFlags.results ||
-      !loadedFlags.ateliers ||
-      !loadedFlags.scratchProjects
+      studentsRef.current.length === 0
     ) {
       return;
     }
-    reconciledProfRef.current = true;
+    const todayId = formatDailyBackupDocId(new Date());
+    if (autoBackupCheckedDateRef.current === todayId) return;
+    autoBackupCheckedDateRef.current = todayId;
 
-    for (const student of studentsRef.current) {
-      const summary = computeStudentStatsAndBadges(
-        student,
-        resultsRef.current,
-        ateliersRef.current,
-        scratchProjectsRef.current
-      );
-      const storedBadges = [...(student.badges ?? [])].sort().join(',');
-      const realBadges = [...summary.unlockedBadgeIds].sort().join(',');
-      const pointsMismatch =
-        Math.abs((Number(student.points) || 0) - summary.totalPoints) > 0.05;
-      const badgesMismatch = storedBadges !== realBadges;
-      if (!pointsMismatch && !badgesMismatch) continue;
+    void createInternalBackup('auto').catch((err) => {
+      console.warn('[ROBOTIX][BACKUP] Sauvegarde automatique quotidienne ignorée:', err);
+      autoBackupCheckedDateRef.current = null;
+    });
+  }, [isProfAuthenticated, loadedFlags.students, createInternalBackup]);
 
-      const sig = JSON.stringify({ p: summary.totalPoints, b: summary.unlockedBadgeIds });
-      if (syncedSignatureRef.current.get(student.id) === sig) continue;
-      syncedSignatureRef.current.set(student.id, sig);
+  const restorePointsFromBackupRows = useCallback(
+    async (params: {
+      rows: BackupCsvRow[];
+      sourceDate: string;
+    }): Promise<{
+      restoredCount: number;
+      missingMessages: string[];
+      logEntry: XpLogEntry;
+    }> => {
+      const prof = requireProfUserForWrite('restauration sauvegarde XP');
+      const nowIso = new Date().toISOString();
+      const missingMessages: string[] = [];
+      let restoredCount = 0;
+      const updatedMap = new Map<string, { points: number; badges: string[] }>();
 
-      updateDoc(doc(db, 'students', student.id), {
-        points: summary.totalPoints,
-        badges: summary.unlockedBadgeIds,
-        badgeDates: summary.badgeDates,
-      }).catch(() => {
-        syncedSignatureRef.current.delete(student.id);
-      });
-    }
-  }, [
-    isProfAuthenticated,
-    loadedFlags.students,
-    loadedFlags.results,
-    loadedFlags.ateliers,
-    loadedFlags.scratchProjects,
-  ]);
+      for (const row of params.rows) {
+        const studentId = String(row.studentId ?? '').trim();
+        if (!studentId) continue;
+
+        const studentRef = doc(db, 'students', studentId);
+        const studentSnap = await getDoc(studentRef);
+        if (!studentSnap.exists()) {
+          const fullName = [row.prenom, row.nom].filter(Boolean).join(' ').trim() || studentId;
+          missingMessages.push(`Élève introuvable : ${fullName}`);
+          continue;
+        }
+
+        const safePoints = normalizeSafeXp(row.totalXP);
+        const safeBadges = Array.isArray(row.badges)
+          ? row.badges.map((b) => String(b).trim()).filter(Boolean)
+          : [];
+
+        // updateDoc uniquement (jamais setDoc) : ne crée jamais de compte et n'écrase aucun autre champ
+        await updateDoc(studentRef, {
+          points: safePoints,
+          badges: safeBadges,
+        });
+        updatedMap.set(studentId, { points: safePoints, badges: safeBadges });
+        restoredCount += 1;
+      }
+
+      const logMessage = buildBackupRestoreLogMessage(params.sourceDate);
+      const logPayload = {
+        type: 'restore' as const,
+        message: logMessage,
+        sourceDate: String(params.sourceDate ?? '').trim().slice(0, 40),
+        restoredCount,
+        missingCount: missingMessages.length,
+        missingStudents: missingMessages.slice(0, 100),
+        actorUid: String(prof.uid ?? '').slice(0, 128),
+        actorEmail: String(prof.email ?? '').slice(0, 180),
+        createdAt: nowIso,
+      };
+      const logRef = await addDoc(collection(db, 'xp_logs'), logPayload);
+      const logEntry: XpLogEntry = { id: logRef.id, ...logPayload };
+
+      if (updatedMap.size > 0) {
+        setStudents((prev) => {
+          const next = prev.map((st) => {
+            const patch = updatedMap.get(st.id);
+            return patch ? { ...st, points: patch.points, badges: patch.badges } : st;
+          });
+          studentsRef.current = next;
+          return next;
+        });
+        leaderboardLoadedKeyRef.current = null;
+      }
+      setXpLogs((prev) => [logEntry, ...prev]);
+
+      return { restoredCount, missingMessages, logEntry };
+    },
+    []
+  );
 
   // --- MUTATIONS (avec mise à jour locale setState immédiate, zéro relecture Firestore) ---
 
@@ -1258,20 +1445,24 @@ export function useRobotixData(options: UseRobotixDataOptions = {}) {
         const codeEleve =
           request.codeEleve?.trim().toUpperCase() ||
           generateStudentCode(cleanPrenom, request.classe, existingCodes);
-        await setDoc(doc(db, 'students', request.id), {
-          nom: cleanNom,
-          prenom: cleanPrenom,
-          nomArabe: request.nomArabe?.trim() || '',
-          prenomArabe: request.prenomArabe?.trim() || '',
-          classe: request.classe,
-          groupe: request.groupe,
-          codeEcole: request.codeEcole,
-          codeEleve,
-          points: 0,
-          badges: [],
-          avatar: request.avatar,
-          derniereActivite: now,
-        });
+        await setDoc(
+          doc(db, 'students', request.id),
+          {
+            nom: cleanNom,
+            prenom: cleanPrenom,
+            nomArabe: request.nomArabe?.trim() || '',
+            prenomArabe: request.prenomArabe?.trim() || '',
+            classe: request.classe,
+            groupe: request.groupe,
+            codeEcole: request.codeEcole,
+            codeEleve,
+            points: 0,
+            badges: [],
+            avatar: request.avatar,
+            derniereActivite: now,
+          },
+          { merge: true }
+        );
         const idsToDelete = Array.from(new Set([request.id, ...duplicateIds])).filter(Boolean);
         await Promise.allSettled(idsToDelete.map((id) => deleteDoc(doc(db, 'requests', id))));
 
@@ -1586,7 +1777,7 @@ export function useRobotixData(options: UseRobotixDataOptions = {}) {
           totalSur20: 20,
           updatedAt: new Date().toISOString(),
         };
-        await setDoc(doc(db, 'exercises', docId), payload);
+        await setDoc(doc(db, 'exercises', docId), payload, { merge: true });
         setExercises((prev) => {
           const item: Exercise = { id: docId, ...payload };
           return prev.some((e) => e.id === docId)
@@ -2353,5 +2544,12 @@ export function useRobotixData(options: UseRobotixDataOptions = {}) {
     recordStudentAiUsage,
     savePrimaireJeuSetting,
     bulkUpdatePrimaireJeuxSettings,
+    backups,
+    xpLogs,
+    backupsLoading,
+    backupsError,
+    loadBackupsAndLogs,
+    createInternalBackup,
+    restorePointsFromBackupRows,
   };
 }

@@ -686,5 +686,41 @@ service cloud.firestore {
         isProf();
       allow delete: if isValidId(gameId) && isAdmin();
     }
+
+    match /backups/{backupId} {
+      // Sauvegardes quotidiennes/manuelles strictement réservées au Prof/Admin, sans email, en ajout seul (jamais modifiées ni supprimées)
+      allow get, list: if isProf();
+      allow create: if isValidId(backupId) &&
+        isProf() &&
+        incoming().keys().hasAll(['dateSauvegarde', 'createdAt', 'source', 'studentCount', 'totalXPSum', 'students']) &&
+        incoming().keys().hasOnly(['dateSauvegarde', 'createdAt', 'source', 'studentCount', 'totalXPSum', 'createdByUid', 'students']) &&
+        incoming().dateSauvegarde is string && incoming().dateSauvegarde.size() <= 20 &&
+        incoming().createdAt is string && incoming().createdAt.size() <= 40 &&
+        incoming().source in ['auto', 'manual'] &&
+        incoming().studentCount is int && incoming().studentCount >= 0 && incoming().studentCount <= 2000 &&
+        (incoming().totalXPSum is int || incoming().totalXPSum is float) && incoming().totalXPSum >= 0 &&
+        (!('createdByUid' in incoming()) || (incoming().createdByUid is string && incoming().createdByUid.size() <= 128)) &&
+        incoming().students is list && incoming().students.size() <= 2000;
+      allow update, delete: if false;
+    }
+
+    match /xp_logs/{logId} {
+      // Journal immuable des restaurations XP : strictement réservé au Prof/Admin
+      allow get, list: if isProf();
+      allow create: if isValidId(logId) &&
+        isProf() &&
+        incoming().keys().hasAll(['type', 'message', 'sourceDate', 'restoredCount', 'missingCount', 'missingStudents', 'actorUid', 'actorEmail', 'createdAt']) &&
+        incoming().keys().hasOnly(['type', 'message', 'sourceDate', 'restoredCount', 'missingCount', 'missingStudents', 'actorUid', 'actorEmail', 'createdAt']) &&
+        incoming().type == 'restore' &&
+        incoming().message is string && incoming().message.size() >= 1 && incoming().message.size() <= 300 &&
+        incoming().sourceDate is string && incoming().sourceDate.size() <= 40 &&
+        incoming().restoredCount is int && incoming().restoredCount >= 0 && incoming().restoredCount <= 2000 &&
+        incoming().missingCount is int && incoming().missingCount >= 0 && incoming().missingCount <= 2000 &&
+        incoming().missingStudents is list && incoming().missingStudents.size() <= 100 &&
+        incoming().actorUid is string && incoming().actorUid.size() <= 128 &&
+        incoming().actorEmail is string && incoming().actorEmail.size() <= 180 &&
+        incoming().createdAt is string && incoming().createdAt.size() <= 40;
+      allow update, delete: if false;
+    }
   }
 }

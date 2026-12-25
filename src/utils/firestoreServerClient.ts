@@ -481,7 +481,11 @@ export function createFirestoreRestAdapter(
       const col = assertSafePathSegment(collection, 'Collection');
       const id = assertSafePathSegment(docId, 'Identifiant');
       const authorization = await resolveBearerHeader(auth);
-      const url = `${baseUrl()}/${encodeURIComponent(col)}/${encodeURIComponent(id)}`;
+      const fieldKeys = Object.keys(data);
+      const maskParams = fieldKeys
+        .map((key) => `updateMask.fieldPaths=${encodeURIComponent(`\`${key.replace(/`/g, '\\`')}\``)}`)
+        .join('&');
+      const url = `${baseUrl()}/${encodeURIComponent(col)}/${encodeURIComponent(id)}${maskParams ? `?${maskParams}` : ''}`;
       const res = await fetchWithTimeout(url, {
         method: 'PATCH',
         headers: {
