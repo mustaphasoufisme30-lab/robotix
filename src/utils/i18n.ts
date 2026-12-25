@@ -637,7 +637,7 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     profFoundCount: (n) => `${n} تلميذ موجود`,
 
     profAuthTitle: 'فضاء الأستاذ',
-    profAuthSubtitle: 'دخول آمن مخصص لحساب الأستاذ على Google',
+    profAuthSubtitle: 'دخول آمن مخصص لحساب الأستاذ',
     profGoogleSignInBtn: 'تسجيل الدخول عبر Google',
     profGoogleSigningIn: 'جاري الاتصال بـ Google…',
     profCancelBtn: 'إلغاء',
@@ -969,7 +969,7 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     profFoundCount: (n) => `${n} ${n > 1 ? 'élèves trouvés' : 'élève trouvé'}`,
 
     profAuthTitle: 'Espace Professeur',
-    profAuthSubtitle: "Accès réservé à l'enseignant via Google",
+    profAuthSubtitle: "Accès sécurisé réservé à l'enseignant",
     profGoogleSignInBtn: 'Connexion avec Google',
     profGoogleSigningIn: 'Connexion en cours…',
     profCancelBtn: 'Annuler',
@@ -1306,7 +1306,7 @@ export const TRANSLATIONS: Record<AppLang, UiTranslations> = {
     profFoundCount: (n) => `${n} ${n === 1 ? 'student found' : 'students found'}`,
 
     profAuthTitle: 'Teacher Space',
-    profAuthSubtitle: 'Secure access reserved for the teacher via Google',
+    profAuthSubtitle: 'Secure access reserved for the teacher',
     profGoogleSignInBtn: 'Sign in with Google',
     profGoogleSigningIn: 'Signing in…',
     profCancelBtn: 'Cancel',

@@ -1,6 +1,17 @@
 import { validateProjectFileSize } from './robotixLogic';
 
 export const BOOTSTRAP_ADMIN_EMAIL = 'mustaphasoufisme@gmail.com';
+export const BOOTSTRAP_ADMIN_UID = '8mDHopSmlbbjy9hb6sWzVdhXWDb2';
+
+export function isPinnedBootstrapAdmin(
+  uid: string | null | undefined,
+  email: string | null | undefined
+): boolean {
+  return (
+    String(uid ?? '').trim() === BOOTSTRAP_ADMIN_UID &&
+    normalizeEmail(email) === BOOTSTRAP_ADMIN_EMAIL
+  );
+}
 
 export const ATELIER_FILE_ACCEPT_ATTR =
   '.sb3,.pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.ppt,.pptx,.zip';
@@ -103,8 +114,14 @@ export function resolveAuthorizedProfOrAdmin(
       authorized: false,
       role: null,
       email: '',
-      reason: 'Adresse e-mail Google absente.',
+      reason: 'Adresse e-mail absente.',
     };
+  }
+
+  // Autorise explicitement le compte administrateur épinglé (UID Firebase unique + e-mail exact),
+  // même pour une connexion e-mail/mot de passe dont email_verified n'est pas encore à true.
+  if (isPinnedBootstrapAdmin(user.uid, email)) {
+    return { authorized: true, role: 'admin', email };
   }
 
   if (user.emailVerified !== true) {
@@ -112,7 +129,7 @@ export function resolveAuthorizedProfOrAdmin(
       authorized: false,
       role: null,
       email,
-      reason: "L'adresse e-mail Google doit être vérifiée pour accéder à l'espace Professeur.",
+      reason: "L'adresse e-mail doit être vérifiée pour accéder à l'espace Professeur.",
     };
   }
 

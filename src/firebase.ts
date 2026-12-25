@@ -8,6 +8,7 @@ import {
   onAuthStateChanged,
   setPersistence,
   signInAnonymously,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signInWithRedirect,
   signOut,
@@ -339,6 +340,25 @@ export function signInProfWithGoogle(): Promise<User | null> {
   });
   activeGoogleSignInPromise = promise;
   return promise;
+}
+
+export async function signInProfWithEmailPassword(
+  email: string,
+  password: string
+): Promise<User> {
+  if (!firebaseConfigValidation.ok) {
+    throw new Error(firebaseConfigValidation.reason);
+  }
+  const cleanEmail = String(email ?? '').trim().toLowerCase();
+  if (!cleanEmail) {
+    throw new Error('Veuillez saisir votre adresse e-mail.');
+  }
+  if (!password) {
+    throw new Error('Veuillez saisir votre mot de passe.');
+  }
+  writeRedirectAttemptFlag(false);
+  const credential = await signInWithEmailAndPassword(auth, cleanEmail, password);
+  return credential.user;
 }
 
 export async function signOutProf(): Promise<void> {

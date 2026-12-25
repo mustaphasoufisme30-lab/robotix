@@ -5,6 +5,9 @@ import http from 'node:http';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import {
+  BOOTSTRAP_ADMIN_EMAIL,
+  BOOTSTRAP_ADMIN_UID,
+  isPinnedBootstrapAdmin,
   resolveAuthorizedProfOrAdmin,
   sanitizePromptInput,
   sanitizeSafeUrl,
@@ -86,6 +89,49 @@ describe('ROBOTIX AppSec Controls', () => {
     });
     assert.equal(profRes.authorized, true);
     assert.equal(profRes.role, 'prof');
+
+    assert.equal(
+      isPinnedBootstrapAdmin(BOOTSTRAP_ADMIN_UID, BOOTSTRAP_ADMIN_EMAIL),
+      true
+    );
+    assert.equal(
+      isPinnedBootstrapAdmin(BOOTSTRAP_ADMIN_UID, 'other@gmail.com'),
+      false
+    );
+    assert.equal(
+      isPinnedBootstrapAdmin('other-uid', BOOTSTRAP_ADMIN_EMAIL),
+      false
+    );
+
+    const pinnedAdminRes = resolveAuthorizedProfOrAdmin({
+      user: {
+        uid: BOOTSTRAP_ADMIN_UID,
+        email: BOOTSTRAP_ADMIN_EMAIL,
+        emailVerified: false,
+      },
+    });
+    assert.equal(pinnedAdminRes.authorized, true);
+    assert.equal(pinnedAdminRes.role, 'admin');
+
+    const wrongEmailForPinnedUid = resolveAuthorizedProfOrAdmin({
+      user: {
+        uid: BOOTSTRAP_ADMIN_UID,
+        email: 'impostor@gmail.com',
+        emailVerified: false,
+      },
+    });
+    assert.equal(wrongEmailForPinnedUid.authorized, false);
+
+    assert.doesNotThrow(() =>
+      assertProfAuthForWrite(
+        {
+          uid: BOOTSTRAP_ADMIN_UID,
+          email: BOOTSTRAP_ADMIN_EMAIL,
+          emailVerified: false,
+        },
+        'connexion prof e-mail/mot de passe'
+      )
+    );
 
     assert.throws(
       () =>
@@ -249,6 +295,47 @@ describe('ROBOTIX AppSec Controls', () => {
     if (adminRes.ok) {
       assert.equal(adminRes.user.role, 'admin');
     }
+
+    // Pinned bootstrap admin UID + exact email passes even with email_verified: false
+    const pinnedEmailPassJwt = signTestJwt(
+      {
+        aud: 'robotix-68abe',
+        iss: 'https://securetoken.google.com/robotix-68abe',
+        sub: BOOTSTRAP_ADMIN_UID,
+        email: BOOTSTRAP_ADMIN_EMAIL,
+        email_verified: false,
+        iat: nowSec - 10,
+        exp: nowSec + 300,
+      },
+      privateKey
+    );
+    const pinnedServerRes = await verifyFirebaseIdToken(`Bearer ${pinnedEmailPassJwt}`, {
+      certsOverride,
+      nowSec,
+    });
+    assert.equal(pinnedServerRes.ok, true);
+    if (pinnedServerRes.ok) {
+      assert.equal(pinnedServerRes.user.role, 'admin');
+    }
+
+    // Unverified random UID claiming bootstrap email is still rejected
+    const spoofedUnverifiedJwt = signTestJwt(
+      {
+        aud: 'robotix-68abe',
+        iss: 'https://securetoken.google.com/robotix-68abe',
+        sub: 'uid_spoof',
+        email: BOOTSTRAP_ADMIN_EMAIL,
+        email_verified: false,
+        iat: nowSec - 10,
+        exp: nowSec + 300,
+      },
+      privateKey
+    );
+    const spoofedRes = await verifyFirebaseIdToken(`Bearer ${spoofedUnverifiedJwt}`, {
+      certsOverride,
+      nowSec,
+    });
+    assert.equal(spoofedRes.ok, false);
 
     const svgPayload = validateGeminiGeneratePayload({
       parts: [{ inlineData: { mimeType: 'image/svg+xml', data: 'PHN2Zz4=' } }],

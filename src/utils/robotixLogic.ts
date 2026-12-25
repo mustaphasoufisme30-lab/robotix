@@ -1139,7 +1139,10 @@ export function assertProfAuthForWrite(
       `Authentification Professeur requise${label} : connectez-vous avec Google avant d'enregistrer dans Firestore.`
     );
   }
-  if (currentUser.emailVerified === false) {
+  const isPinnedAdmin =
+    currentUser.uid === '8mDHopSmlbbjy9hb6sWzVdhXWDb2' &&
+    String(currentUser.email ?? '').trim().toLowerCase() === 'mustaphasoufisme@gmail.com';
+  if (!isPinnedAdmin && currentUser.emailVerified === false) {
     const label = operation ? ` (${operation})` : '';
     throw new Error(
       `Authentification Professeur requise${label} : adresse e-mail Google non vérifiée.`
@@ -1188,12 +1191,22 @@ export function formatFirebaseAuthError(
       return 'La fenêtre pop-up Google a été bloquée par le navigateur. Autorise les pop-ups ou utilise la connexion par redirection.';
     case 'auth/unauthorized-domain':
       return `Ce domaine${domainHint} n'est pas encore autorisé dans Firebase Authentication (Console Firebase → Authentication → Settings → Authorized domains).`;
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+      return 'E-mail ou mot de passe incorrect.';
+    case 'auth/invalid-email':
+      return "L'adresse e-mail saisie n'est pas valide.";
+    case 'auth/user-disabled':
+      return 'Ce compte professeur est désactivé dans Firebase Authentication.';
+    case 'auth/missing-password':
+      return 'Veuillez saisir votre mot de passe.';
     case 'auth/operation-not-allowed':
-      return "Le fournisseur Google n'est pas activé dans Firebase Authentication (Sign-in method → Google).";
+      return "La méthode de connexion demandée (E-mail / Mot de passe ou Google) n'est pas activée dans Firebase Authentication (Sign-in method).";
     case 'auth/network-request-failed':
-      return 'Erreur réseau lors de la connexion avec Google. Vérifie ta connexion Internet ou désactive un bloqueur de scripts.';
+      return 'Erreur réseau lors de la connexion. Vérifie ta connexion Internet ou désactive un bloqueur de scripts.';
     case 'auth/web-storage-unsupported':
-      return 'Les cookies ou le stockage local du navigateur sont désactivés (mode privé strict). Active les cookies pour te connecter avec Google.';
+      return 'Les cookies ou le stockage local du navigateur sont désactivés (mode privé strict). Active les cookies pour te connecter.';
     case 'auth/too-many-requests':
       return 'Trop de tentatives de connexion détectées. Patiente quelques minutes avant de réessayer.';
     case 'auth/app-not-authorized':

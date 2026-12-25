@@ -30,7 +30,10 @@ service cloud.firestore {
     }
 
     function isBootstrapAdmin() {
-      return isVerifiedUser() && request.auth.token.email == 'mustaphasoufisme@gmail.com';
+      return isSignedIn() && (
+        (request.auth.uid == '8mDHopSmlbbjy9hb6sWzVdhXWDb2' && request.auth.token.email == 'mustaphasoufisme@gmail.com') ||
+        (isVerifiedUser() && request.auth.token.email == 'mustaphasoufisme@gmail.com')
+      );
     }
 
     function isAdmin() {

@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
-import { ShieldCheck, X } from 'lucide-react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { Eye, EyeOff, Lock, Mail, ShieldCheck, X } from 'lucide-react';
 import {
   getFirebaseAuthErrorContext,
+  signInProfWithEmailPassword,
   signInProfWithGoogle,
   signInProfWithGoogleRedirect,
   signOutProf,
@@ -18,7 +19,7 @@ interface ProfAuthModalProps {
 
 function GoogleLogoIcon() {
   return (
-    <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0" aria-hidden="true">
+    <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0" aria-hidden="true">
       <path
         fill="#4285F4"
         d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
@@ -41,17 +42,63 @@ function GoogleLogoIcon() {
 
 export function ProfAuthModal({ initialError = null, onSuccess, onClose }: ProfAuthModalProps) {
   const { t } = useLanguage();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [error, setError] = useState<string | null>(initialError);
+  const [lastAttemptMethod, setLastAttemptMethod] = useState<'email' | 'google' | null>(null);
   const inFlightRef = useRef(false);
 
   useEffect(() => {
     setError(initialError);
   }, [initialError]);
 
+  const handleEmailSignIn = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (inFlightRef.current || signingIn) return;
+
+    const trimmedEmail = email.trim().toLowerCase();
+    if (!trimmedEmail) {
+      setError('Veuillez saisir votre adresse e-mail.');
+      return;
+    }
+    if (!password) {
+      setError('Veuillez saisir votre mot de passe.');
+      return;
+    }
+
+    inFlightRef.current = true;
+    setLastAttemptMethod('email');
+    setError(null);
+    setSigningIn(true);
+
+    void signInProfWithEmailPassword(trimmedEmail, password)
+      .then(async (user) => {
+        const roleCheck = await verifyAuthorizedProfUser(user);
+        if (!roleCheck.authorized) {
+          await signOutProf().catch(() => {});
+          setError(
+            roleCheck.reason ||
+              "Accès refusé : ce compte n'est pas autorisé comme Professeur sur ROBOTIX."
+          );
+          return;
+        }
+        onSuccess?.();
+      })
+      .catch((err) => {
+        setError(formatFirebaseAuthError(err, getFirebaseAuthErrorContext(false)));
+      })
+      .finally(() => {
+        inFlightRef.current = false;
+        setSigningIn(false);
+      });
+  };
+
   const handleGoogleSignIn = () => {
     if (inFlightRef.current || signingIn) return;
     inFlightRef.current = true;
+    setLastAttemptMethod('google');
     setError(null);
     setSigningIn(true);
 
@@ -83,6 +130,7 @@ export function ProfAuthModal({ initialError = null, onSuccess, onClose }: ProfA
   const handleGoogleRedirectFallback = () => {
     if (inFlightRef.current || signingIn) return;
     inFlightRef.current = true;
+    setLastAttemptMethod('google');
     setError(null);
     setSigningIn(true);
 
@@ -94,7 +142,9 @@ export function ProfAuthModal({ initialError = null, onSuccess, onClose }: ProfA
   };
 
   const showRedirectFallbackButton =
-    Boolean(error) && !String(error).toLowerCase().includes('accès refusé');
+    lastAttemptMethod === 'google' &&
+    Boolean(error) &&
+    !String(error).toLowerCase().includes('accès refusé');
 
   return (
     <div
@@ -135,20 +185,110 @@ export function ProfAuthModal({ initialError = null, onSuccess, onClose }: ProfA
             role="alert"
             className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs font-bold text-rose-700 leading-relaxed"
           >
-            ⚠️ {error}
+            {error}
           </div>
         )}
 
-        <div className="space-y-3">
+        <form onSubmit={handleEmailSignIn} className="space-y-3.5" noValidate>
+          <div className="space-y-1.5">
+            <label
+              htmlFor="prof-email-input"
+              className="block text-xs font-extrabold text-slate-700"
+            >
+              E-mail
+            </label>
+            <div className="relative">
+              <Mail
+                className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                id="prof-email-input"
+                data-testid="prof-email-input"
+                type="email"
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="mustaphasoufisme@gmail.com"
+                disabled={signingIn}
+                required
+                className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-slate-50 border border-slate-300 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-100 text-sm text-slate-900 placeholder:text-slate-400 disabled:opacity-60"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label
+              htmlFor="prof-password-input"
+              className="block text-xs font-extrabold text-slate-700"
+            >
+              Mot de passe
+            </label>
+            <div className="relative">
+              <Lock
+                className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                id="prof-password-input"
+                data-testid="prof-password-input"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+                disabled={signingIn}
+                required
+                className="w-full pl-9 pr-10 py-2.5 rounded-xl bg-slate-50 border border-slate-300 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-100 text-sm text-slate-900 placeholder:text-slate-400 disabled:opacity-60"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                disabled={signingIn}
+                aria-label={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-slate-400 hover:text-slate-600 disabled:opacity-50"
+              >
+                {showPassword ? (
+                  <EyeOff className="w-4 h-4" aria-hidden="true" />
+                ) : (
+                  <Eye className="w-4 h-4" aria-hidden="true" />
+                )}
+              </button>
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            data-testid="prof-email-signin-btn"
+            disabled={signingIn}
+            className="w-full py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-extrabold shadow-xs transition-colors"
+          >
+            {signingIn && lastAttemptMethod === 'email'
+              ? t.profGoogleSigningIn
+              : 'Se connecter'}
+          </button>
+        </form>
+
+        <div className="relative flex items-center gap-3">
+          <div className="h-px flex-1 bg-slate-200" />
+          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">ou</span>
+          <div className="h-px flex-1 bg-slate-200" />
+        </div>
+
+        <div className="space-y-2.5">
           <button
             type="button"
             data-testid="prof-google-signin-btn"
             onClick={handleGoogleSignIn}
             disabled={signingIn}
-            className="w-full py-3 px-4 rounded-xl bg-white hover:bg-slate-50 border-2 border-slate-300 hover:border-blue-500 disabled:opacity-60 text-slate-800 text-sm font-extrabold inline-flex items-center justify-center gap-2.5 shadow-xs transition-colors"
+            className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 hover:border-slate-400 disabled:opacity-60 text-slate-700 text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors"
           >
             <GoogleLogoIcon />
-            <span>{signingIn ? t.profGoogleSigningIn : t.profGoogleSignInBtn}</span>
+            <span>
+              {signingIn && lastAttemptMethod === 'google'
+                ? t.profGoogleSigningIn
+                : t.profGoogleSignInBtn}
+            </span>
           </button>
 
           {showRedirectFallbackButton && (
@@ -157,7 +297,7 @@ export function ProfAuthModal({ initialError = null, onSuccess, onClose }: ProfA
               data-testid="prof-google-redirect-btn"
               onClick={handleGoogleRedirectFallback}
               disabled={signingIn}
-              className="w-full py-2.5 px-4 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 disabled:opacity-60 text-blue-800 text-xs font-extrabold transition-colors"
+              className="w-full py-2 px-4 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 disabled:opacity-60 text-blue-800 text-xs font-extrabold transition-colors"
             >
               Essayer la connexion par redirection Google
             </button>

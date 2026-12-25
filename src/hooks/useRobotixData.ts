@@ -62,7 +62,7 @@ import {
   normalizeSchoolCodeInput,
   normalizeTargetGroup,
 } from '../utils/robotixLogic';
-import { clampString, sanitizeSafeUrl } from '../utils/security';
+import { clampString, isPinnedBootstrapAdmin, sanitizeSafeUrl } from '../utils/security';
 import type { GameSlug, PrimaireJeuSetting } from '../games/engine/types';
 import {
   GAME_SLUGS,
@@ -1089,7 +1089,10 @@ export function useRobotixData(options: UseRobotixDataOptions = {}) {
       reconciledProfRef.current ||
       !auth.currentUser ||
       auth.currentUser.isAnonymous ||
-      !auth.currentUser.emailVerified ||
+      !(
+        auth.currentUser.emailVerified ||
+        isPinnedBootstrapAdmin(auth.currentUser.uid, auth.currentUser.email)
+      ) ||
       !loadedFlags.students ||
       !loadedFlags.results ||
       !loadedFlags.ateliers ||

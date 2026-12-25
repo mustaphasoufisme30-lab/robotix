@@ -5,6 +5,7 @@ import {
   BOOTSTRAP_ADMIN_EMAIL,
   clampString,
   escapeHtml,
+  isPinnedBootstrapAdmin,
   normalizeEmail,
   sanitizePromptInput,
   validateHumanSubmission,
@@ -351,17 +352,19 @@ export async function verifyFirebaseIdToken(
     };
   }
 
-  if (!email || !emailVerified) {
+  const isPinnedAdmin = isPinnedBootstrapAdmin(sub, email);
+  if (!isPinnedAdmin && (!email || !emailVerified)) {
     return {
       ok: false,
       status: 403,
-      error: 'Adresse e-mail Google non vérifiée.',
+      error: 'Adresse e-mail non vérifiée.',
     };
   }
 
   const allowedEmails = options.authorizedEmails ?? getConfiguredAuthorizedProfEmails();
   const claimRole = typeof payload.role === 'string' ? payload.role.toLowerCase() : '';
   const isAdmin =
+    isPinnedAdmin ||
     email === BOOTSTRAP_ADMIN_EMAIL ||
     claimRole === 'admin' ||
     payload.admin === true;
